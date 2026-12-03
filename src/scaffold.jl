@@ -2334,51 +2334,18 @@ function _ad_benchmark_stubs(ad::Bool)
 end
 
 
-# --- FlexiChains-conditional plotting (#480/#446) ---------------------------
+# --- AlgebraOfGraphics plotting with a CairoMakie fallback ------------------
 #
-# The AD-comparison page draws with AlgebraOfGraphics, except in a package that
-# depends on FlexiChains: AoG's `mapping`/`visual` calls pull DimensionalData
-# in via Makie, which conflicts with FlexiChains' compat range (kit#283). Those
-# packages get the same figures hand-built in plain CairoMakie. Whether the
-# package depends on FlexiChains is read from its Project.toml at render time.
-
-# True when the package's Project.toml `[deps]`/`[weakdeps]`, or its
-# Manifest.toml or docs/Manifest.toml when present, names FlexiChains. An unreadable or placeholder-bearing Project.toml counts as no.
-function _depends_on_flexichains(target_dir::AbstractString)
-    proj = joinpath(target_dir, "Project.toml")
-    isfile(proj) || return false
-    parsed = try
-        Pkg.TOML.parsefile(proj)
-    catch
-        return false
-    end
-    for table in ("deps", "weakdeps")
-        deps = get(parsed, table, nothing)
-        deps isa AbstractDict && haskey(deps, "FlexiChains") && return true
-    end
-    # A transitive dependency (e.g. via ComposableTuringIDModels) is just as
-    # much a conflict, and only a manifest records it.
-    for manifest in (
-            joinpath(target_dir, "Manifest.toml"),
-            joinpath(target_dir, "docs", "Manifest.toml"),
-        )
-        isfile(manifest) || continue
-        m = try
-            Pkg.TOML.parsefile(manifest)
-        catch
-            continue
-        end
-        deps = get(m, "deps", nothing)
-        deps isa AbstractDict && haskey(deps, "FlexiChains") && return true
-    end
-    return false
-end
+# The AD-comparison page draws with AlgebraOfGraphics. `docs/Project.toml` is
+# package-owned and write-once while the page is managed, so a docs env that
+# predates AlgebraOfGraphics being seeded cannot load it. For those the page
+# keeps the same figures hand-built in plain CairoMakie, and `update` warns
+# that AlgebraOfGraphics is missing.
 
 const _AD_PLOT_RELATIVE_CAIRO = raw"""
-## Facet order: time then allocations. Plain CairoMakie rather than
-## AlgebraOfGraphics: this package depends on FlexiChains, and the
-## grammar-of-graphics `mapping`/`visual` calls pull in DimensionalData via
-## Makie, which conflicts with FlexiChains' compat range (kit#283).
+## Facet order: time then allocations. Plain CairoMakie, because this
+## package's docs/Project.toml does not list AlgebraOfGraphics. Add it there
+## (the managed page then switches to it).
 metric_order = ["Relative time", "Relative allocations"]
 
 ## With nothing measured the axes are left off entirely and the figure carries
@@ -2465,8 +2432,6 @@ end;
 
 const _AD_PLOT_RELATIVE_AOG = raw"""
 ## Facet order: time then allocations. AlgebraOfGraphics draws the facets.
-## (A package that depends on FlexiChains gets plain CairoMakie instead,
-## because AlgebraOfGraphics conflicts with FlexiChains' compat range.)
 metric_order = ["Relative time", "Relative allocations"]
 
 ## With nothing measured the axes are left off entirely and the figure carries
@@ -2516,12 +2481,10 @@ else
 end;
 """
 
-# Whether the page and docs env use plain CairoMakie. `docs/Project.toml` is
-# write-once but the page is managed, so AlgebraOfGraphics is only chosen when
-# the docs env can load it: on a fresh scaffold (the kit seeds it) or when the
-# existing docs/Project.toml already lists it.
+# Whether the page falls back to plain CairoMakie: only when an existing
+# `docs/Project.toml` does not list AlgebraOfGraphics. A fresh scaffold seeds
+# it, so it always gets AlgebraOfGraphics.
 function _ad_plot_cairo(target_dir::AbstractString)
-    _depends_on_flexichains(target_dir) && return true
     proj = joinpath(target_dir, "docs", "Project.toml")
     isfile(proj) || return false
     return !occursin("AlgebraOfGraphics", read(proj, String))
@@ -2555,13 +2518,12 @@ end
 # the DataFrames/plotting stack, and `Statistics`, the one stdlib the
 # page loads.
 function _ad_docs_deps(
-        ad::Bool, adfix_uuid::AbstractString, cairo::Bool = false
+        ad::Bool, adfix_uuid::AbstractString
     )
     ad || return ""
     return string(
         "ADFixtures = \"", adfix_uuid, "\"\n",
-        cairo ? "" :
-            "AlgebraOfGraphics = \"cbdf2221-f076-402e-a563-3d30da359d67\"\n",
+        "AlgebraOfGraphics = \"cbdf2221-f076-402e-a563-3d30da359d67\"\n",
         "CairoMakie = \"13f3f980-e62b-5c42-98c6-ff1f3baf88f0\"\n",
         "Chairmarks = \"0ca39b1e-fe0b-4e98-acfc-b1656634c4de\"\n",
         "DataFramesMeta = \"1313f7d8-7da2-5740-9ea0-a2ca25f37964\"\n",
@@ -2966,10 +2928,11 @@ end
 
 # The `[compat]` bounds for the ad-only docs deps (ADFixtures is path-pinned,
 # so it carries none). DifferentiationInterfaceTest mirrors the test-env pin.
-function _ad_docs_compat(ad::Bool, cairo::Bool = false)
+function _ad_docs_compat(ad::Bool)
     ad || return ""
     return string(
-        cairo ? "" : "AlgebraOfGraphics = \"0.13\"\n",
+        # 0.13.2 is the first release that resolves alongside FlexiChains.
+        "AlgebraOfGraphics = \"0.13.2\"\n",
         "CairoMakie = \"0.15\"\n",
         "Chairmarks = \"1\"\n",
         "DataFramesMeta = \"0.15\"\n",
@@ -3034,19 +2997,6 @@ function _ad_benchmarks_config_gap(target_dir::AbstractString, ad::Bool)
     return join(msgs, " ")
 end
 
-# `docs/Project.toml` is package-owned and write-once, so dropping a dep from
-# `_ad_docs_deps`/`_ad_docs_compat` only takes effect on a fresh scaffold
-# (#299/#305). `AlgebraOfGraphics` is the case that matters: the AD-comparison
-# page's plots were rewritten in plain CairoMakie precisely because AoG's
-# `mapping`/`visual` calls pull `DimensionalData` in via Makie, which
-# conflicts with FlexiChains' compat range in any package that hard-deps both
-# (kit#283). An existing adopter keeps AoG in `[deps]`/`[compat]` after this
-# sync, so they keep the exact resolver conflict the removal exists to fix,
-# now with nothing in the docs build using it. Warn like the two other
-# write-once gaps rather than leaving it to be found as an unrelated-looking
-# resolver failure.
-const _STALE_AD_DOCS_DEPS = ("AlgebraOfGraphics",)
-
 # The dependency names a rendered `[deps]` fragment declares, read back from
 # the fragment itself so the required set cannot drift from what is seeded.
 function _declared_dep_names(fragment::AbstractString)
@@ -3059,39 +3009,20 @@ function _declared_dep_names(fragment::AbstractString)
 end
 
 function _ad_docs_deps_gap(
-        target_dir::AbstractString, ad::Bool, adfix_uuid::AbstractString,
-        flexichains::Bool = _depends_on_flexichains(target_dir),
-        cairo::Bool = _ad_plot_cairo(target_dir)
+        target_dir::AbstractString, ad::Bool, adfix_uuid::AbstractString
     )
     ad || return nothing
     proj = joinpath(target_dir, "docs", "Project.toml")
     isfile(proj) || return nothing
     txt = read(proj, String)
     notes = String[]
-    # Only a package depending on FlexiChains has the conflict; for anyone
-    # else AlgebraOfGraphics is a legitimate, package-owned dependency (#446).
-    stale = flexichains ?
-        filter(d -> occursin(d, txt), collect(_STALE_AD_DOCS_DEPS)) :
-        String[]
-    isempty(stale) || push!(
-        notes,
-        string(
-            "docs/Project.toml still lists ", join(stale, ", "),
-            ": this package depends on FlexiChains, so the AD-comparison ",
-            "page no longer uses it, and it pulls DimensionalData in via ",
-            "Makie, which conflicts with FlexiChains. Remove it from [deps] and ",
-            "[compat] in docs/Project.toml."
-        )
-    )
     # The other direction, and the one an adopter actually hits: a dep the
     # kit seeds for the AD docs pages is missing, because `docs/Project.toml`
     # is package-owned and write-once, so a dep added to the kit after this
     # package was scaffolded never reaches it. The pages are managed, so they
     # `using` it regardless and the build fails on a name the adopter never
     # chose.
-    required = _declared_dep_names(
-        _ad_docs_deps(ad, adfix_uuid, cairo)
-    )
+    required = _declared_dep_names(_ad_docs_deps(ad, adfix_uuid))
     missing_deps = filter(d -> !occursin(d, txt), required)
     isempty(missing_deps) || push!(
         notes,
@@ -5106,7 +5037,6 @@ function _apply(
     # `BENCHMARKS` back to write the "Benchmarks" nav group.
     # The `benchmark-history.yaml` `on:` triggers preserve a package's parked
     # state across a resync (#153), detected from the committed workflow.
-    flexichains = _depends_on_flexichains(target_dir)
     cairo = _ad_plot_cairo(target_dir)
     inputs = merge(
         inputs,
@@ -5140,10 +5070,10 @@ function _apply(
             AD_BENCH_COMPAT = _ad_bench_compat(ad),
             AD_BENCH_SUITE = _ad_bench_suite(ad),
             AD_DOCS_DEPS = _ad_docs_deps(
-                ad, inputs.ADFIXTURES_UUID, cairo
+                ad, inputs.ADFIXTURES_UUID
             ),
             AD_DOCS_SOURCES = _ad_docs_sources(ad),
-            AD_DOCS_COMPAT = _ad_docs_compat(ad, cairo),
+            AD_DOCS_COMPAT = _ad_docs_compat(ad),
             _ad_plot_fragments(ad, cairo)...,
             BENCH_DOCS_DEPS = _bench_docs_deps(benchmarks),
             # `benchmark/` is not a workspace member, so dependabot needs it
@@ -5404,7 +5334,7 @@ function _apply(
     # from `_ad_docs_deps` stays in an existing adopter's env — see
     # `_ad_docs_deps_gap`.
     deps_gap = _ad_docs_deps_gap(
-        target_dir, ad, inputs.ADFIXTURES_UUID, flexichains, cairo
+        target_dir, ad, inputs.ADFIXTURES_UUID
     )
     if deps_gap !== nothing
         push!(warnings, deps_gap)
