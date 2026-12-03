@@ -74,8 +74,12 @@ The README pitch and its equivalent on the getting-started overview page are wha
 
 ### 10. Public API is documented and its examples run
 
-- Rule: every public binding carries a docstring in the standard shape, with a runnable example.
+- Rule: every public binding carries a docstring in the standard shape, with an `# Examples` section.
+  The example is a `jldoctest` block, which runs, or a plain `julia` block when the example needs fixtures that a doctest cannot set up.
+  An `@example` block is not used in a docstring.
 - Why: an undocumented export is not a public API, and an example that no longer runs is worse than none.
+  Documenter never expands `@example` inside a docstring, so it renders as literal text and is never executed.
+  A `jldoctest` is rendered with its output and checked by [`test_doctest`](@ref), which loads the package as the default `DocTestSetup`.
 - Enforced by [`test_docstring_format`](@ref), Aqua's undocumented-names check through [`test_aqua`](@ref), and [`test_doctest`](@ref).
 
 ### 11. Source is machine formatted

@@ -5663,9 +5663,9 @@ function _emit_package_skeleton(
 
         A fresh EpiAware package. Replace this skeleton with the package's API.
 
-        # Example
+        # Examples
 
-        ```@example
+        ```julia
         using $package
         ```
         \"\"\"

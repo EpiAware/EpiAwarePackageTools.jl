@@ -155,62 +155,6 @@
     f(x) = x
     end # module _ExNoSection
 
-    # Docstring doctests: one that passes and one whose output is wrong.
-    module _DocOK
-    export g
-    """
-        g(x)
-
-    Double `x`.
-
-    # Examples
-
-    ```jldoctest
-    julia> using Main._DocOK
-
-    julia> g(2)
-    4
-    ```
-    """
-    g(x) = 2x
-    end # module _DocOK
-
-    module _DocSetup
-    export g
-    """
-        g(x)
-
-    Double `x`, with no `using` in the doctest (the kit supplies the setup).
-
-    # Examples
-
-    ```jldoctest
-    julia> g(2)
-    4
-    ```
-    """
-    g(x) = 2x
-    end # module _DocSetup
-
-    module _DocBad
-    export g
-    """
-        g(x)
-
-    Double `x`.
-
-    # Examples
-
-    ```jldoctest
-    julia> using Main._DocBad
-
-    julia> g(2)
-    5
-    ```
-    """
-    g(x) = 2x
-    end # module _DocBad
-
     # A synthetic non-conforming module: the function takes arguments and keyword
     # arguments but documents neither section, and the struct omits its field.
     module _NonConforming
@@ -308,9 +252,47 @@
         end
 
         @testset "test_doctest runs docstring jldoctests" begin
-            @test !check_flags(() -> test_doctest(_DocOK))
-            @test !check_flags(() -> test_doctest(_DocSetup))
-            @test check_flags(() -> test_doctest(_DocBad))
+            # Documenter's `doctest` needs a real package, so write a tiny
+            # one per case. The default `DocTestSetup` loads it, so the
+            # doctest needs no `using`.
+            function doc_pkg(name, uuid, answer)
+                dir = mktempdir()
+                mkpath(joinpath(dir, "src"))
+                write(
+                    joinpath(dir, "Project.toml"),
+                    "name = \"$name\"\nuuid = \"$uuid\"\n"
+                )
+                write(
+                    joinpath(dir, "src", "$name.jl"), """
+                    module $name
+                    export g
+                    \"\"\"
+                        g(x)
+
+                    Double `x`.
+
+                    # Examples
+
+                    ```jldoctest
+                    julia> g(2)
+                    $answer
+                    ```
+                    \"\"\"
+                    g(x) = 2x
+                    end
+                    """
+                )
+                pushfirst!(LOAD_PATH, dir)
+                return Base.require(Main, Symbol(name))
+            end
+            ok = doc_pkg(
+                "DocOkPkg", "5a1b0c52-6f0e-4d8b-9a47-0b5c2f2a1e01", 4
+            )
+            bad = doc_pkg(
+                "DocBadPkg", "5a1b0c52-6f0e-4d8b-9a47-0b5c2f2a1e02", 5
+            )
+            @test !check_flags(() -> test_doctest(ok))
+            @test check_flags(() -> test_doctest(bad))
         end
 
         @testset "_docstring_content skips @template directives" begin
