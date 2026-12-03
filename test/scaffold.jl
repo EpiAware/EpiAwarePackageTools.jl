@@ -3037,6 +3037,38 @@
                     )
                 end
             end
+            @testset "warns on reactant and on missing env deps" begin
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "AdWarn")
+                    scaffold(dir)
+                    # Enabling reactant on an existing package: its seeded
+                    # envs have no Reactant dep, and DI has no Reactant backend.
+                    r = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+                        update(
+                            dir;
+                            ad_backends = vcat(
+                                EpiAwarePackageTools._ad_default_backend_keys(),
+                                ["reactant"]
+                            )
+                        )
+                    end
+                    ws = join(r.warnings, "\n")
+                    @test occursin("no Reactant backend", ws)
+                    @test occursin(
+                        "test/ad/Project.toml has no [deps] entry for Reactant",
+                        ws
+                    )
+                    @test occursin("Reactant = \"3c362404", ws)
+                    @test occursin("test/ADFixtures/Project.toml has no", ws)
+                    @test any(w -> occursin("Reactant", w), r.warnings)
+                end
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "AdNoWarn")
+                    scaffold(dir)
+                    r = update(dir)
+                    @test !any(w -> occursin("[deps] entry", w), r.warnings)
+                end
+            end
             @testset "unknown or empty selections error clearly" begin
                 mktempdir() do dir
                     _fake_pkg(dir; name = "AdBad")

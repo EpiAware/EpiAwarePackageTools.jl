@@ -1220,7 +1220,9 @@ into a template:
     comma-separated string) from the kit's catalogue: `forwarddiff`,
     `reversediff`, `reversediff_compiled`, `enzyme_forward`, `enzyme_reverse`,
     `enzyme_forward_runtime`, `enzyme_reverse_runtime`, `mooncake_reverse`,
-    `mooncake_forward` and `reactant`. It drives the README coverage table, the
+    `mooncake_forward` and `reactant` (which
+    DifferentiationInterface cannot differentiate yet, so its job fails and
+    a warning says so). It drives the README coverage table, the
     `codecov.yml` flags, the `ad.yaml` jobs and the seeded `ADFixtures`. The
     default for a never-scaffolded package is every backend except `reactant`
     and the two `*_runtime` Enzyme variants. With none passed, the set committed
@@ -3041,6 +3043,52 @@ function _ad_backend_tag_gap(
         "matching (; name, backend) entry to ADFixtures.backends()."
     )
 end
+
+# `test/ad/Project.toml` and `test/ADFixtures/Project.toml` are package-owned
+# seeds, but the managed `test/ad/setup.jl` and `run_selected.jl` load every
+# selected backend's package. Enabling a backend on an existing package
+# therefore breaks every AD job unless its package is in both environments, so
+# name the exact line to add for each package that is missing.
+function _ad_backend_deps_gap(
+        target_dir::AbstractString, ad::Bool, bs
+    )
+    ad || return nothing
+    notes = String[]
+    for rel in ("test/ad/Project.toml", "test/ADFixtures/Project.toml")
+        f = joinpath(target_dir, rel)
+        isfile(f) || continue
+        deps = try
+            get(Pkg.TOML.parsefile(f), "deps", Dict{String, Any}())
+        catch
+            continue
+        end
+        missing_pkgs = filter(
+            p -> !haskey(deps, p), _ad_backend_pkg_list(bs)
+        )
+        isempty(missing_pkgs) && continue
+        lines = join(
+            (
+                "$p = \"$(get(_AD_PKG_UUIDS, p, "<uuid>"))\""
+                    for p in missing_pkgs
+            ), "; "
+        )
+        push!(
+            notes,
+            "$rel has no [deps] entry for $(join(missing_pkgs, ", ")), but " *
+                "the managed test/ad/setup.jl loads it for the selected " *
+                "`ad_backends`, so every AD job will fail. Add to [deps]: " *
+                lines
+        )
+    end
+    isempty(notes) && return nothing
+    return join(notes, " ")
+end
+
+# `reactant` is in the catalogue, but DifferentiationInterface has no Reactant
+# extension yet, so `AutoReactant()` cannot differentiate through it.
+const _AD_REACTANT_WARNING = "`ad_backends` includes \"reactant\", but " *
+    "DifferentiationInterface has no Reactant backend yet (checked up to " *
+    "0.7.22), so the Reactant AD job will fail until it does."
 
 # The docs-env `[deps]` fragment the benchmark page's trend plot needs
 # (`DocsBuild._write_overall_trend_plot`). Without it the plot degrades to an
@@ -5312,6 +5360,16 @@ function _apply(
     if tag_gap !== nothing
         push!(warnings, tag_gap)
         @warn tag_gap
+    end
+    sel_bs = _ad_select_backends(inputs.AD_BACKEND_TAGS)
+    if ad && any(b -> b.tag == "reactant", sel_bs)
+        push!(warnings, _AD_REACTANT_WARNING)
+        @warn _AD_REACTANT_WARNING
+    end
+    deps_gap_ad = _ad_backend_deps_gap(target_dir, ad, sel_bs)
+    if deps_gap_ad !== nothing
+        push!(warnings, deps_gap_ad)
+        @warn deps_gap_ad
     end
     # The managed files converge on the current standard; the package's own
     # prose about that standard does not, and nothing else reports it — see

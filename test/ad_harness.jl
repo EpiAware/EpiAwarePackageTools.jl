@@ -213,6 +213,36 @@
             @test first(seen) == zeros(2)
         end
 
+        @testset "prepares with the scenario's prep_args and zeroed contexts" begin
+            f_ctx = (θ, c) -> sum(abs2, θ) * c
+            θ = [1.0, 2.0]
+            C = DifferentiationInterface.Constant
+            s1 = DIT.Scenario{:gradient, :out}(f_ctx, θ, C(3.0))
+            px, pc = EpiAwarePackageTools._prep_args(s1)
+            @test px == zeros(2)
+            @test only(pc).data == 0.0
+            s2 = DIT.Scenario{:gradient, :out}(
+                f_ctx, θ, C(3.0);
+                prep_args = (; x = [5.0, 6.0], contexts = (C(7.0),))
+            )
+            px, pc = EpiAwarePackageTools._prep_args(s2)
+            @test px == [5.0, 6.0]
+            @test only(pc).data == 7.0
+            # A scenario with no `prep_args` prepares at zero(x).
+            px, pc = EpiAwarePackageTools._prep_args((; x = θ, contexts = ()))
+            @test px == zeros(2) && pc == ()
+            # The runner passes the context scenario end to end.
+            reg2 = (
+                scenarios = (; with_reference = true) -> [
+                    DIT.Scenario{:gradient, :out}(
+                        f_ctx, θ, C(3.0); name = "ctx", res1 = 6 .* θ
+                    ),
+                ],
+                backends = () -> [(name = "FD", backend = AutoForwardDiff())],
+            )
+            @test only(run_selected(reg2; verbose = false)).status == :pass
+        end
+
         @testset "AD_SHARD splits into disjoint parts covering everything" begin
             shard = EpiAwarePackageTools._ad_shard
             @test shard(Dict{String, String}()) == (1, 1)

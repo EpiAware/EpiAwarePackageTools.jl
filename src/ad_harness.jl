@@ -81,6 +81,15 @@ function _shard_items(items, k::Integer, n::Integer)
     return [x for (i, x) in enumerate(items) if (i - 1) % n == k - 1]
 end
 
+# The point a scenario is prepared at: its own `prep_args` when it has them
+# (a DIT scenario defaults to `zero(x)` and zeroed contexts), else `zero(x)`
+# with its contexts as given.
+function _prep_args(s)
+    pa = hasproperty(s, :prep_args) ? s.prep_args : nothing
+    pa === nothing && return (zero(s.x), s.contexts)
+    return (pa.x, pa.contexts)
+end
+
 # Internal: resolve a registry method, supporting both a module exposing the
 # zero/one-arg functions as properties and a struct with methods of the same
 # name. We call through `getproperty` so a module registry works directly.
@@ -308,8 +317,10 @@ For each selected `(scenario, backend)` pair already declared in
 `backend_skip_scenarios(reg)` for that backend, records `:skipped` without
 attempting the call — those skips exist for combinations that can crash
 the process rather than merely throw, so a diagnostic tool must not
-attempt them either. Otherwise prepares the backend at `zero(scen.x)` with
-`DifferentiationInterface.prepare_gradient` and calls
+attempt them either. Otherwise prepares the backend with
+`DifferentiationInterface.prepare_gradient` at the scenario's `prep_args`
+(`x` and `contexts`, which a DIT scenario defaults to `zero(x)` and zeroed
+contexts; `zero(scen.x)` when it has none) and calls
 `DifferentiationInterface.gradient` on `scen.f`, the preparation, the backend,
 `scen.x`, and `scen.contexts...` inside a `try`/`catch`, so a scenario whose
 function is undefined at the zero vector fails here as it does in the package's
@@ -376,9 +387,14 @@ function run_selected(
                 continue
             end
             status, detail = try
+                # As `DIT.test_differentiation` does: prepare with the
+                # scenario's own `prep_args` (`x` and `contexts`) when it has
+                # them, which a DIT scenario defaults to `zero(x)` with zeroed
+                # contexts. A scenario without `prep_args` prepares at
+                # `zero(x)` with its contexts as given.
+                prep_x, prep_ctx = _prep_args(s)
                 prep = Base.invokelatest(
-                    DI.prepare_gradient, s.f, b.backend, zero(s.x),
-                    s.contexts...
+                    DI.prepare_gradient, s.f, b.backend, prep_x, prep_ctx...
                 )
                 g = Base.invokelatest(
                     DI.gradient, s.f, prep, b.backend, s.x, s.contexts...
