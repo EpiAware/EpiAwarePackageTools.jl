@@ -20,7 +20,8 @@ end
     mktempdir() do dir
         write(
             joinpath(dir, "Project.toml"),
-            "[deps]\nNoSuchPackageForJET = \"00000000-0000-0000-0000-000000000001\"\n"
+            "[deps]\nJSON = \"682c06a0-de6a-54ab-a142-c8b1cf79cde6\"\n" *
+                "[compat]\nJSON = \"999\"\n"
         )
         write(joinpath(dir, "runtests.jl"), "exit(0)\n")
         err = EpiAwarePackageTools._instantiate_isolated_env(dir)

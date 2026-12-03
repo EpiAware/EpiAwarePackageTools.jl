@@ -408,8 +408,7 @@ function _check_func_docstring(
 end
 
 # True when the qualified reference `Mod.name` resolves, as Documenter would:
-# the first component is `mod` itself, a submodule of `mod`, or a loaded
-# package, each further component but the last is a module, and the last is a
+# the first component is `mod` itself or a module bound in `mod`, each further component but the last is a module, and the last is a
 # binding of that module. An unqualified name is not resolved here (#535).
 function _crossref_resolves(mod::Module, ref::AbstractString)
     parts = split(ref, '.')
@@ -421,9 +420,7 @@ function _crossref_resolves(mod::Module, ref::AbstractString)
     elseif isdefined(mod, first_sym) && getfield(mod, first_sym) isa Module
         getfield(mod, first_sym)
     else
-        loaded = collect(values(Base.loaded_modules))
-        idx = findfirst(m -> nameof(m) === first_sym, loaded)
-        idx === nothing ? nothing : loaded[idx]
+        nothing
     end
     start === nothing && return false
     current = start
