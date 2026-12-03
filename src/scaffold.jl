@@ -4775,6 +4775,10 @@ function _apply(
             AD_DOCS_SOURCES = _ad_docs_sources(ad),
             AD_DOCS_COMPAT = _ad_docs_compat(ad),
             BENCH_DOCS_DEPS = _bench_docs_deps(benchmarks),
+            # `benchmark/` is not a workspace member, so dependabot needs it
+            # named, but only when it exists (a missing path fails the run).
+            DEPENDABOT_BENCHMARK_DIR = benchmarks ?
+                "      - \"/benchmark\"\n" : "",
             BENCH_DOCS_COMPAT = _bench_docs_compat(benchmarks),
             ORG_FOOTER_MESSAGE = _org_footer_message(org_branding),
         )

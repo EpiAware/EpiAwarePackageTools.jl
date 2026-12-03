@@ -7255,6 +7255,7 @@ end
 @testitem "workflow templates: permissions, coverage-ad, dependabot (#468 #458 #452)" begin
     using Test
     using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
     _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
     _proj() = "name = \"Wombat\"\n" *
         "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
