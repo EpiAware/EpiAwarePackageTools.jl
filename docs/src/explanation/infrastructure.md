@@ -14,14 +14,16 @@ benchmarking), and [AD tooling](@ref ad-tooling).
 Every file the kit writes is one of two kinds.
 
 - Managed files are the standard infrastructure: the CI caller workflows, the
-  documentation build (`docs/make.jl` and the VitePress theme, config, and
-  components), the formatter and pre-commit config, and the coverage config.
+  documentation build (`docs/make.jl`, the navigation tree `docs/pages.jl`,
+  and the VitePress theme, config, and components), the formatter and
+  pre-commit config, and the coverage config.
   `update` rewrites them from the bundled templates on every sync, so drift is
   removed automatically.
   Each managed file carries a `MANAGED by EpiAwarePackageTools.scaffold`
   header; do not edit them by hand.
 - Package-owned files are written once and never overwritten: the package's
-  unit tests, its QA config values, the navigation tree (`docs/pages.jl`), the
+  unit tests, its QA config values, the docs config that names its pages
+  (`docs/docs_config.jl`, see [Documentation layout](@ref docs-layout)), the
   README body, `LICENSE`, `CITATION.cff` (your citation metadata), and the docs
   source pages such as this one.
   These are yours to edit.

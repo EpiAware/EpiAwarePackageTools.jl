@@ -1,10 +1,10 @@
-# [Getting started](@id getting-started)
+# [Tutorials](@id tutorials)
 
 Welcome to the `{{PACKAGE}}` documentation.
-This page is the quickstart.
+This page is the quickstart and the overview of the tutorials.
 The home page is generated from the README and already carries the install
 instructions, so start here with what a new user does once the package is
-loaded, and grow it into tutorials as the package develops.
+loaded.
 
 ```julia
 using {{PACKAGE}}
@@ -15,7 +15,7 @@ using {{PACKAGE}}
 _Replace this with a short, runnable example that shows the package's main
 entry point._
 
-## Learning more
+## Where to go next
 
 - Want the full interface? See the [Public API](@ref public-api).
 - Want to report a problem or ask a question? Open an issue or start a

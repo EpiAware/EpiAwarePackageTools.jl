@@ -306,12 +306,15 @@ const SCAFFOLD_TEMPLATES = Template[
         "docs/src/assets/logo.svg",
         "docs/src/assets/logo.svg", false, true
     ),
-    # The authored quickstart, distinct from the README-derived home page.
-    # Docs about the kit itself are not seeded here: they describe the kit,
-    # not the adopting package, so they live on the kit's own site (#194).
+    # The Tutorials overview, the authored quickstart distinct from the
+    # README-derived home page. Not seeded beside an earlier
+    # `getting-started/index.md`, which `update` asks the package to move
+    # here instead. Docs about the kit itself are not seeded here: they
+    # describe the kit, not the adopting package, so they live on the kit's
+    # own site (#194).
     Template(
-        "docs/src/getting-started/index.md",
-        "docs/src/getting-started/index.md", false, true
+        "docs/src/tutorials/index.md",
+        "docs/src/tutorials/index.md", false, true
     ),
     # The optional Literate/tutorial + README-rewrite config `make.jl` reads,
     # and the release-notes page header. Substituted so `BENCHMARK_PAGE`
@@ -916,8 +919,9 @@ function _logo_initial(pkg::Union{Nothing, AbstractString})
     return uppercase(string(first(pkg)))
 end
 
-# The template default for the tutorial subdir (see `templates/docs/
-# docs_config.jl`), used when a target has no `docs_config.jl` yet.
+# The tutorial subdir assumed when a target's `docs_config.jl` is absent or
+# predates `TUTORIALS_SUBDIR`: the earlier one, which the managed `make.jl`
+# also falls back to. A fresh config names the skeleton's `tutorials`.
 const _DEFAULT_TUTORIALS_SUBDIR = "getting-started/tutorials"
 
 """
@@ -927,8 +931,9 @@ Read `TUTORIALS_SUBDIR` from the package-owned `docs/docs_config.jl`: the
 subdir (relative to `docs/src`) holding the Literate tutorial sources and
 their rendered `.md` pages.
 
-The managed `.gitignore` ignores those rendered pages, so it must track
-whatever path the package configures. The const is written as a quoted string
+The managed `.gitignore` ignores those rendered pages and the managed
+`docs/pages.jl` places the Tutorials pages under it, so both track whatever
+path the package configures. The const is written as a quoted string
 or a `joinpath` of quoted segments; every quoted segment is joined with `/`.
 Falls back to the template default when the config is absent or omits it.
 """
@@ -1384,7 +1389,7 @@ end
 # Dependabot bumps in each adopting repo. See `_preserve_reusable_refs`.
 const _REUSABLE_USES = r"(uses:\s*\S+/\.github/\.github/workflows/([^@\s]+)@)(\S+)"
 
-# --- freshening reusable-workflow refs (#425) ------------------------------
+# --- freshening reusable-workflow refs (#425) -------------------------------
 #
 # Preserving a committed ref keeps a repo from ever going backwards, but on
 # its own it also keeps it from ever moving: a package whose Dependabot is
@@ -1984,7 +1989,7 @@ function _emit(
     return nothing
 end
 
-# --- package-owned LICENSE (write-once) -----------------------------------
+# --- package-owned LICENSE (write-once) -------------------------------------
 #
 # The `license` input selects a bundled `templates/LICENSE.<spdx>`, written
 # once with `{{YEAR}}`/`{{HOLDER}}` filled. `update` never touches it, so a
@@ -2006,7 +2011,7 @@ function _apply_license(target_dir::AbstractString, inputs::NamedTuple)
     return :created
 end
 
-# --- managed README badge block -------------------------------------------
+# --- managed README badge block ---------------------------------------------
 #
 # The README body is package-owned, but the standard badge set is managed: it
 # lives between the markers below and is (re)rendered from the placeholder
@@ -2254,8 +2259,7 @@ end
 # Literate pipeline (`HEAVY_BENCHMARKS`), `docs/pages.jl` adds its nav entry,
 # and `docs/Project.toml` reaches the `ADFixtures` registry by path and
 # carries the page's execution deps. Each helper below renders the fragment
-# substituted into those seeds, empty for `ad = false`, mirroring the
-# `BENCHMARKS_NAV` pattern.
+# substituted into those seeds, empty for `ad = false`.
 #
 # There was a second managed page here, the `ad-backends.jl` tutorial, with a
 # `HEAVY_TUTORIALS`/`TUTORIAL_STUBS` pair and a nav fragment of its own. It is
@@ -2302,7 +2306,7 @@ function _ad_docs_deps(ad::Bool, adfix_uuid::AbstractString)
     )
 end
 
-# --- the seeded benchmark environment and suite ------------------------------
+# --- the seeded benchmark environment and suite -----------------------------
 #
 # The benchmark templates are package-owned skeletons, written once. For an AD
 # package they are seeded with the gradient grid the AD-comparison docs page
@@ -2503,24 +2507,6 @@ function _uniquify_slugs(pages::Vector{ExtensionPage})
         push!(out, ExtensionPage(p.name, p.title, slug))
     end
     return out
-end
-
-# The top-level "Extensions" nav group for `docs/pages.jl`. Empty (no group at
-# all) for a package with no extensions, exactly as `BENCHMARKS_NAV` is empty
-# without benchmarks.
-function _extensions_nav(target_dir::AbstractString)
-    pages = _package_extensions(target_dir)
-    isempty(pages) && return ""
-    entries = [
-        string(
-            "        \"", p.title, "\" => \"extensions/", p.slug,
-            ".md\""
-        ) for p in pages
-    ]
-    return string(
-        ",\n    \"Extensions\" => [\n", join(entries, ",\n"),
-        ",\n    ]"
-    )
 end
 
 # The seeded page for one extension. Package-owned: it carries scope prose the
@@ -2859,27 +2845,13 @@ end
 # Performance over time, AD comparison"), rather than five one-off per-repo
 # nav edits. "Performance over time" appears with `benchmarks = true`, "AD
 # comparison" with `ad = true`, both under `docs/src/benchmarks/`. Either
-# alone still gets its own single-entry dropdown -- consistent with
-# `_extensions_nav`, which never special-cases a lone entry either -- so the
+# alone still gets its own single-entry dropdown, like Extensions, so the
 # group reads as its own header drop down regardless of how many pages it
 # holds, rather than a bare flat link for the single-page case. A package
-# with neither flag gets no entry and no group.
-function _benchmarks_nav(benchmarks::Bool, ad::Bool)
-    entries = String[]
-    benchmarks && push!(
-        entries,
-        "\"Performance over time\" => \"benchmarks/over-time.md\""
-    )
-    ad && push!(
-        entries,
-        "\"AD comparison\" =>\n            \"benchmarks/ad-comparison.md\""
-    )
-    isempty(entries) && return ""
-    return ",\n    \"Benchmarks\" => [\n        " *
-        join(entries, ",\n        ") * ",\n    ]"
-end
+# with neither flag gets no entry and no group. See
+# `_benchmarks_nav_entries`, with the rest of the skeleton below.
 
-# A managed `docs/pages.jl` carries a current `BENCHMARKS_NAV` on every
+# A managed `docs/pages.jl` carries a current "Benchmarks" group on every
 # `_apply_pages` run, so this only ever fires for a bespoke, preserved
 # `pages.jl` (#170/#328/#354): package-owned and write-once like
 # `docs/docs_config.jl` (see `_ad_benchmarks_config_gap` above), so `update`
@@ -2923,7 +2895,7 @@ function _benchmarks_nav_gap(
     )
 end
 
-# --- the managed docs/pages.jl base + package extension points -------------
+# --- the managed docs/pages.jl base + package extension points --------------
 # (#170/#328/#354)
 #
 # `docs/pages.jl` used to be a package-owned skeleton, forked once at
@@ -2933,10 +2905,9 @@ end
 # above can only warn about it, because the file is write-once), and label
 # drift ("Modules" for "API reference", "Developer" for "Development")
 # nothing could self-heal. It is now a MANAGED template like any other:
-# `scaffold`/`update` regenerate it in full on every run from the same
-# `_benchmarks_nav`/`_extensions_nav` fragments used
-# above, now spliced in on every sync rather than only the first. A package
-# extends it through four optional constants in the package-owned
+# `scaffold`/`update` regenerate it in full on every run (`_docs_nav`,
+# below). A package extends it through optional constants in the
+# package-owned
 # `docs/docs_config.jl` (see `templates/docs/docs_config.jl`) instead of
 # editing the generated file, read below with the same isdefined-or-default
 # fallback `make.jl`'s own `_cfg` applies at docs-build time.
@@ -3029,56 +3000,452 @@ function _render_nav_value(value, indent::AbstractString)
     end
 end
 
-# The optional Getting-started FAQ leaf (`GETTING_STARTED_FAQ`), spliced
-# right after "Overview". Empty (no entry) when unset, exactly as
-# the AD fragments are empty for `ad = false`.
-function _getting_started_faq(faq)
-    faq === nothing && return ""
-    return string(",\n        \"FAQ\" => \"", faq, "\"")
+# --- the documentation skeleton ---------------------------------------------
+#
+# The top level follows the four kinds of documentation, then Benchmarks and
+# Development: Home, Tutorials, How-to guides, Explanation, Reference,
+# Benchmarks, the package's own `PACKAGE_SECTIONS`, Development and Release
+# notes. A group with no pages is left out. A package names its pages in
+# `docs/docs_config.jl`, each relative to its group's folder under `docs/src`;
+# the kit owns the labels, the order and the folders.
+
+# The tutorials folder the skeleton expects `TUTORIALS_SUBDIR` to name.
+const _TUTORIALS_DIR = "tutorials"
+
+# The tutorial sub-folder the kit always places first.
+const _GETTING_STARTED_DIR = "getting-started"
+
+# Where the Tutorials overview lived in the earlier layout, relative to
+# `docs/src`.
+const _LEGACY_OVERVIEW = "getting-started/index.md"
+
+# Where the kit seeds the Tutorials overview (its `SCAFFOLD_TEMPLATES` dest).
+const _OVERVIEW_DEST = "docs/src/tutorials/index.md"
+
+# The package-named groups after Tutorials: the `docs_config.jl` constant, the
+# nav label and the folder under `docs/src` its pages live in.
+const _DOCS_GROUPS = (
+    (:HOW_TO_GUIDES, "How-to guides", "how-to"),
+    (:EXPLANATION, "Explanation", "explanation"),
+    (:REFERENCE, "Reference", "reference"),
+    (:BENCHMARK_PAGES, "Benchmarks", "benchmarks"),
+)
+
+# Every page path in a nav value, depth first.
+function _nav_leaves(value)
+    leaves = String[]
+    _nav_leaves!(leaves, value)
+    return leaves
 end
 
-# The package's own Getting-started tutorials (`PACKAGE_TUTORIALS`), spliced
-# after Overview/FAQ and before the kit-managed AD tutorial subgroup -- one
-# ecosystem-wide placement instead of a per-repo choice (#354).
-function _package_tutorials_nav(tutorials)
-    isempty(tutorials) && return ""
-    return join(
-        (
-            string(",\n        ", _render_nav_value(t, "        "))
-                for t in tutorials
-        )
+function _nav_leaves!(leaves::Vector{String}, value)
+    if value isa AbstractString
+        push!(leaves, String(value))
+    elseif value isa Pair
+        _nav_leaves!(leaves, value.second)
+    elseif value isa AbstractVector
+        for v in value
+            _nav_leaves!(leaves, v)
+        end
+    end
+    return leaves
+end
+
+# A nav value with every page path prefixed by `dir`: a package names a page
+# relative to its group's folder and the kit places it.
+function _prefix_nav(value, dir::AbstractString)
+    if value isa AbstractString
+        return string(dir, "/", value)
+    elseif value isa Pair
+        return String(value.first) => _prefix_nav(value.second, dir)
+    elseif value isa AbstractVector
+        return Any[_prefix_nav(v, dir) for v in value]
+    end
+    return error(
+        "docs_config.jl nav value must be a String, Pair or Vector, got a " *
+            string(typeof(value))
     )
 end
 
-# The package's extra top-level nav groups (`PACKAGE_SECTIONS`), spliced
-# after "Benchmarks" and before "Development".
-function _package_sections_nav(sections)
-    isempty(sections) && return ""
-    return join(
-        (
-            string(",\n    ", _render_nav_value(s, "    "))
-                for s in sections
-        )
+# A list-valued `docs_config.jl` constant as a `Vector{Any}`, empty when the
+# file is absent or predates the constant.
+_docs_cfg_list(cfg, sym::Symbol) = collect(Any, _docs_cfg(cfg, sym, Any[]))
+
+# Whether a tutorial sub-group is the getting-started one, which the kit
+# places first whatever order the package lists them in: titled "Getting
+# started", or holding only pages under `getting-started/`.
+function _is_getting_started(entry)
+    entry isa Pair || return false
+    lowercase(strip(String(entry.first))) == "getting started" && return true
+    leaves = _nav_leaves(entry.second)
+    return !isempty(leaves) &&
+        all(l -> startswith(l, _GETTING_STARTED_DIR * "/"), leaves)
+end
+
+# The Tutorials overview: `index.md` in the tutorials folder, or the earlier
+# `getting-started/index.md` for a package that has not moved it yet.
+# `nothing` when neither is on disk.
+function _tutorials_overview(target_dir::AbstractString, subdir::AbstractString)
+    for rel in (string(subdir, "/index.md"), _LEGACY_OVERVIEW)
+        isfile(_dest_path(target_dir, "docs/src/" * rel)) && return rel
+    end
+    return nothing
+end
+
+# The Tutorials group: the overview, then the `TUTORIALS` sub-groups with the
+# getting-started one first, then any earlier `PACKAGE_TUTORIALS` entries,
+# which name their pages relative to `docs/src` and are kept where they are.
+function _tutorials_nav(target_dir::AbstractString, cfg)
+    subdir = _tutorials_subdir(target_dir)
+    entries = Any[]
+    overview = _tutorials_overview(target_dir, subdir)
+    overview === nothing || push!(entries, "Overview" => overview)
+    groups = _docs_cfg_list(cfg, :TUTORIALS)
+    ordered = vcat(
+        filter(_is_getting_started, groups),
+        filter(!_is_getting_started, groups)
     )
+    append!(entries, _prefix_nav(ordered, subdir))
+    append!(entries, _docs_cfg_list(cfg, :PACKAGE_TUTORIALS))
+    return entries
+end
+
+# The kit's own Benchmarks pages: "Performance over time" with
+# `benchmarks = true`, the AD-comparison report with `ad = true`.
+function _benchmarks_nav_entries(benchmarks::Bool, ad::Bool)
+    entries = Pair{String, String}[]
+    benchmarks && push!(
+        entries, "Performance over time" => "benchmarks/over-time.md"
+    )
+    ad && push!(entries, "AD comparison" => "benchmarks/ad-comparison.md")
+    return entries
+end
+
+# The kit's Benchmarks group as a `pages` entry, for the advice
+# `_benchmarks_nav_gap` gives a bespoke `pages.jl`. Empty with neither flag.
+function _benchmarks_nav(benchmarks::Bool, ad::Bool)
+    entries = _benchmarks_nav_entries(benchmarks, ad)
+    isempty(entries) && return ""
+    return ",\n    " * _render_nav_value("Benchmarks" => entries, "    ")
+end
+
+# One entry per extension the package declares, each pointing at its page
+# under `docs/src/extensions/`.
+function _extensions_nav_entries(target_dir::AbstractString)
+    return Pair{String, String}[
+        p.title => string("extensions/", p.slug, ".md")
+            for p in _package_extensions(target_dir)
+    ]
 end
 
 # The "Development" group: a fixed skeleton (Overview, Contributing, Release
 # process, Developer FAQ) around the package's one varying leaf
-# (`DEVELOPMENT_EXTEND_PAGE`), matching the shape every adopter with one
-# independently converged on. The group appears only when the leaf is set
-# (see `templates/docs/docs_config.jl`); `nothing` renders no group at all.
-function _development_nav(extend_leaf)
-    extend_leaf === nothing && return ""
-    leaf = _render_nav_value(extend_leaf, "        ")
-    return string(
-        ",\n    \"Development\" => [\n",
-        "        \"Overview\" => \"developer/index.md\",\n",
-        "        \"Contributing\" => \"developer/contributing.md\",\n",
-        "        ", leaf, ",\n",
-        "        \"Release process\" => \"developer/release-process.md\",\n",
-        "        \"Developer FAQ\" => \"developer/faq.md\",\n",
-        "    ]"
+# (`DEVELOPMENT_EXTEND_PAGE`). Empty, so left out, when the leaf is unset.
+function _development_nav_entries(extend_leaf)
+    extend_leaf === nothing && return Any[]
+    return Any[
+        "Overview" => "developer/index.md",
+        "Contributing" => "developer/contributing.md",
+        extend_leaf,
+        "Release process" => "developer/release-process.md",
+        "Developer FAQ" => "developer/faq.md",
+    ]
+end
+
+# Add a top-level group unless it has no pages.
+function _push_group!(nav::Vector{Any}, title::AbstractString, entries)
+    isempty(entries) || push!(nav, String(title) => entries)
+    return nav
+end
+
+@doc """
+    _docs_nav(target_dir, cfg; benchmarks, ad)
+
+The managed docs navigation tree for `target_dir`, as the value `pages`
+binds to.
+
+The top-level groups and their order are the kit's: Home, Tutorials, How-to
+guides, Explanation, Reference, Benchmarks, the package's `PACKAGE_SECTIONS`,
+Development and Release notes, with any group that has no pages left out.
+`cfg` is the evaluated `docs/docs_config.jl` (or `nothing`), whose
+`TUTORIALS`, `HOW_TO_GUIDES`, `EXPLANATION`, `REFERENCE` and
+`BENCHMARK_PAGES` name pages relative to the group's folder. The earlier
+`PACKAGE_TUTORIALS` and `GETTING_STARTED_FAQ` are still placed, at their old
+paths, under Tutorials and How-to guides, so a package that has not moved
+its pages keeps building.
+"""
+function _docs_nav(target_dir::AbstractString, cfg; benchmarks::Bool, ad::Bool)
+    nav = Any["Home" => "index.md"]
+    _push_group!(nav, "Tutorials", _tutorials_nav(target_dir, cfg))
+    group = Dict{Symbol, Vector{Any}}()
+    for (sym, _, dir) in _DOCS_GROUPS
+        group[sym] = _prefix_nav(_docs_cfg_list(cfg, sym), dir)
+    end
+    faq = _docs_cfg(cfg, :GETTING_STARTED_FAQ, nothing)
+    faq === nothing || push!(group[:HOW_TO_GUIDES], "FAQ" => faq)
+    _push_group!(nav, "How-to guides", group[:HOW_TO_GUIDES])
+    _push_group!(nav, "Explanation", group[:EXPLANATION])
+    reference = Any[
+        "Public API" => "lib/public.md", "Internal API" => "lib/internals.md",
+    ]
+    extensions = _extensions_nav_entries(target_dir)
+    isempty(extensions) || push!(reference, "Extensions" => extensions)
+    append!(reference, group[:REFERENCE])
+    _push_group!(nav, "Reference", reference)
+    bench = Any[_benchmarks_nav_entries(benchmarks, ad)...]
+    append!(bench, group[:BENCHMARK_PAGES])
+    _push_group!(nav, "Benchmarks", bench)
+    append!(nav, _docs_cfg_list(cfg, :PACKAGE_SECTIONS))
+    _push_group!(
+        nav, "Development",
+        _development_nav_entries(
+            _docs_cfg(cfg, :DEVELOPMENT_EXTEND_PAGE, nothing)
+        )
     )
+    push!(nav, "Release notes" => "release-notes.md")
+    return nav
+end
+
+# --- moving a package onto the skeleton -------------------------------------
+#
+# `update` never moves or rewrites a package's pages. A package still on the
+# earlier layout gets the new top-level groups with its pages at their old
+# paths (see `_docs_nav`), so its site keeps building, plus one warning that
+# lists the moves and the `docs_config.jl` edits that finish the job.
+
+# The folder name for a tutorial sub-group title: "Populations and places" ->
+# "populations-and-places".
+function _group_folder(title::AbstractString)
+    return strip(replace(lowercase(String(title)), r"[^a-z0-9]+" => "-"), '-')
+end
+
+# `value` with the leading `dir/` taken off every page path.
+function _unprefix_nav(value, dir::AbstractString)
+    if value isa AbstractString
+        return startswith(value, dir * "/") ?
+            String(value[(ncodeunits(dir) + 2):end]) : String(value)
+    elseif value isa Pair
+        return String(value.first) => _unprefix_nav(value.second, dir)
+    elseif value isa AbstractVector
+        return Any[_unprefix_nav(v, dir) for v in value]
+    end
+    return value
+end
+
+# Records the moves one migration needs. `subdir` is the package's current
+# tutorials folder.
+struct _LayoutMoves
+    target_dir::String
+    subdir::String
+    moves::Vector{Pair{String, String}}
+    rekeys::Vector{Pair{String, String}}
+    renamed::Vector{Pair{String, String}}
+end
+
+_LayoutMoves(target_dir, subdir) = _LayoutMoves(
+    String(target_dir), String(subdir), Pair{String, String}[],
+    Pair{String, String}[], Pair{String, String}[]
+)
+
+# Plan the move of the page at `old` (relative to `docs/src`) to `new`
+# (relative to the new tutorials folder), returning `new`. A Literate page
+# moves as its `.jl` source, and a source in the current tutorials folder
+# gets its registration key changed when its relative path changes.
+function _plan_tutorial_move!(
+        m::_LayoutMoves, old::AbstractString, new::AbstractString
+    )
+    old_stem, new_stem = splitext(old)[1], splitext(new)[1]
+    jl = old_stem * ".jl"
+    if isfile(_dest_path(m.target_dir, "docs/src/" * jl))
+        push!(m.moves, jl => string(_TUTORIALS_DIR, "/", new_stem, ".jl"))
+        prefix = m.subdir * "/"
+        if startswith(jl, prefix)
+            key = jl[(ncodeunits(prefix) + 1):end]
+            key == new_stem * ".jl" || push!(m.rekeys, key => new_stem * ".jl")
+        end
+    else
+        push!(m.moves, String(old) => string(_TUTORIALS_DIR, "/", new))
+    end
+    return String(new)
+end
+
+# `value` (a `PACKAGE_TUTORIALS` sub-group) with each page planned into
+# `folder` and renamed to its path there.
+function _plan_group_moves!(m::_LayoutMoves, value, folder::AbstractString)
+    if value isa AbstractString
+        new = string(folder, "/", basename(value))
+        return _plan_tutorial_move!(m, value, new)
+    elseif value isa Pair
+        inner = _plan_group_moves!(m, value.second, folder)
+        return String(value.first) => inner
+    elseif value isa AbstractVector
+        return Any[_plan_group_moves!(m, v, folder) for v in value]
+    end
+    return value
+end
+
+# Render one migration step's `docs_config.jl` constant.
+_config_snippet(name, value) = string(
+    "    const ", name, " = ", _render_nav_value(value, "    ")
+)
+
+@doc """
+    _docs_layout_migration(target_dir, cfg = _read_docs_config(target_dir))
+
+What a package still on the earlier docs layout has to do to adopt the
+skeleton, as an `update` warning, or `nothing` when there is nothing to do.
+
+It lists the file moves (the Tutorials overview, each `PACKAGE_TUTORIALS`
+page into a sub-folder named after its sub-group, the `GETTING_STARTED_FAQ`
+page into `how-to/`, and any other page in the old tutorials folder) and the
+`docs_config.jl` edits: the `TUTORIALS` and `HOW_TO_GUIDES` to write, the
+tutorial registrations to re-key by their new relative paths, and the
+`PACKAGE_SECTIONS` that fit one of the standard groups. Nothing is moved or
+rewritten here.
+"""
+function _docs_layout_migration(
+        target_dir::AbstractString, cfg = _read_docs_config(target_dir)
+    )
+    subdir = _tutorials_subdir(target_dir)
+    m = _LayoutMoves(target_dir, subdir)
+    on_disk(rel) = isfile(_dest_path(target_dir, "docs/src/" * rel))
+    overview_dest = _TUTORIALS_DIR * "/index.md"
+    on_disk(_LEGACY_OVERVIEW) && !on_disk(overview_dest) &&
+        push!(m.moves, _LEGACY_OVERVIEW => overview_dest)
+    edits = String[]
+    subdir == _TUTORIALS_DIR ||
+        push!(edits, "    const TUTORIALS_SUBDIR = \"$(_TUTORIALS_DIR)\"")
+    legacy = _docs_cfg_list(cfg, :PACKAGE_TUTORIALS)
+    faq = _docs_cfg(cfg, :GETTING_STARTED_FAQ, nothing)
+    # Earlier-layout tutorials: a bare page joins Getting started, a
+    # sub-group gets a folder of its own.
+    getting_started = Any[]
+    tutorials = Any[]
+    for entry in legacy
+        if entry isa Pair && entry.second isa AbstractVector
+            folder = _group_folder(String(entry.first))
+            push!(
+                tutorials,
+                String(entry.first) =>
+                    _plan_group_moves!(m, entry.second, folder)
+            )
+        else
+            push!(
+                getting_started,
+                _plan_group_moves!(m, entry, _GETTING_STARTED_DIR)
+            )
+        end
+    end
+    isempty(getting_started) ||
+        pushfirst!(tutorials, "Getting started" => getting_started)
+    isempty(tutorials) || push!(edits, _config_snippet("TUTORIALS", tutorials))
+    if faq !== nothing
+        page = basename(String(faq))
+        push!(m.moves, String(faq) => "how-to/" * page)
+        push!(edits, _config_snippet("HOW_TO_GUIDES", Any["FAQ" => page]))
+    end
+    (isempty(legacy) && faq === nothing) || push!(
+        edits,
+        "    delete PACKAGE_TUTORIALS and GETTING_STARTED_FAQ"
+    )
+    # Anything else in the old tutorials folder keeps its relative path in
+    # the new one: pages other groups name, and registered sources.
+    if subdir != _TUTORIALS_DIR
+        prefix = subdir * "/"
+        others = vcat(
+            _nav_leaves(_docs_cfg_list(cfg, :PACKAGE_SECTIONS)),
+            _nav_leaves(_docs_cfg(cfg, :DEVELOPMENT_EXTEND_PAGE, Any[]))
+        )
+        for leaf in unique(others)
+            startswith(leaf, prefix) || continue
+            new = _plan_tutorial_move!(
+                m, leaf, leaf[(ncodeunits(prefix) + 1):end]
+            )
+            push!(m.renamed, leaf => string(_TUTORIALS_DIR, "/", new))
+        end
+        moved = Set(first.(m.moves))
+        for src in vcat(
+                _docs_cfg_list(cfg, :LIGHT_TUTORIALS),
+                _docs_cfg_list(cfg, :HEAVY_TUTORIALS)
+            )
+            old = prefix * String(src)
+            (old in moved || !on_disk(old)) && continue
+            push!(m.moves, old => string(_TUTORIALS_DIR, "/", src))
+        end
+    end
+    isempty(m.moves) && isempty(edits) && return nothing
+    # PACKAGE_SECTIONS whose pages all sit in one standard group's folder.
+    suggestions = String[]
+    for s in _docs_cfg_list(cfg, :PACKAGE_SECTIONS)
+        s isa Pair || continue
+        leaves = _nav_leaves(s.second)
+        isempty(leaves) && continue
+        for (sym, label, dir) in _DOCS_GROUPS
+            all(l -> startswith(l, dir * "/"), leaves) || continue
+            value = _unprefix_nav(s.second, dir)
+            entries = value isa AbstractVector ? value :
+                Any[String(s.first) => value]
+            push!(
+                suggestions,
+                string(
+                    "    move \"", s.first, "\" from PACKAGE_SECTIONS into ",
+                    label, ":\n", _config_snippet(sym, entries)
+                )
+            )
+        end
+    end
+    io = IOBuffer()
+    print(
+        io,
+        "docs: docs/pages.jl now uses the top-level groups Home, Tutorials, ",
+        "How-to guides, Explanation, Reference, Benchmarks and Development ",
+        "(#569). This package's pages are still in the old layout, so ",
+        "pages.jl names them at their current paths and the site builds ",
+        "as before. Nothing was moved. To adopt the layout:"
+    )
+    if !isempty(m.moves)
+        print(io, "\n  Move (e.g. with `git mv`):")
+        for (from, to) in unique(m.moves)
+            print(io, "\n    docs/src/", from, " -> docs/src/", to)
+        end
+    end
+    config_edits = !isempty(edits) || !isempty(m.rekeys) ||
+        !isempty(m.renamed) || !isempty(suggestions)
+    config_edits && print(io, "\n  In docs/docs_config.jl:")
+    for e in edits
+        print(io, "\n", e)
+    end
+    if !isempty(m.rekeys)
+        print(
+            io,
+            "\n    re-key these tutorial sources by their new relative ",
+            "path wherever they are named (LIGHT_TUTORIALS, HEAVY_TUTORIALS, ",
+            "FORCE_STUB_TUTORIALS, TUTORIAL_ENVIRONMENTS, and as .md in ",
+            "TUTORIAL_STUBS):"
+        )
+        for (from, to) in unique(m.rekeys)
+            print(io, "\n      \"", from, "\" -> \"", to, "\"")
+        end
+    end
+    if !isempty(m.renamed)
+        print(
+            io,
+            "\n    name these pages by their new paths in PACKAGE_SECTIONS ",
+            "or DEVELOPMENT_EXTEND_PAGE:"
+        )
+        for (from, to) in unique(m.renamed)
+            print(io, "\n      \"", from, "\" -> \"", to, "\"")
+        end
+    end
+    for s in suggestions
+        print(io, "\n", s)
+    end
+    print(
+        io,
+        "\n  Then update links that name the old paths, such as docs URLs ",
+        "in the README and the keys of INDEX_REWRITES."
+    )
+    return String(take!(io))
 end
 
 # The top-level nav group labels a `pages.jl` source (on disk, or a freshly
@@ -3090,16 +3457,30 @@ end
 # `nothing` when `text` fails to evaluate or does not bind `pages` to a
 # vector.
 function _pages_group_labels(text::AbstractString)
-    mod = Module(:_EpiAwareBespokePages)
+    val = _eval_pages(text)
+    val === nothing && return nothing
+    return String[String(e.first) for e in val if e isa Pair]
+end
+
+# The value a `pages.jl` source binds `pages` to, evaluated in a throwaway
+# module, or `nothing` when it fails to evaluate or `pages` is not a vector.
+# `file` names the source in any error it raises. Shared by
+# `_pages_group_labels` and `test_docs_layout`.
+function _eval_pages(text::AbstractString, file::AbstractString = "pages.jl")
+    mod = Module(:_EpiAwarePages)
     try
-        Base.include_string(mod, text)
+        Base.include_string(mod, text, file)
     catch
         return nothing
     end
     val = Base.invokelatest(_get_binding, mod, :pages, nothing)
-    val isa AbstractVector || return nothing
-    return String[String(e.first) for e in val if e isa Pair]
+    return val isa AbstractVector ? val : nothing
 end
+
+# Earlier group labels whose pages the skeleton still places, under a new
+# label: Getting started under Tutorials, the API reference and Extensions
+# under Reference.
+const _RENAMED_GROUPS = ("Getting started", "API reference", "Extensions")
 
 # `update`'s migration-safety message when a bespoke `pages.jl` (no
 # `_MANAGED_PAGES_MARKER`) is preserved rather than regenerated: names
@@ -3117,7 +3498,9 @@ function _pages_groups_at_risk(
     bespoke = _pages_group_labels(bespoke_text)
     bespoke === nothing && return nothing
     generated = something(_pages_group_labels(generated_text), String[])
-    at_risk = filter(l -> !(l in generated), unique(bespoke))
+    at_risk = filter(
+        l -> !(l in generated) && !(l in _RENAMED_GROUPS), unique(bespoke)
+    )
     isempty(at_risk) && return nothing
     snippet = join(
         (string("\"", l, "\" => [...]") for l in at_risk), ", "
@@ -3128,8 +3511,9 @@ function _pages_groups_at_risk(
         "base, these existing top-level group", length(at_risk) == 1 ? "" : "s",
         " would not be reproduced: ", join(at_risk, ", "),
         ". Add ", length(at_risk) == 1 ? "it" : "them",
-        " as PACKAGE_SECTIONS in docs/docs_config.jl, e.g.: ",
-        "PACKAGE_SECTIONS = [", snippet, "]."
+        " to docs/docs_config.jl: as TUTORIALS, HOW_TO_GUIDES, EXPLANATION, ",
+        "REFERENCE or BENCHMARK_PAGES where they fit, otherwise as ",
+        "PACKAGE_SECTIONS, e.g.: PACKAGE_SECTIONS = [", snippet, "]."
     )
 end
 
@@ -3143,11 +3527,10 @@ for any other template: `update`/`scaffold` only regenerate it when the
 committed file already carries `_MANAGED_PAGES_MARKER` in its header, or no
 file exists yet. A committed file without the marker is preserved untouched
 no matter what `force` says -- see the section header above for why. The
-regenerated content splices `EXTENSIONS_NAV`/
-`BENCHMARKS_NAV` from `inputs` (computed in `_apply`, unchanged fragments)
-and the four `docs_config.jl` extension points read fresh from disk here, so
-a package's docs_config.jl edits and a `force` reset of it (which happens
-before this runs) are both reflected.
+regenerated tree is [`_docs_nav`](@ref), built from the `AD`/`BENCHMARKS`
+flags in `inputs`, the package's `[extensions]`, and the `docs_config.jl`
+constants read fresh from disk here, so a package's docs_config.jl edits and
+a `force` reset of it (which happens before this runs) are both reflected.
 
 Returns `(action, warning)`: `action` is `:created` (no prior file),
 `:refreshed` (marker present, content changed), `:unchanged` (marker
@@ -3156,23 +3539,12 @@ the migration message from `_pages_groups_at_risk`, or `nothing`.
 """
 function _apply_pages(target_dir::AbstractString, inputs::NamedTuple)
     cfg = _read_docs_config(target_dir)
-    page_inputs = merge(
-        inputs,
-        (
-            GETTING_STARTED_FAQ = _getting_started_faq(
-                _docs_cfg(cfg, :GETTING_STARTED_FAQ, nothing)
-            ),
-            PACKAGE_TUTORIALS = _package_tutorials_nav(
-                _docs_cfg(cfg, :PACKAGE_TUTORIALS, Pair{String, String}[])
-            ),
-            PACKAGE_SECTIONS = _package_sections_nav(
-                _docs_cfg(cfg, :PACKAGE_SECTIONS, Pair{String, Any}[])
-            ),
-            DEVELOPMENT_NAV = _development_nav(
-                _docs_cfg(cfg, :DEVELOPMENT_EXTEND_PAGE, nothing)
-            ),
-        )
+    nav = _docs_nav(
+        target_dir, cfg;
+        benchmarks = get(inputs, :BENCHMARKS, "false") == "true",
+        ad = get(inputs, :AD, "false") == "true"
     )
+    page_inputs = merge(inputs, (DOCS_NAV = _render_nav_value(nav, ""),))
     from = joinpath(_templates_dir(), "docs", "pages.jl")
     isfile(from) || error("missing bundled template docs/pages.jl at $from")
     rendered = _render(from, true, page_inputs)
@@ -3456,7 +3828,7 @@ function _apply_badges(
     return (:injected, true)
 end
 
-# --- managed README logo title ---------------------------------------------
+# --- managed README logo title ----------------------------------------------
 #
 # Once a package has a `docs/src/assets/logo.svg`, the README's `# ` title gets
 # an inline `<img>` tag pointing at it. Managed like the badge block, but it
@@ -3495,7 +3867,7 @@ function _apply_logo_title(target_dir::AbstractString, pkg::AbstractString)
     return :injected
 end
 
-# --- managed README standard sections --------------------------------------
+# --- managed README standard sections ---------------------------------------
 #
 # The README body is package-owned, but three sections are managed so their
 # wording stays consistent and updates centrally: Contributing, How to cite,
@@ -3503,7 +3875,7 @@ end
 # on every sync, like the badge block. The citation content stays package-owned
 # in `CITATION.cff`; the managed section only points at it (#67).
 
-# --- opt-in EpiAware org branding (#242) -----------------------------------
+# --- opt-in EpiAware org branding (#242) ------------------------------------
 #
 # An EpiAware package can advertise that it is part of the org's ecosystem: a
 # line in the managed README standard sections, and a logo + org links in the
@@ -3743,7 +4115,7 @@ function _apply_standard_sections(
     return (:injected, true)
 end
 
-# --- package-owned CITATION.cff --------------------------------------------
+# --- package-owned CITATION.cff ---------------------------------------------
 #
 # A Citation File Format (https://citation-file-format.github.io) seed so
 # GitHub renders a "Cite this repository" widget and the managed "How to cite"
@@ -3806,7 +4178,7 @@ function _apply_citation_cff(target_dir::AbstractString, inputs::NamedTuple)
     return :created
 end
 
-# --- managed [workspace] stanza in the root Project.toml -------------------
+# --- managed [workspace] stanza in the root Project.toml --------------------
 #
 # The root Project.toml is package-owned, but the `[workspace]` table that
 # makes the `test` and `docs` sub-projects share the root manifest is part of
@@ -3830,7 +4202,7 @@ function _apply_workspace(target_dir::AbstractString)
     return :injected
 end
 
-# --- managed .gitignore block (package additions preserved) ----------------
+# --- managed .gitignore block (package additions preserved) -----------------
 #
 # `.gitignore` was once fully managed: `update` copied it verbatim, dropping a
 # package's own ignore-rule additions on the next sync (#65). It now follows
@@ -3841,11 +4213,38 @@ end
 const GITIGNORE_START = "# managed:start"
 const GITIGNORE_END = "# managed:end"
 
+# The `.gitignore` lines for the pages the docs build renders from Literate
+# sources: one per source registered in `docs/docs_config.jl`, each next to
+# its source, so authored pages in the same folders stay tracked.
+# Read from disk when the block is applied, after a scaffold has written the
+# config. Empty when the config is absent or does not evaluate.
+function _generated_page_ignores(target_dir::AbstractString)
+    cfg = _read_docs_config(target_dir)
+    subdir = _tutorials_subdir(target_dir)
+    page(dir, src) = string(
+        "docs/src/", dir, "/", splitext(String(src))[1], ".md\n"
+    )
+    sources = vcat(
+        _docs_cfg_list(cfg, :LIGHT_TUTORIALS),
+        _docs_cfg_list(cfg, :HEAVY_TUTORIALS)
+    )
+    tutorials = unique(page(subdir, src) for src in sources)
+    benchmarks = unique(
+        page("benchmarks", src)
+            for src in _docs_cfg_list(cfg, :HEAVY_BENCHMARKS)
+    )
+    return (
+        TUTORIAL_PAGES_IGNORE = join(sort!(tutorials)),
+        BENCHMARK_PAGES_IGNORE = join(sort!(benchmarks)),
+    )
+end
+
 # Render the managed `.gitignore` body (without markers) from the bundled
-# template, substituting placeholders (currently `{{TUTORIALS_SUBDIR}}`).
-function _render_gitignore(inputs::NamedTuple)
+# template, with the generated docs pages read from `target_dir`.
+function _render_gitignore(target_dir::AbstractString, inputs::NamedTuple)
     from = joinpath(_templates_dir(), ".gitignore")
     isfile(from) || error("missing bundled template .gitignore at $from")
+    inputs = merge(inputs, _generated_page_ignores(target_dir))
     return _substitute(read(from, String), inputs, from)
 end
 
@@ -3861,7 +4260,7 @@ marked region is touched). Mirrors `_apply_badges`.
 """
 function _apply_gitignore(target_dir::AbstractString, inputs::NamedTuple)
     path = joinpath(target_dir, ".gitignore")
-    body = _render_gitignore(inputs)
+    body = _render_gitignore(target_dir, inputs)
     # The header lives inside the marker pair so the whole block is replaced as
     # one unit on refresh. Before the start marker it would sit in the
     # preserved prefix and be duplicated on each `update`.
@@ -3893,7 +4292,7 @@ function _apply_gitignore(target_dir::AbstractString, inputs::NamedTuple)
     return (:injected, true)
 end
 
-# --- managed .git-blame-ignore-revs header (per-repo SHAs preserved) -------
+# --- managed .git-blame-ignore-revs header (per-repo SHAs preserved) --------
 #
 # A new managed file (the Runic migration): only the explanatory header is
 # managed, since each repo's own one-shot reformat commit has its own SHA.
@@ -3949,7 +4348,7 @@ function _apply_git_blame_ignore(target_dir::AbstractString)
     return (:injected, true)
 end
 
-# --- managed agent-file blocks (package additions preserved) ---------------
+# --- managed agent-file blocks (package additions preserved) ----------------
 #
 # `AGENTS.md` carries links to the docs an agent should read; `CLAUDE.md` just
 # points at `AGENTS.md`. Neither restates a standard: a copy drifts from the
@@ -4339,16 +4738,15 @@ function _apply(
         _detect_org_branding(target_dir)
     # The AD/benchmarks/downgrade-compat flags are exposed as substitution
     # values so the scheduled template-sync re-applies the standard with the
-    # same choices the package adopted. `BENCHMARKS_NAV` is the top-level
-    # "Benchmarks" group, present when either `benchmarks` or `ad` is on.
-    bench_nav = _benchmarks_nav(benchmarks, ad)
+    # same choices the package adopted. `_apply_pages` reads `AD` and
+    # `BENCHMARKS` back to write the "Benchmarks" nav group.
     # The `benchmark-history.yaml` `on:` triggers preserve a package's parked
     # state across a resync (#153), detected from the committed workflow.
     inputs = merge(
         inputs,
         (
             AD = string(ad), BENCHMARKS = string(benchmarks),
-            BENCHMARKS_NAV = bench_nav, BENCHMARK_PAGE = string(benchmarks),
+            BENCHMARK_PAGE = string(benchmarks),
             DOWNGRADE_COMPAT = string(downgrade_compat),
             UNREGISTERED_SOURCES = string(unregistered_sources),
             # `scaffold_inputs` seeds the full matrix; only here is it known
@@ -4359,11 +4757,10 @@ function _apply(
                 _detect_benchmark_history_parked(target_dir)
             ),
             # The AD-comparison page's registration in the sibling
-            # `docs/src/benchmarks/` pipeline, not the Tutorials one above;
-            # its nav entry is part of `BENCHMARKS_NAV`.
+            # `docs/src/benchmarks/` pipeline, not the Tutorials one; its nav
+            # entry is part of the "Benchmarks" group (`_docs_nav`).
             AD_HEAVY_BENCHMARKS = _ad_heavy_benchmarks(ad),
             AD_BENCHMARK_STUBS = _ad_benchmark_stubs(ad),
-            EXTENSIONS_NAV = _extensions_nav(target_dir),
             # The benchmark environment and suite seeds, so an AD
             # package's first benchmark run publishes gradient numbers for
             # the comparison page to read.
@@ -4439,6 +4836,13 @@ function _apply(
                 @warn msg
             end
         end
+        # A package still on the earlier layout keeps its overview where it
+        # is: seeding a second one would hide it from the nav.
+        if t.dest == _OVERVIEW_DEST && !exists && !force && isfile(
+                _dest_path(target_dir, "docs/src/" * _LEGACY_OVERVIEW)
+            )
+            continue
+        end
         # Package-owned files are written once and never overwritten (unless
         # `force`); managed files are always (re)written to remove drift.
         if exists && !t.managed && !force
@@ -4461,6 +4865,12 @@ function _apply(
     if pages_warning !== nothing
         push!(warnings, pages_warning)
         @warn pages_warning
+    end
+    # A package on the earlier docs layout: what to move, never moved here.
+    layout_gap = _docs_layout_migration(target_dir)
+    if layout_gap !== nothing
+        push!(warnings, layout_gap)
+        @warn layout_gap
     end
     # The README body is package-owned, but the badge block between the markers
     # is managed. Reported separately (`readme`) so the template manifest stays
@@ -4608,7 +5018,7 @@ function _apply(
         @warn gap
     end
     # A bespoke, preserved `docs/pages.jl` has the same gap for the
-    # `{{BENCHMARKS_NAV}}` entry — see `_benchmarks_nav_gap`. A managed one
+    # "Benchmarks" entry — see `_benchmarks_nav_gap`. A managed one
     # already carries it fresh from `_apply_pages`, above.
     nav_gap = _benchmarks_nav_gap(target_dir, benchmarks, ad)
     if nav_gap !== nothing
@@ -5017,10 +5427,16 @@ never rewritten, so the real author list and DOI stand (#322).
 
 `docs/pages.jl` (the docs nav tree) is a MANAGED base, not a package-owned
 skeleton: it is regenerated in full on every `scaffold`/`update`, owning
-group labels, ordering and placement, with four optional extension points a
-package fills in via `docs/docs_config.jl` (`PACKAGE_TUTORIALS`,
-`PACKAGE_SECTIONS`, `DEVELOPMENT_EXTEND_PAGE`, `GETTING_STARTED_FAQ`) rather
-than editing the generated file (#170/#328/#354). The one exception in the
+group labels, ordering and placement. The top level is the documentation
+skeleton: Home, Tutorials, How-to guides, Explanation, Reference,
+Benchmarks, `PACKAGE_SECTIONS`, Development and Release notes, with a group
+that has no pages left out. A package names its pages in
+`docs/docs_config.jl` (`TUTORIALS`, `HOW_TO_GUIDES`, `EXPLANATION`,
+`REFERENCE`, `BENCHMARK_PAGES`, `PACKAGE_SECTIONS`,
+`DEVELOPMENT_EXTEND_PAGE`) rather than editing the generated file
+(#170/#328/#354). A package still on the earlier layout keeps its pages at
+their old paths under the new groups, and gets a warning listing the moves
+and config edits that finish the job; nothing is moved for it. The one exception in the
 whole kit: unlike every other managed file, this is never reset by
 `force` either. A committed file is only ever regenerated when it already
 carries `_MANAGED_PAGES_MARKER` in its header (what a kit-generated file
