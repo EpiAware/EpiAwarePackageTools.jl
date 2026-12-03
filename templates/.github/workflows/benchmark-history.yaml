@@ -406,4 +406,3 @@ jobs:
           folder: public
           target-folder: history
           clean: true
-
