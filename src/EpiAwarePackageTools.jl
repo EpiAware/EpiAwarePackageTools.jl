@@ -20,7 +20,8 @@ Two groups are provided.
     [`test_readme_sections`](@ref) for the standard section structure, plus
     [`test_readme_placeholders`](@ref), [`test_readme_prose`](@ref), and
     [`test_readme_bullets`](@ref), which are opt-in (a package calls them from
-    its own tests; the scaffolded quality testset does not).
+    its own tests; the scaffolded quality testset does not), as is
+    [`test_docs_layout`](@ref) for the documentation skeleton.
   - An AD-gradient harness ([`check_broken`](@ref),
     [`test_working_backend`](@ref), [`test_partial_backend`](@ref)) checks a
     package's reverse/forward AD backends against a ForwardDiff reference. It
@@ -116,6 +117,7 @@ export test_docstring_format, test_ext_ambiguities, test_doctest,
 export test_readme_sections, STANDARD_README_SECTIONS, MANAGED_README_SECTIONS
 export STALE_README_HEADINGS, BANNED_README_WORDS
 export test_readme_placeholders, test_readme_prose, test_readme_bullets
+export test_docs_layout
 export on_surface_ambiguities, raw_ambiguity_count
 export test_option_validation
 export scaffold, scaffold_generate, scaffold_inputs, setup_checklist

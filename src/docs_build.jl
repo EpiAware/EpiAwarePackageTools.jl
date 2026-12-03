@@ -1980,6 +1980,43 @@ function api_remotes(mods; extra_remotes = Dict())
 end
 
 # ---- Literate tutorial pipeline -------------------------------------------
+#
+# Tutorials may sit in sub-folders of the tutorials folder (#569). Every list
+# that names one (light, heavy, stubs, `force_stub`, `envs`) keys it by its
+# path relative to that folder, with `/` separators, and each page renders
+# next to its source.
+
+# The file a tutorial key (a path relative to `dir`, `/`-separated) names.
+_tutorial_path(dir, rel) = joinpath(dir, split(String(rel), '/')...)
+
+# Every Literate source (`.jl` file) under `dir`, found recursively, as paths
+# relative to `dir` with `/` separators, sorted. Data directories (`data` or
+# `<name>-data`) are skipped. Empty when `dir` does not exist.
+function _tutorial_sources(dir::AbstractString)
+    found = String[]
+    isdir(dir) || return found
+    for (root, dirs, files) in walkdir(dir)
+        filter!(d -> !(d == "data" || endswith(d, "-data")), dirs)
+        for f in files
+            endswith(f, ".jl") || continue
+            push!(found, join(splitpath(relpath(joinpath(root, f), dir)), "/"))
+        end
+    end
+    return sort!(found)
+end
+
+# Warn about a Literate source in the tutorials folder that no list
+# registers: it would otherwise silently never render.
+function _warn_unregistered_tutorials(tutorials_dir, light, heavy)
+    registered = Set(String.(vcat(collect(light), collect(heavy))))
+    for src in _tutorial_sources(tutorials_dir)
+        src in registered && continue
+        @warn "tutorial source $src is in the tutorials folder but not " *
+            "registered in LIGHT_TUTORIALS or HEAVY_TUTORIALS, so it is not " *
+            "rendered. Register it by this relative path."
+    end
+    return nothing
+end
 
 # The runner subprocess opens with `using Literate`, so a tutorial's own
 # environment has to declare it. Same UUID `_literate` resolves against.
@@ -2095,8 +2132,10 @@ function _tutorial_command(
     )
     project = env === nothing ? docs_dir : env
     opts = `--threads=$(threads) --project=$(project)`
-    input = joinpath(tutorials_dir, file)
-    return `$jl $opts $runner $input $tutorials_dir`
+    input = _tutorial_path(tutorials_dir, file)
+    # Rendered next to its source, so a sub-folder tutorial stays in it.
+    outdir = dirname(input)
+    return `$jl $opts $runner $input $outdir`
 end
 
 # Run the heavy tutorials one at a time, each in a fresh subprocess, streaming
@@ -2244,9 +2283,9 @@ function _process_tutorials(
         )
         flavor = Base.invokelatest(Literate.DocumenterFlavor)
         for file in light
+            input = _tutorial_path(tutorials_dir, file)
             Base.invokelatest(
-                Literate.markdown,
-                joinpath(tutorials_dir, file), tutorials_dir;
+                Literate.markdown, input, dirname(input);
                 flavor = flavor, mdstrings = true, credit = false
             )
         end
@@ -2260,9 +2299,9 @@ function _process_tutorials(
     return
 end
 
-# The rendered `.md` basename Literate produces for a tutorial source file
-# (`tutorial_stubs` is keyed by this name, `light`/`heavy_tutorials` by the
-# `.jl` source name).
+# The rendered `.md` Literate produces for a tutorial source, as a path
+# relative to the tutorials folder (`tutorial_stubs` is keyed by this,
+# `light`/`heavy_tutorials` by the `.jl` source's relative path).
 _tutorial_md_name(jl_file) = string(splitext(jl_file)[1], ".md")
 
 # The rendered `.md` names for `files` (a subset of `light`/`heavy_tutorials`
@@ -2303,7 +2342,7 @@ function _render_tutorials(
     declares_env = Set(first(p) for p in envs)
     present(files) = filter(files) do f
         f in declares_env && return true
-        isfile(joinpath(tutorials_dir, f)) && return true
+        isfile(_tutorial_path(tutorials_dir, f)) && return true
         @warn "skipping $f: registered in docs_config.jl but not present"
         return false
     end
@@ -2342,7 +2381,9 @@ function _write_tutorial_stubs(tutorials_dir, stubs)
     isempty(stubs) && return
     mkpath(tutorials_dir)
     for (file, heading) in stubs
-        open(joinpath(tutorials_dir, file), "w") do io
+        path = _tutorial_path(tutorials_dir, file)
+        mkpath(dirname(path))
+        open(path, "w") do io
             println(io, heading)
             println(io)
             println(
@@ -2498,13 +2539,19 @@ page and API pages, processes the Literate tutorials, then renders with
 fetched from `repo`'s GitHub releases at build time and degrades to a link
 when they cannot be read (see [`build_release_notes`](@ref)).
 
+Tutorials may sit in sub-folders of `tutorials_subdir` (#569). Every
+tutorial list names a tutorial by its path relative to that folder (e.g.
+`"transmission/renewal.jl"`, and `"transmission/renewal.md"` in
+`tutorial_stubs`), and each page renders next to its source. A source under
+`tutorials_subdir` that no list registers is warned about.
+
 Under `skip_notebooks` the light tutorials still render in-process and only
 the heavy ones fall back to `tutorial_stubs` headings. Independent of that,
 any `heavy_tutorials` entry named in `force_stub_tutorials` never executes:
 for one with a problem of its own (e.g. a model that does not terminate), so
 it need not block its siblings.
 
-`tutorial_environments` is a list of `"file.jl" => "environment/dir"` pairs
+`tutorial_environments` is a list of `"dir/file.jl" => "environment/dir"` pairs
 naming heavy tutorials that resolve against their own environment rather than
 the shared `docs/` one, for a dependency that cannot co-resolve with the rest
 of the docs environment. The directory is relative to `docs/` unless
@@ -2597,6 +2644,9 @@ function build_docs(
     benchmarks_dir = joinpath(src_dir, "benchmarks")
 
     # --- tutorials -----------------------------------------------------
+    _warn_unregistered_tutorials(
+        tutorials_dir, light_tutorials, heavy_tutorials
+    )
     _render_tutorials(
         docs_dir, tutorials_dir, skip_notebooks, light_tutorials,
         heavy_tutorials, tutorial_stubs; force_stub = force_stub_tutorials,

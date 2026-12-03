@@ -5,9 +5,12 @@
 # ignore list. Defaults below build a site with no tutorials, so a fresh
 # package needs no edits here; fill these in as the docs grow.
 
-# Tutorial source `.jl` files (Literate scripts) under `TUTORIALS_SUBDIR`.
-# Light tutorials emit `@example` blocks Documenter runs in-process; keep
-# cheap tutorials here.
+# Tutorial source `.jl` files (Literate scripts), named by their path
+# relative to `TUTORIALS_SUBDIR`, e.g. `"getting-started/first-fit.jl"`. Each
+# renders to a `.md` next to its source. Every keyed list below
+# (`TUTORIAL_STUBS`, `FORCE_STUB_TUTORIALS`, `TUTORIAL_ENVIRONMENTS`) uses the
+# same relative path. Light tutorials emit `@example` blocks Documenter runs
+# in-process; keep cheap tutorials here.
 const LIGHT_TUTORIALS = String[]
 
 # Heavy tutorials (live MCMC fits, multi-backend AD, plotting) each run once
@@ -17,10 +20,11 @@ const LIGHT_TUTORIALS = String[]
 const HEAVY_TUTORIALS = String[]
 
 # Where tutorial `.jl` sources and rendered `.md` pages live, relative to
-# `docs/src`.
-const TUTORIALS_SUBDIR = joinpath("getting-started", "tutorials")
+# `docs/src`. The standard is `"tutorials"`; tutorials sit in its sub-folders.
+const TUTORIALS_SUBDIR = "tutorials"
 
-# Fast-build stubs (`--skip-notebooks`): `"file.md" => "# Heading"` pairs.
+# Fast-build stubs (`--skip-notebooks`): `"dir/file.md" => "# Heading"`
+# pairs, keyed by the rendered page's path relative to `TUTORIALS_SUBDIR`.
 # Preserve the tutorial's `@id` in the heading (e.g. `"# [Title](@id
 # my-anchor)"`) so cross-references still resolve in a fast build.
 const TUTORIAL_STUBS = Pair{String, String}[]
@@ -34,7 +38,8 @@ const TUTORIAL_STUBS = Pair{String, String}[]
 const FORCE_STUB_TUTORIALS = String[]
 
 # Heavy tutorials that build against their own environment instead of the
-# shared `docs/` one, as `"file.jl" => "environment/dir"` pairs. The directory
+# shared `docs/` one, as `"dir/file.jl" => "environment/dir"` pairs keyed by
+# the source's path relative to `TUTORIALS_SUBDIR`. The directory
 # is relative to `docs/` unless absolute. The escape hatch for a dependency
 # that cannot co-resolve with the rest of the docs environment, e.g. one
 # capping a shared dependency below the version this package's own extension
@@ -167,40 +172,49 @@ const HISTORY_COMMITS = 5
 # change (or an improvement) would flag.
 const HISTORY_REGRESSION_THRESHOLD = 1.1
 
-# --- docs/pages.jl extension points (#170/#328/#354) ------------------------
+# --- docs/pages.jl: the documentation skeleton (#569) ----------------------
 #
-# `docs/pages.jl` is MANAGED: `scaffold`/`update` regenerate it in full on
-# every run, owning group labels, ordering and placement. Add nav content
-# here instead of editing `pages.jl` directly — a direct edit is overwritten
-# on the next sync. All four constants are optional and default to
-# empty/absent, so a `docs_config.jl` written before one existed keeps
-# working untouched.
+# `docs/pages.jl` is MANAGED: `scaffold`/`update` regenerate it on every run.
+# The kit owns the top-level groups and their order: Home, Tutorials, How-to
+# guides, Explanation, Reference, Benchmarks, PACKAGE_SECTIONS below,
+# Development and Release notes. A group with no pages is left out. Name the
+# package's pages here instead of editing `pages.jl`, each as a
+# `"Title" => "page.md"` pair relative to its group's folder under
+# `docs/src`, or a `"Title" => [...]` sub-group of them. All are optional.
 
-# The package's own Getting-started tutorials, as `"Title" => "page.md"`
-# pairs (relative to `docs/src`), listed right after Overview (and the
-# optional FAQ below) in the generated nav — one placement for the whole
-# ecosystem rather than a per-repo choice (#354). These are the only tutorials
-# in the nav; the kit itself writes no tutorial page.
-const PACKAGE_TUTORIALS = Pair{String, String}[]
+# Tutorials, under `TUTORIALS_SUBDIR` (`docs/src/tutorials/`). The overview,
+# `tutorials/index.md`, comes first, then these sub-groups, one per
+# sub-folder, e.g.
+# `"Getting started" => ["First fit" => "getting-started/first-fit.md"]`.
+# The getting-started sub-group is always placed first. A Literate page is
+# named by its rendered `.md`, and its source is registered above by the same
+# relative path (`"getting-started/first-fit.jl"`).
+const TUTORIALS = Pair{String, Any}[]
 
-# Whole extra top-level nav groups the package owns (e.g. "Tools", "Guide",
-# a developer reference distinct from the Development skeleton below), as
-# `"Title" => content` pairs where `content` is anything a nav entry may
-# hold: a single page path, or a nested vector of `"Title" => content` pairs.
-# Spliced in after "Benchmarks" and before "Development", in list order.
+# How-to guides: task pages and the FAQ, under `docs/src/how-to/`.
+const HOW_TO_GUIDES = Pair{String, Any}[]
+
+# Explanation: concept pages, under `docs/src/explanation/`.
+const EXPLANATION = Pair{String, Any}[]
+
+# Reference pages after the generated API pages and Extensions, e.g. a
+# bibliography, under `docs/src/reference/`.
+const REFERENCE = Pair{String, Any}[]
+
+# Benchmark pages after the kit's own, under `docs/src/benchmarks/`.
+const BENCHMARK_PAGES = Pair{String, Any}[]
+
+# Whole extra top-level groups for anything outside the skeleton, as
+# `"Title" => content` pairs naming pages relative to `docs/src`. Placed after
+# Benchmarks and before Development, in list order.
 const PACKAGE_SECTIONS = Pair{String, Any}[]
 
 # The one package-specific leaf in the managed "Development" group's fixed
 # skeleton (Overview, Contributing, this leaf, Release process, Developer
-# FAQ) — e.g. `"Adding a workaround" => "developer/adding-a-tool.md"`. The
-# group appears only when this is set: a package with nothing of its own to
-# document under Development gets no group, rather than a skeleton of pages
-# about no package-specific extension point. Leave `nothing` to opt out; the
-# four fixed pages (`developer/index.md`, `developer/contributing.md`,
-# `developer/release-process.md`, `developer/faq.md`) are then the package's
-# own to write, at those exact paths.
+# FAQ) — e.g. `"Adding a workaround" => "developer/adding-a-tool.md"`,
+# relative to `docs/src`. The group appears only when this is set: a package
+# with nothing of its own to document under Development gets no group. Leave
+# `nothing` to opt out; the four fixed pages (`developer/index.md`,
+# `developer/contributing.md`, `developer/release-process.md`,
+# `developer/faq.md`) are then the package's own to write, at those paths.
 const DEVELOPMENT_EXTEND_PAGE = nothing
-
-# An optional Getting-started FAQ page, listed right after Overview, e.g.
-# `"getting-started/faq.md"`. Leave `nothing` to omit it.
-const GETTING_STARTED_FAQ = nothing

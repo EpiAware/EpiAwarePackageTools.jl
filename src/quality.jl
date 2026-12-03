@@ -613,6 +613,165 @@ function test_readme_sections(
     end
 end
 
+# --- docs layout (#569) ------------------------------------------------------
+
+# The `pages` value a package's `docs/pages.jl` binds, or `nothing` when the
+# file is absent or does not evaluate.
+function _read_pages(path::AbstractString)
+    file = joinpath(path, "docs", "pages.jl")
+    isfile(file) || return nothing
+    mod = Module(:_EpiAwareDocsPages)
+    try
+        Base.include_string(mod, read(file, String), file)
+    catch
+        return nothing
+    end
+    return Base.invokelatest(_get_binding, mod, :pages, nothing)
+end
+
+# The `.md` page a Literate source key renders to.
+_rendered_page(src) = string(splitext(String(src))[1], ".md")
+
+# Report the entries of `found` under `label` and assert there are none.
+function _report_none(label::AbstractString, found)
+    isempty(found) || @error label entries = collect(found)
+    return @test isempty(found)
+end
+
+@doc """
+    test_docs_layout(path; layout = true, ignore = String[])
+
+Assert the docs of the package at `path` follow the documentation skeleton
+and that their navigation resolves.
+
+The skeleton is the one the managed `docs/pages.jl` writes (#569): Home,
+Tutorials, How-to guides, Explanation, Reference, Benchmarks and
+Development, with tutorials in sub-folders of the tutorials folder. The
+checks are:
+
+  - every page `docs/pages.jl` names is on disk under `docs/src`, or is one
+    the docs build writes (the home page, release notes, API pages, the
+    performance history page and the page of each registered Literate
+    source);
+  - every Literate source under the tutorials folder, found recursively, is
+    registered in `LIGHT_TUTORIALS` or `HEAVY_TUTORIALS` by its relative
+    path, and every registration names a source on disk;
+  - every registered tutorial's page is in the navigation;
+  - `TUTORIAL_STUBS`, `FORCE_STUB_TUTORIALS` and `TUTORIAL_ENVIRONMENTS` name
+    registered sources, by the same relative paths;
+  - with `layout = true`, nothing is left on the pre-#569 layout: `update`
+    has no move to ask for (the message lists them).
+
+`docs/docs_config.jl` is evaluated on its own, so a config that needs a
+package loaded (e.g. `EXTRA_MODULES`) fails the first check.
+
+# Arguments
+  - `path`: the package root.
+
+# Keyword Arguments
+  - `layout`: also require the skeleton's folders; default `true`.
+  - `ignore`: Literate-looking `.jl` files under the tutorials folder that are
+    not tutorials (e.g. a helper a tutorial `include`s), by relative path.
+
+```julia
+test_docs_layout(pkgdir(MyPackage))
+```
+"""
+function test_docs_layout(
+        path::AbstractString; layout::Bool = true, ignore = String[]
+    )
+    src = joinpath(path, "docs", "src")
+    return @testset "docs layout: $(basename(abspath(path)))" begin
+        cfg = _read_docs_config(path)
+        nav = _read_pages(path)
+        @testset "docs_config.jl and pages.jl evaluate" begin
+            @test cfg !== nothing
+            @test nav isa AbstractVector
+        end
+        (cfg === nothing || !(nav isa AbstractVector)) && return nothing
+        subdir = _tutorials_subdir(path)
+        tutorials_dir = joinpath(src, split(subdir, '/')...)
+        list(sym) = String[String(x) for x in _docs_cfg_list(cfg, sym)]
+        light, heavy = list(:LIGHT_TUTORIALS), list(:HEAVY_TUTORIALS)
+        registered = vcat(light, heavy)
+        benchmarks = list(:HEAVY_BENCHMARKS)
+        env_pairs = _docs_cfg_list(cfg, :TUTORIAL_ENVIRONMENTS)
+        envs = String[String(first(p)) for p in env_pairs]
+        pages = Set{String}(
+            string(subdir, "/", _rendered_page(s)) for s in registered
+        )
+        generated = union(
+            pages,
+            Set(string("benchmarks/", _rendered_page(s)) for s in benchmarks),
+            Set(
+                [
+                    "index.md", "release-notes.md", "lib/public.md",
+                    "lib/internals.md", "benchmarks/over-time.md",
+                ]
+            )
+        )
+        leaves = Set(_nav_leaves(nav))
+        @testset "every nav page exists" begin
+            _report_none(
+                "docs/pages.jl names pages that are not under docs/src",
+                sort!(
+                    [
+                        l for l in leaves if !(l in generated) &&
+                            !isfile(joinpath(src, split(l, '/')...))
+                    ]
+                )
+            )
+        end
+        @testset "tutorial sources registered by relative path" begin
+            found = DocsBuild._tutorial_sources(tutorials_dir)
+            _report_none(
+                "Literate sources not registered in LIGHT_TUTORIALS or " *
+                    "HEAVY_TUTORIALS",
+                setdiff(found, registered, ignore)
+            )
+            _report_none(
+                "registered tutorials with no source at that relative path",
+                filter(
+                    r -> !(r in envs) &&
+                        !isfile(joinpath(tutorials_dir, split(r, '/')...)),
+                    registered
+                )
+            )
+        end
+        @testset "tutorial pages in the nav" begin
+            _report_none(
+                "registered tutorials whose page is not in docs/pages.jl",
+                sort!(collect(setdiff(pages, leaves)))
+            )
+        end
+        @testset "stubs, force-stubs and environments keyed by path" begin
+            sources = Set(vcat(registered, benchmarks))
+            stub_keys = [
+                String(first(p)) for p in _docs_cfg_list(cfg, :TUTORIAL_STUBS)
+            ]
+            _report_none(
+                "TUTORIAL_STUBS keys naming no registered tutorial's page",
+                setdiff(stub_keys, _rendered_page.(registered))
+            )
+            _report_none(
+                "FORCE_STUB_TUTORIALS naming no registered source",
+                setdiff(list(:FORCE_STUB_TUTORIALS), sources)
+            )
+            _report_none(
+                "TUTORIAL_ENVIRONMENTS keys naming no registered source",
+                setdiff(envs, sources)
+            )
+        end
+        if layout
+            @testset "documentation skeleton" begin
+                gap = _docs_layout_migration(path, cfg)
+                gap === nothing || @error gap
+                @test gap === nothing
+            end
+        end
+    end
+end
+
 # --- README placeholders, prose, and Why bullets (#292) ---------------------
 #
 # None of these three checks is wired into the scaffolded quality testset:

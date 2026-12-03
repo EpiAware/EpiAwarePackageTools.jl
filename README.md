@@ -69,13 +69,13 @@ Pkg.add("EpiAwarePackageTools")
 ## Where to learn more
 
 - Want to get started? See the
-  [Getting started](https://epiawarepackagetools.epiaware.org/dev/getting-started)
+  [Getting started](https://epiawarepackagetools.epiaware.org/dev/tutorials/)
   guide.
 - Want to know what `scaffold`/`update` manage versus what stays
   package-owned? See
-  [Infrastructure and template sync](https://epiawarepackagetools.epiaware.org/dev/getting-started/infrastructure).
+  [Infrastructure and template sync](https://epiawarepackagetools.epiaware.org/dev/explanation/infrastructure/).
 - Want the full interface? Browse the
-  [Public API](https://epiawarepackagetools.epiaware.org/dev/lib/public)
+  [Public API](https://epiawarepackagetools.epiaware.org/dev/lib/public/)
   reference.
 - Want to see the code or report a problem? Check out the
   [GitHub repository](https://github.com/EpiAware/EpiAwarePackageTools.jl).
