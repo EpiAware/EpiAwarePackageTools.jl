@@ -132,7 +132,7 @@ end
         end
     end
 
-    @testset "history is a per-revision grid with a cache" begin
+    @testset "history is a per-group grid with a per-revision cache" begin
         mktempdir() do dir
             scaffold(fake_pkg(dir); benchmarks = true, benchmark_history_tags = 3)
             hist = rd(dir, "benchmark-history.yaml")
@@ -140,8 +140,10 @@ end
             @test occursin("matrix:", hist)
             @test occursin("fromJSON", hist)
             @test occursin("actions/cache", hist)
-            @test occursin("git archive", hist)
-            @test occursin("merge-multiple: true", hist)
+
+            @test occursin("BENCHMARK_SPLIT: groups", hist)
+            @test occursin("--filter", hist)
+            @test occursin("jq -s", hist)
             # The page reads the merged files from here.
             @test occursin("public/results/latest.json", hist)
             before = hist
