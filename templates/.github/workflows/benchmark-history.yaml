@@ -1,6 +1,11 @@
 # MANAGED by EpiAwarePackageTools.scaffold — do not edit by hand.
 name: Benchmark history
 
+# Persistent benchmark timeline, run as a grid with one job per revision.
+# Each job stages that revision's own `test/ADFixtures` and caches its results
+# by commit, so a tag that has been measured is never measured again. A final
+# job merges the per-revision results and deploys them.
+#
 # Persistent benchmark timeline. The PR-comparison workflow
 # (`benchmark.yaml`) runs on `pull_request` and only posts a base-vs-head
 # comment; it never records history. This workflow runs on pushes to `main`
@@ -27,39 +32,113 @@ concurrency:
   group: benchmark-history-deploy
   cancel-in-progress: false
 
+# The Julia version and thread count the benchmarks run on, and how many of
+# the newest tags join the pushed commit in the grid. Set them with the
+# `benchmark_julia_version`, `benchmark_threads` and `benchmark_history_tags`
+# scaffold options.
+env:
+  BENCHMARK_JULIA_VERSION: '{{BENCHMARK_JULIA_VERSION}}'
+  JULIA_NUM_THREADS: '{{BENCHMARK_THREADS}}'
+  BENCHMARK_HISTORY_TAGS: {{BENCHMARK_HISTORY_TAGS}}
+
 jobs:
-  history:
+  # The grid: the newest tags plus the pushed commit, each with the commit it
+  # resolves to, which keys the results cache. On a tag push GITHUB_SHA
+  # already points at the tagged commit, so HEAD is the newest point either
+  # way. With no tags the grid is the pushed commit alone, so `revs` never
+  # carries a leading comma, which benchpkg rejects (#125).
+  revs:
     runs-on: ubuntu-latest
-    # Six revisions in one job, each preparing the whole AD gradient grid
-    # before measuring it, so a grid that outgrows the runner fails here
-    # rather than at GitHub's six-hour default.
-    timeout-minutes: 120
+    outputs:
+      matrix: ${{ steps.grid.outputs.matrix }}
+      revs: ${{ steps.grid.outputs.revs }}
     steps:
-      # fetch-depth: 0 so all tags resolve; benchpkg checks out each
-      # historical rev from this working tree.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Collect revs (last tags + HEAD)
+        id: grid
+        run: |
+          entries=()
+          names=()
+          for tag in $(git tag --sort=-v:refname |
+                       head -n "$BENCHMARK_HISTORY_TAGS"); do
+            sha=$(git rev-list -n 1 "$tag")
+            entries+=("{\"rev\":\"$tag\",\"sha\":\"$sha\",\"cache\":true}")
+            names+=("$tag")
+          done
+          entries+=("{\"rev\":\"$GITHUB_SHA\",\"sha\":\"$GITHUB_SHA\",\"cache\":false}")
+          names+=("$GITHUB_SHA")
+          echo "matrix={\"include\":[$(IFS=,; echo "${entries[*]}")]}" \
+            >> "$GITHUB_OUTPUT"
+          echo "revs=$(IFS=,; echo "${names[*]}")" >> "$GITHUB_OUTPUT"
+
+  # One revision per job. A tag's results are cached under its commit, the
+  # suite definition and the Julia version, so a finished tag is restored
+  # rather than re-run. The pushed commit is never cached, since it is new.
+  bench:
+    name: Benchmark (${{ matrix.rev }})
+    needs: revs
+    runs-on: ubuntu-latest
+    # One revision per job, preparing the whole AD gradient grid before
+    # measuring it, so a grid that outgrows the runner fails here rather than
+    # at GitHub's six-hour default.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.revs.outputs.matrix) }}
+    steps:
+      # fetch-depth: 0 so all tags resolve; benchpkg checks out the rev from
+      # this working tree.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: julia-actions/setup-julia@v3
+      - name: Restore cached results
+        id: cache
+        if: ${{ matrix.cache }}
+        uses: actions/cache@v4
         with:
-          version: '1'
+          path: results
+          key: >-
+            bench-${{ matrix.sha }}-${{ env.BENCHMARK_JULIA_VERSION }}-${{
+            hashFiles('benchmark/**') }}
+
+      - uses: julia-actions/setup-julia@v3
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          version: ${{ env.BENCHMARK_JULIA_VERSION }}
 
       - uses: julia-actions/cache@v3
+        if: steps.cache.outputs.cache-hit != 'true'
 
       # benchmark/Project.toml declares ADFixtures as a path source at
       # `../test/ADFixtures`. benchpkg copies that file into a `/tmp/`
       # tempdir, where Pkg resolves the relative source to
-      # `/tmp/test/ADFixtures`, so stage it there. Guarded to a no-op for a
-      # non-AD package (no `test/ADFixtures`).
+      # `/tmp/test/ADFixtures`, so stage it there. The fixtures come from the
+      # revision being measured, so an API change across tags does not run an
+      # old tag against new fixtures. A tag that predates the fixtures falls
+      # back to the pushed commit's (#539). A no-op for a non-AD package
+      # (no `test/ADFixtures` at either).
       - name: Stage ADFixtures for AirspeedVelocity
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          if [ -d test/ADFixtures ]; then
-            mkdir -p /tmp/test
-            cp -r test/ADFixtures /tmp/test/ADFixtures
+          src=""
+          for candidate in "${{ matrix.sha }}" "$GITHUB_SHA"; do
+            if git cat-file -e "$candidate:test/ADFixtures" 2>/dev/null; then
+              src="$candidate"
+              break
+            fi
+          done
+          if [ -n "$src" ]; then
+            echo "staging test/ADFixtures from $src"
+            git archive "$src" test/ADFixtures | tar -x -C /tmp
+          else
+            echo "no test/ADFixtures to stage"
           fi
 
       - name: Install AirspeedVelocity
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           julia -e 'ENV["JULIA_PKG_PRECOMPILE_AUTO"]=0;
                     import Pkg; Pkg.add("AirspeedVelocity");
@@ -80,6 +159,7 @@ jobs:
       # dropped its pin is left with a registry still carrying the name,
       # which fails the depot with a hash mismatch.
       - name: Bootstrap registry for unregistered [sources] deps
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           rm -rf "${JULIA_DEPOT_PATH:-$HOME/.julia}/registries/EpiAwareScratch"
           if ! grep -qE '^\[sources(\.|\])' Project.toml; then
@@ -99,36 +179,55 @@ jobs:
             println(isempty(done) ? "no unregistered [sources] deps" :
                     "registered: " * join(done, ", "))'
 
-      # Last 5 tags (newest first) plus the pushed commit. On a tag push
-      # GITHUB_SHA already points at the tagged commit, so HEAD is the
-      # newest point either way.
-      - name: Collect revs (last 5 tags + HEAD)
-        id: revs
-        run: |
-          TAGS=$(git tag --sort=-v:refname | head -5 | paste -sd, -)
-          if [ -n "$TAGS" ]; then
-            echo "revs=${TAGS},${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-          else
-            # No tags yet: emit the bare SHA so revs carries no leading
-            # comma, which benchpkg rejects (#125).
-            echo "revs=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-          fi
-
-      # benchpkg benchmarks each rev against benchmark/benchmarks.jl.
+      # benchpkg benchmarks this revision against benchmark/benchmarks.jl.
       # --bench-on pins the benchmark script to HEAD so older revs are
       # measured with the current suite definition. --tune re-tunes
       # parameters per run to quieten noise on shared runners. --url points
       # benchpkg at this repo directly so it resolves an unregistered
       # package (#125); harmless once registered.
       - name: Run benchmarks
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p results
           benchpkg {{PACKAGE}} \
             --url="https://github.com/${{ github.repository }}" \
-            --rev="${{ steps.revs.outputs.revs }}" \
+            --rev="${{ matrix.rev }}" \
             --bench-on="${{ github.sha }}" \
             --output-dir=results \
             --tune
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bench-${{ matrix.sha }}
+          path: results
+
+  # Merge the per-revision results, then plot and deploy exactly as a single
+  # job would have, so the published folder is unchanged.
+  history:
+    needs: [revs, bench]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: ${{ env.BENCHMARK_JULIA_VERSION }}
+
+      - uses: julia-actions/cache@v3
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: bench-*
+          path: results
+          merge-multiple: true
+
+      - name: Install AirspeedVelocity
+        run: |
+          julia -e 'ENV["JULIA_PKG_PRECOMPILE_AUTO"]=0;
+                    import Pkg; Pkg.add("AirspeedVelocity");
+                    Pkg.build("AirspeedVelocity")'
+          echo "$HOME/.julia/bin" >> "$GITHUB_PATH"
 
       # benchpkgplot auto-flattens the BenchmarkGroup into one PNG per
       # leaf benchmark (SVG is unsupported). benchpkgtable emits a
@@ -137,11 +236,11 @@ jobs:
         run: |
           mkdir -p public
           benchpkgplot {{PACKAGE}} \
-            --rev="${{ steps.revs.outputs.revs }}" \
+            --rev="${{ needs.revs.outputs.revs }}" \
             --npart=20 --format=png \
             --input-dir=results --output-dir=public
           benchpkgtable {{PACKAGE}} \
-            --rev="${{ steps.revs.outputs.revs }}" \
+            --rev="${{ needs.revs.outputs.revs }}" \
             --input-dir=results --ratio --mode time,memory \
             > public/table.md
 
@@ -176,7 +275,7 @@ jobs:
           {
             echo "# {{PACKAGE}}.jl benchmark history"
             echo
-            echo "Revisions: ${{ steps.revs.outputs.revs }}"
+            echo "Revisions: ${{ needs.revs.outputs.revs }}"
             echo
             echo "See \`table.md\` for the ratio summary and the PNG"
             echo "files in this folder for per-benchmark timelines."

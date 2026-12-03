@@ -53,18 +53,23 @@ end
     wf(dir, name) = joinpath(dir, ".github", "workflows", name)
     rd(dir, name) = read(wf(dir, name), String)
 
-    @testset "defaults keep the current behaviour" begin
+    @testset "defaults: interleaved, one job, two rounds" begin
         mktempdir() do dir
             scaffold(fake_pkg(dir); benchmarks = true)
             pr = rd(dir, "benchmark.yaml")
             @test occursin("BENCHMARK_JULIA_VERSION: '1'", pr)
             @test occursin("JULIA_NUM_THREADS: '1'", pr)
-            @test !occursin("BENCHMARK_ROUNDS", pr)
-            @test occursin("name: pr", pr)
+            @test occursin("BENCHMARK_ROUNDS: 2", pr)
+            @test occursin("min_merge", pr)
+            @test !occursin("matrix:", pr)
+            @test occursin("benchmark-comparison", pr)
             hist = rd(dir, "benchmark-history.yaml")
             @test occursin("BENCHMARK_JULIA_VERSION: '1'", hist)
             @test occursin("JULIA_NUM_THREADS: '1'", hist)
             @test occursin("BENCHMARK_HISTORY_TAGS: 5", hist)
+            before = pr
+            update(dir)
+            @test rd(dir, "benchmark.yaml") == before
         end
     end
 
@@ -95,26 +100,22 @@ end
         end
     end
 
-    @testset "interleaved comparison is opt-in and recovered" begin
+    @testset "separate layout is an opt-out and recovered" begin
         mktempdir() do dir
             fake_pkg(dir)
-            scaffold(
-                dir; benchmarks = true, benchmark_interleaved = true,
-                benchmark_rounds = 4
-            )
+            scaffold(dir; benchmarks = true, benchmark_layout = "separate")
             pr = rd(dir, "benchmark.yaml")
-            @test occursin("BENCHMARK_ROUNDS: 4", pr)
-            @test occursin("min_merge", pr)
-            # One job measures both revisions on one runner.
-            @test !occursin("matrix:", pr)
-            @test occursin("pull_request:", pr)
-            @test occursin("benchmark-comparison", pr)
+            @test occursin("name: pr", pr)
+            @test occursin("matrix:", pr)
+            @test !occursin("BENCHMARK_ROUNDS", pr)
             before = pr
             update(dir)
             @test rd(dir, "benchmark.yaml") == before
-            # Writing the default back turns it off again.
-            update(dir; benchmark_interleaved = false)
-            @test !occursin("BENCHMARK_ROUNDS", rd(dir, "benchmark.yaml"))
+            update(dir; benchmark_layout = "interleaved", benchmark_rounds = 4)
+            @test occursin("BENCHMARK_ROUNDS: 4", rd(dir, "benchmark.yaml"))
+            update(dir)
+            @test occursin("BENCHMARK_ROUNDS: 4", rd(dir, "benchmark.yaml"))
+            @test_throws Exception update(dir; benchmark_layout = "grid")
         end
     end
 
