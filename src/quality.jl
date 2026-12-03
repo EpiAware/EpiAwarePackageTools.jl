@@ -19,13 +19,8 @@ end
 # heavy QA dependency (JET / Runic) from the test environment (#58);
 # callers wrap the result in their own labelled @testset/@test.
 function _run_isolated_env(env::AbstractString, runner::AbstractString)
-    Pkg = _require_pkg("44cfe95a-1eb2-52ea-b672-e2afdf69b78f", "Pkg")
-    current = Base.active_project()
-    # See `test_aqua` for why this goes through `invokelatest`; masks
-    # locally if Pkg was already loaded, but reproduces on a clean CI run.
-    Base.invokelatest(Pkg.activate, env)
-    Base.invokelatest(Pkg.instantiate)
-    Base.invokelatest(Pkg.activate, current)
+    err = _instantiate_isolated_env(env)
+    err === nothing || error(err)
     result = run(
         pipeline(
             `$(Base.julia_cmd()) --project=$env $runner`,
@@ -34,6 +29,25 @@ function _run_isolated_env(env::AbstractString, runner::AbstractString)
         wait = true
     )
     return result.exitcode == 0
+end
+
+# Instantiate `env`, returning `nothing` on success or the failure message
+# (for example a dependency that does not yet support this Julia). The active
+# project is always restored.
+function _instantiate_isolated_env(env::AbstractString)
+    Pkg = _require_pkg("44cfe95a-1eb2-52ea-b672-e2afdf69b78f", "Pkg")
+    current = Base.active_project()
+    return try
+        # See `test_aqua` for why this goes through `invokelatest`; masks
+        # locally if Pkg was already loaded, but reproduces on a clean CI run.
+        Base.invokelatest(Pkg.activate, env)
+        Base.invokelatest(Pkg.instantiate)
+        nothing
+    catch e
+        sprint(showerror, e)
+    finally
+        Base.invokelatest(Pkg.activate, current)
+    end
 end
 
 """
@@ -470,6 +484,19 @@ function _readme_file(path::AbstractString)
     return isdir(path) ? joinpath(path, "README.md") : path
 end
 
+# True when git ignores `file`. False when `file` is tracked, not ignored, or
+# not inside a git repository (or git is unavailable), so the scans still run
+# there. Generated docs pages are gitignored (#565).
+function _git_ignored(file::AbstractString)
+    git = Sys.which("git")
+    git === nothing && return false
+    path = abspath(file)
+    dir = dirname(path)
+    isdir(dir) || return false
+    cmd = ignorestatus(`$git -C $dir check-ignore -q $path`)
+    return run(pipeline(cmd; stderr = devnull)).exitcode == 0
+end
+
 # The name a README check labels its testset with: the directory holding the
 # README (i.e. the package root), which is what a caller recognises in the
 # test output.
@@ -562,8 +589,8 @@ function test_readme_sections(
     )
     file = _readme_file(path)
     return @testset "README sections: $(_readme_label(file))" begin
-        if !isfile(file)
-            @test_skip "no README at $file"
+        if !isfile(file) || _git_ignored(file)
+            @test_skip "no README at $file, or git ignores it"
             return nothing
         end
         body = read(file, String)
@@ -836,8 +863,8 @@ function test_readme_placeholders(
     )
     file = _readme_file(path)
     return @testset "README placeholders: $(_readme_label(file))" begin
-        if !isfile(file)
-            @test_skip "no README at $file"
+        if !isfile(file) || _git_ignored(file)
+            @test_skip "no README at $file, or git ignores it"
             return nothing
         end
         body = read(file, String)
@@ -1101,8 +1128,8 @@ function test_readme_prose(
     )
     file = _readme_file(path)
     return @testset "README prose: $(_readme_label(file))" begin
-        if !isfile(file)
-            @test_skip "no README at $file"
+        if !isfile(file) || _git_ignored(file)
+            @test_skip "no README at $file, or git ignores it"
             return nothing
         end
         lines = _readme_prose_lines(read(file, String))
@@ -1252,8 +1279,8 @@ function test_readme_bullets(
     file = _readme_file(path)
     label = _section_label(heading)
     return @testset "README bullets: $(_readme_label(file))" begin
-        if !isfile(file)
-            @test_skip "no README at $file"
+        if !isfile(file) || _git_ignored(file)
+            @test_skip "no README at $file, or git ignores it"
             return nothing
         end
         section = _readme_section_lines(read(file, String), heading)
@@ -1350,6 +1377,21 @@ end
 
 _occurs_varinfo(t) = occursin("VarInfo", string(t))
 
+# Why JET should be skipped on this Julia, or `nothing` to run it. Pre-release
+# Julia and the experimental CI flag skip; a stable release never does (#563).
+function _jet_skip_reason(;
+        version::VersionNumber = VERSION,
+        experimental::AbstractString = get(
+            ENV, "JULIA_CI_EXPERIMENTAL", "false"
+        )
+    )
+    isempty(version.prerelease) ||
+        return "pre-release Julia $version"
+    experimental == "true" &&
+        return "JULIA_CI_EXPERIMENTAL is true"
+    return nothing
+end
+
 """
     test_jet(mod; target_modules = (mod,), env = nothing,
         skip_experimental = true, report_filter = nothing)
@@ -1373,8 +1415,12 @@ the whole check. For a DynamicPPL `@model` package, pass
 `test_package` and fails on any report. `report_filter` is ignored in `env` mode
 (the isolated `runtests.jl` owns that configuration).
 
-By default JET is skipped on experimental / pre-release Julia (and when
-`JULIA_CI_EXPERIMENTAL=true`), where JET often lags the compiler.
+By default JET is skipped on pre-release Julia (`VERSION.prerelease` is not
+empty) and when `JULIA_CI_EXPERIMENTAL=true`, where JET often lags the
+compiler. There is no fixed version bound, so JET runs on whichever stable
+Julia is current. In `env` mode, if the isolated environment cannot be
+instantiated on this Julia (for example JET does not yet support a new
+release), the test is skipped with the reason rather than failing.
 """
 function test_jet(
         mod::Module; target_modules = (mod,),
@@ -1383,11 +1429,10 @@ function test_jet(
         report_filter::Union{Nothing, Function} = nothing
     )
     return @testset "JET: $(nameof(mod))" begin
-        if skip_experimental && (
-                VERSION >= v"1.13-" ||
-                    get(ENV, "JULIA_CI_EXPERIMENTAL", "false") == "true"
-            )
-            @test_skip "JET skipped on experimental Julia"
+        reason = skip_experimental ? _jet_skip_reason() : nothing
+        if reason !== nothing
+            @info "JET skipped" reason
+            @test_skip "JET skipped: $reason"
             return nothing
         end
         if env === nothing
@@ -1416,7 +1461,14 @@ function test_jet(
             end
         else
             runner = _validate_isolated_env(env, "JET")
-            @test _run_isolated_env(env, runner)
+            err = _instantiate_isolated_env(env)
+            if err === nothing
+                @test _run_isolated_env(env, runner)
+            else
+                @warn "JET env could not be instantiated" env err
+                @test_skip "JET env cannot be instantiated on Julia " *
+                    "$VERSION: $err"
+            end
         end
     end
 end

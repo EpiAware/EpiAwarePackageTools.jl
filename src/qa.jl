@@ -407,6 +407,35 @@ function _check_func_docstring(
     end
 end
 
+# True when the qualified reference `Mod.name` resolves, as Documenter would:
+# the first component is `mod` itself, a submodule of `mod`, or a loaded
+# package, each further component but the last is a module, and the last is a
+# binding of that module. An unqualified name is not resolved here (#535).
+function _crossref_resolves(mod::Module, ref::AbstractString)
+    parts = split(ref, '.')
+    length(parts) >= 2 || return false
+    any(isempty, parts) && return false
+    first_sym = Symbol(parts[1])
+    start = if first_sym === nameof(mod)
+        mod
+    elseif isdefined(mod, first_sym) && getfield(mod, first_sym) isa Module
+        getfield(mod, first_sym)
+    else
+        loaded = collect(values(Base.loaded_modules))
+        idx = findfirst(m -> nameof(m) === first_sym, loaded)
+        idx === nothing ? nothing : loaded[idx]
+    end
+    start === nothing && return false
+    current = start
+    for part in parts[2:(end - 1)]
+        sym = Symbol(part)
+        isdefined(current, sym) || return false
+        current = getfield(current, sym)
+        current isa Module || return false
+    end
+    return isdefined(current, Symbol(parts[end]))
+end
+
 function _check_crossrefs(mod, allnames, ignore)
     nameset = Set{Symbol}(allnames)
     for name in allnames
@@ -414,7 +443,8 @@ function _check_crossrefs(mod, allnames, ignore)
         _meaningful(doc, name) || continue
         for m in eachmatch(r"`([^`]+)`\]\(@ref\)", doc)
             ref = Symbol(m.captures[1])
-            if ref ∉ nameset && ref ∉ ignore
+            if ref ∉ nameset && ref ∉ ignore &&
+                    !_crossref_resolves(mod, m.captures[1])
                 @warn "$name references unknown $ref in an @ref cross-reference"
             end
         end
