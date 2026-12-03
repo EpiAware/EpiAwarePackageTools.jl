@@ -1301,6 +1301,12 @@ into a template:
   - `benchmark_history_tags` — how many of the newest tags
     `benchmark-history.yaml` benchmarks besides the pushed commit. Default `5`,
     or the committed value.
+  - `benchmark_regression_threshold` — an opt-in gate on the pull request
+    comparison: a ratio above 1 (`1.2` means 20% slower) at or above which a
+    benchmark's PR/base minimum time fails the check, after the comment is
+    posted. Rendered as `BENCHMARK_REGRESSION_THRESHOLD` in `benchmark.yaml`.
+    Default `nothing` (off), or the committed value. To turn it off, delete
+    that line from `benchmark.yaml`.
   - `ad_shards` — an optional `Dict` of backend key => shard count, rendered as
     the caller's `shards:` input (a count above 1 splits that backend's job,
     and the reusable sets `AD_SHARD=k/n` on each part, which `run_selected`
@@ -1354,6 +1360,7 @@ function scaffold_inputs(
         benchmark_split::Union{Nothing, AbstractString} = nothing,
         benchmark_rounds::Union{Nothing, Integer} = nothing,
         benchmark_history_tags::Union{Nothing, Integer} = nothing,
+        benchmark_regression_threshold::Union{Nothing, Real} = nothing,
         ad_backends::Union{Nothing, AbstractString, AbstractVector} = nothing,
         ad_shards::Union{Nothing, AbstractDict} = nothing
     )
@@ -1454,7 +1461,7 @@ function scaffold_inputs(
     bench_opts = _benchmark_options(
         target_dir, benchmark_julia_version, benchmark_threads,
         benchmark_layout, benchmark_split, benchmark_rounds,
-        benchmark_history_tags
+        benchmark_history_tags, benchmark_regression_threshold
     )
     # The managed `.gitignore` tracks the package's tutorial subdir, and the
     # ad=true `codecov.yml` gate holds the status notification until all flag
@@ -1511,6 +1518,9 @@ function scaffold_inputs(
         BENCHMARK_SPLIT = bench_opts.split,
         BENCHMARK_ROUNDS = string(bench_opts.rounds),
         BENCHMARK_HISTORY_TAGS = string(bench_opts.history_tags),
+        BENCHMARK_REGRESSION_THRESHOLD_LINE = _bench_threshold_line(
+            bench_opts.regression_threshold
+        ),
     )
 end
 
@@ -5385,7 +5395,7 @@ end
 
 function _benchmark_options(
         target_dir::AbstractString, julia_version, threads, layout, split,
-        rounds, history_tags
+        rounds, history_tags, regression_threshold = nothing
     )
     ver = something(
         julia_version,
@@ -5429,10 +5439,35 @@ function _benchmark_options(
     nthreads >= 1 || error("benchmark_threads must be at least 1")
     nrounds >= 1 || error("benchmark_rounds must be at least 1")
     ntags >= 0 || error("benchmark_history_tags must not be negative")
+    threshold = if regression_threshold !== nothing
+        Float64(regression_threshold)
+    else
+        let d = _detect_bench_setting(
+                target_dir, r"(?m)^  BENCHMARK_REGRESSION_THRESHOLD: '([^'\n]+)'"
+            )
+            d === nothing ? nothing : parse(Float64, d)
+        end
+    end
+    threshold === nothing || (isfinite(threshold) && threshold > 1) || error(
+        "benchmark_regression_threshold must be a ratio above 1, got ",
+        repr(threshold)
+    )
     return (
         julia_version = String(ver), threads = nthreads, rounds = nrounds,
         history_tags = ntags,
         layout = String(layout), split = String(split),
+        regression_threshold = threshold,
+    )
+end
+
+# The optional `BENCHMARK_REGRESSION_THRESHOLD` env line of the PR benchmark
+# workflows, which turns on the regression gate. Empty when off.
+function _bench_threshold_line(threshold::Union{Nothing, Float64})
+    threshold === nothing && return ""
+    return string(
+        "  # Fail the check when a benchmark is at least this many times its\n",
+        "  # base time, set with `benchmark_regression_threshold`.\n",
+        "  BENCHMARK_REGRESSION_THRESHOLD: '", threshold, "'\n"
     )
 end
 

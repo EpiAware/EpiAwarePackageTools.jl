@@ -60,7 +60,7 @@ env:
   BENCHMARK_ROUNDS: {{BENCHMARK_ROUNDS}}
   # How the suite is split across the matrix, set with `benchmark_split`.
   BENCHMARK_SPLIT: {{BENCHMARK_SPLIT}}
-
+{{BENCHMARK_REGRESSION_THRESHOLD_LINE}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -334,3 +334,20 @@ jobs:
               await github.rest.issues.createComment(
                 { owner, repo, issue_number, body });
             }
+      - name: Regression gate
+        # On with `benchmark_regression_threshold`. Runs after the comment is
+        # posted, so the comment still appears, and fails the check listing
+        # the benchmarks at or above the threshold (`regressions.txt`, written
+        # by `benchmark/compare.jl`).
+        if: ${{ !cancelled() && env.BENCHMARK_REGRESSION_THRESHOLD }}
+        run: |
+          if [ ! -f regressions.txt ]; then
+            echo "::error::No regression report; see the comment step."
+            exit 1
+          fi
+          if [ -s regressions.txt ]; then
+            echo "::error::Benchmarks at or above ${BENCHMARK_REGRESSION_THRESHOLD}x their base time:"
+            cat regressions.txt
+            exit 1
+          fi
+          echo "No benchmark at or above ${BENCHMARK_REGRESSION_THRESHOLD}x its base time."

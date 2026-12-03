@@ -7710,3 +7710,70 @@ end
         )
     end
 end
+
+@testitem "benchmark_regression_threshold gates the PR benchmark check" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    function fake_pkg(dir)
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        return dir
+    end
+    rd(dir) = read(joinpath(dir, ".github", "workflows", "benchmark.yaml"), String)
+    line = "  BENCHMARK_REGRESSION_THRESHOLD: '1.2'"
+
+    @testset "off by default" begin
+        mktempdir() do dir
+            scaffold(fake_pkg(dir); benchmarks = true)
+            pr = rd(dir)
+            @test !occursin("  BENCHMARK_REGRESSION_THRESHOLD:", pr)
+            # The gate step is rendered but skipped without the env value.
+            @test occursin("name: Regression gate", pr)
+            @test occursin("regressions.txt", pr)
+            @test occursin(
+                "BENCHMARK_REGRESSION_THRESHOLD", read(
+                    joinpath(dir, "benchmark", "compare.jl"), String
+                )
+            )
+        end
+    end
+
+    for layout in ("interleaved", "separate")
+        @testset "rendered and recovered ($layout)" begin
+            mktempdir() do dir
+                scaffold(
+                    fake_pkg(dir); benchmarks = true, benchmark_layout = layout,
+                    benchmark_regression_threshold = 1.2
+                )
+                pr = rd(dir)
+                @test occursin(line, pr)
+                @test occursin("name: Regression gate", pr)
+                # The gate step comes after the comment is posted.
+                @test findfirst("Regression gate", pr).start >
+                    findfirst("Post comparison comment", pr).start
+                before = pr
+                update(dir)
+                @test rd(dir) == before
+                update(dir; benchmark_regression_threshold = 1.5)
+                @test occursin("BENCHMARK_REGRESSION_THRESHOLD: '1.5'", rd(dir))
+            end
+        end
+    end
+
+    @testset "a ratio of 1 or below is rejected" begin
+        mktempdir() do dir
+            fake_pkg(dir)
+            for bad in (1, 1.0, 0.8, -2, Inf)
+                @test_throws Exception scaffold(
+                    dir; benchmarks = true, benchmark_regression_threshold = bad
+                )
+            end
+        end
+    end
+end

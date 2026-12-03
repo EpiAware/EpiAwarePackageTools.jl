@@ -135,6 +135,55 @@
         @test occursin("<details>", md)
     end
 
+    @testset "regressions flags benchmarks at or above the threshold" begin
+        using EpiAwarePackageTools.Benchmarks: regressions
+        # A trial whose only sample takes `t` nanoseconds.
+        function trial(t)
+            tr = BenchmarkTools.Trial(BenchmarkTools.Parameters())
+            push!(tr, t, 0.0, 0, 0)
+            return tr
+        end
+        function save(path, times)
+            g = BenchmarkTools.BenchmarkGroup()
+            g["core"] = BenchmarkTools.BenchmarkGroup()
+            for (k, t) in times
+                g["core"][k] = trial(t)
+            end
+            BenchmarkTools.save(path, g)
+            return path
+        end
+        dir = mktempdir()
+        base_f = save(
+            joinpath(dir, "base.json"),
+            [
+                "same" => 100.0, "slow" => 150.0, "edge" => 100.0,
+                "faster" => 100.0, "gone" => 100.0,
+            ]
+        )
+        pr_f = save(
+            joinpath(dir, "pr.json"),
+            [
+                "same" => 100.0, "slow" => 300.0, "edge" => 120.0,
+                "faster" => 50.0, "new" => 1.0e6,
+            ]
+        )
+        hits = regressions(pr_f, base_f, 1.2)
+        @test first.(hits) == ["core / slow", "core / edge"]
+        @test last(hits[1]) ≈ 2.0
+        @test isempty(regressions(pr_f, base_f, 3.0))
+        @test_throws ArgumentError regressions(pr_f, base_f, 1.0)
+        @test_throws ArgumentError regressions(pr_f, base_f, 0.5)
+
+        off = compare_comment(pr_f, base_f)
+        @test !occursin("Regression gate", off)
+        on = compare_comment(pr_f, base_f; regression_threshold = 1.2)
+        @test occursin("Regression gate", on)
+        @test occursin("2 benchmark(s) reached it", on)
+        @test occursin("- core / slow (2.0×)", on)
+        clean = compare_comment(pr_f, base_f; regression_threshold = 3.0)
+        @test occursin("No benchmark reached it.", clean)
+    end
+
     @testset "run_suite runs and optionally saves" begin
         suite = BenchmarkTools.BenchmarkGroup()
         suite["op"] = @benchmarkable sum($(rand(10)))
