@@ -2333,16 +2333,209 @@ function _ad_benchmark_stubs(ad::Bool)
         "ad-backends)\",\n"
 end
 
+
+# --- FlexiChains-conditional plotting (#480/#446) ---------------------------
+#
+# The AD-comparison page draws with AlgebraOfGraphics, except in a package that
+# depends on FlexiChains: AoG's `mapping`/`visual` calls pull DimensionalData
+# in via Makie, which conflicts with FlexiChains' compat range (kit#283). Those
+# packages get the same figures hand-built in plain CairoMakie. Whether the
+# package depends on FlexiChains is read from its Project.toml at render time.
+
+# True when `[deps]` or `[weakdeps]` of the package's Project.toml names
+# FlexiChains. An unreadable or placeholder-bearing Project.toml counts as no.
+function _depends_on_flexichains(target_dir::AbstractString)
+    proj = joinpath(target_dir, "Project.toml")
+    isfile(proj) || return false
+    parsed = try
+        Pkg.TOML.parsefile(proj)
+    catch
+        return false
+    end
+    for table in ("deps", "weakdeps")
+        deps = get(parsed, table, nothing)
+        deps isa AbstractDict && haskey(deps, "FlexiChains") && return true
+    end
+    return false
+end
+
+const _AD_PLOT_RELATIVE_CAIRO = raw"""
+## Facet order: time then allocations. Plain CairoMakie rather than
+## AlgebraOfGraphics: this package depends on FlexiChains, and the
+## grammar-of-graphics `mapping`/`visual` calls pull in DimensionalData via
+## Makie, which conflicts with FlexiChains' compat range (kit#283).
+metric_order = ["Relative time", "Relative allocations"]
+
+## With nothing measured the axes are left off entirely and the figure carries
+## the reason instead: an empty log-scale box plot has no boxes to draw and
+## would read as a rendering fault rather than as missing numbers.
+fig_relative = Figure(size = (1200, 500))
+if have_data
+    for (col, metric) in enumerate(metric_order)
+        sub = @rsubset plot_df :metric == metric
+        backend_order = sort(unique(sub.backend))
+        ax = Axis(
+            fig_relative[1, col];
+            title = metric,
+            ylabel = col == 1 ? "Cost relative to $baseline" : "",
+            yscale = log10,
+            xticks = (1:length(backend_order), backend_order),
+            xticklabelrotation = pi / 4
+        )
+        xs = [findfirst(==(b), backend_order) for b in sub.backend]
+        boxplot!(ax, xs, sub.value)
+    end
+else
+    Label(fig_relative[1, 1], no_data_text; tellwidth = false)
+end;
+"""
+
+const _AD_PLOT_SCENARIOS_CAIRO = raw"""
+palette = Makie.wong_colors()
+marker_shapes = [:circle, :utriangle, :rect, :diamond, :star5]
+
+## As above, the axes are skipped entirely when nothing was measured -- here a
+## `Legend` built from an axis carrying no series would fail outright.
+fig_scenarios = Figure(size = (1600, 800))
+if have_data
+    families = sort(unique(plot_df.family))
+    modes = sort(unique(plot_df.mode))
+    ## Axes built up front (one assignment per binding, not mutated in the
+    ## loop below) so a top-level `@example` block -- which runs each
+    ## statement in global scope -- can't hit Julia's soft-scope "ambiguous
+    ## assignment in a for loop" trap.
+    scenario_orders = [
+        sort(unique((@rsubset plot_df :metric == m).scenario))
+            for m in metric_order
+    ]
+    axes_scenarios = [
+        Axis(
+            fig_scenarios[1, col];
+            title = metric_order[col],
+            ylabel = col == 1 ? "Cost relative to $baseline" : "",
+            yscale = log10,
+            xticks = (
+                1:length(scenario_orders[col]),
+                scenario_orders[col],
+            ),
+            xticklabelrotation = pi / 4
+        )
+            for col in eachindex(metric_order)
+    ]
+    for (col, metric) in enumerate(metric_order)
+        sub = @rsubset plot_df :metric == metric
+        scenario_order = scenario_orders[col]
+        ax = axes_scenarios[col]
+        for (fi, fam) in enumerate(families), (mi, mode) in enumerate(modes)
+            grp = @rsubset sub :family == fam && :mode == mode
+            isempty(grp) && continue
+            xs = [findfirst(==(s), scenario_order) for s in grp.scenario]
+            scatter!(
+                ax, xs, grp.value;
+                color = palette[mod1(fi, length(palette))],
+                marker = marker_shapes[mod1(mi, length(marker_shapes))],
+                markersize = 11,
+                label = "$fam ($mode)"
+            )
+        end
+    end
+    Legend(
+        fig_scenarios[1, length(metric_order) + 1], axes_scenarios[1];
+        merge = true, unique = true, title = "Backend family / Mode"
+    )
+else
+    Label(fig_scenarios[1, 1], no_data_text; tellwidth = false)
+end;
+"""
+
+const _AD_PLOT_RELATIVE_AOG = raw"""
+## Facet order: time then allocations. AlgebraOfGraphics draws the facets.
+## (A package that depends on FlexiChains gets plain CairoMakie instead,
+## because AlgebraOfGraphics conflicts with FlexiChains' compat range.)
+metric_order = ["Relative time", "Relative allocations"]
+
+## With nothing measured the axes are left off entirely and the figure carries
+## the reason instead: an empty log-scale box plot has no boxes to draw and
+## would read as a rendering fault rather than as missing numbers.
+fig_relative = if have_data
+    draw(
+        data(plot_df) *
+            mapping(
+            :backend => "",
+            :value => "Cost relative to $baseline",
+            col = :metric => sorter(metric_order)
+        ) *
+            visual(BoxPlot);
+        figure = (size = (1200, 500),),
+        axis = (yscale = log10, xticklabelrotation = pi / 4),
+        facet = (; linkyaxes = :none)
+    )
+else
+    fig = Figure(size = (1200, 500))
+    Label(fig[1, 1], no_data_text; tellwidth = false)
+    fig
+end;
+"""
+
+const _AD_PLOT_SCENARIOS_AOG = raw"""
+## As above, the axes are skipped entirely when nothing was measured.
+fig_scenarios = if have_data
+    draw(
+        data(plot_df) *
+            mapping(
+            :scenario => "",
+            :value => "Cost relative to $baseline",
+            color = :family => "Backend family",
+            marker = :mode => "Mode",
+            col = :metric => sorter(metric_order)
+        ) *
+            visual(Scatter, markersize = 11);
+        figure = (size = (1600, 800),),
+        axis = (yscale = log10, xticklabelrotation = pi / 4),
+        facet = (; linkyaxes = :none)
+    )
+else
+    fig = Figure(size = (1600, 800))
+    Label(fig[1, 1], no_data_text; tellwidth = false)
+    fig
+end;
+"""
+
+# The three placeholders in `ad-comparison.jl`: the extra `using`, and the two
+# figure-building blocks.
+function _ad_plot_fragments(ad::Bool, flexichains::Bool)
+    ad || return (
+        AD_PLOT_USING = "", AD_PLOT_RELATIVE = "", AD_PLOT_SCENARIOS = "",
+    )
+    return if flexichains
+        (
+            AD_PLOT_USING = "",
+            AD_PLOT_RELATIVE = chomp(_AD_PLOT_RELATIVE_CAIRO),
+            AD_PLOT_SCENARIOS = chomp(_AD_PLOT_SCENARIOS_CAIRO),
+        )
+    else
+        (
+            AD_PLOT_USING = "using AlgebraOfGraphics\n",
+            AD_PLOT_RELATIVE = chomp(_AD_PLOT_RELATIVE_AOG),
+            AD_PLOT_SCENARIOS = chomp(_AD_PLOT_SCENARIOS_AOG),
+        )
+    end
+end
+
 # The docs-env `[deps]` block the page executes against: the seeded
 # `ADFixtures` registry (same fresh UUID as the AD test env, path-sourced
 # below), DifferentiationInterfaceTest (the benchmark driver), Chairmarks
 # (DIT 0.11+ needs it loaded explicitly for `benchmark_differentiation`),
 # the DataFrames/plotting stack, and `Statistics`, the one stdlib the
 # page loads.
-function _ad_docs_deps(ad::Bool, adfix_uuid::AbstractString)
+function _ad_docs_deps(
+        ad::Bool, adfix_uuid::AbstractString, flexichains::Bool = false
+    )
     ad || return ""
     return string(
         "ADFixtures = \"", adfix_uuid, "\"\n",
+        flexichains ? "" :
+            "AlgebraOfGraphics = \"cbdf2221-f076-402e-a563-3d30da359d67\"\n",
         "CairoMakie = \"13f3f980-e62b-5c42-98c6-ff1f3baf88f0\"\n",
         "Chairmarks = \"0ca39b1e-fe0b-4e98-acfc-b1656634c4de\"\n",
         "DataFramesMeta = \"1313f7d8-7da2-5740-9ea0-a2ca25f37964\"\n",
@@ -2747,9 +2940,10 @@ end
 
 # The `[compat]` bounds for the ad-only docs deps (ADFixtures is path-pinned,
 # so it carries none). DifferentiationInterfaceTest mirrors the test-env pin.
-function _ad_docs_compat(ad::Bool)
+function _ad_docs_compat(ad::Bool, flexichains::Bool = false)
     ad || return ""
     return string(
+        flexichains ? "" : "AlgebraOfGraphics = \"0.13\"\n",
         "CairoMakie = \"0.15\"\n",
         "Chairmarks = \"1\"\n",
         "DataFramesMeta = \"0.15\"\n",
@@ -2839,21 +3033,26 @@ function _declared_dep_names(fragment::AbstractString)
 end
 
 function _ad_docs_deps_gap(
-        target_dir::AbstractString, ad::Bool, adfix_uuid::AbstractString
+        target_dir::AbstractString, ad::Bool, adfix_uuid::AbstractString,
+        flexichains::Bool = _depends_on_flexichains(target_dir)
     )
     ad || return nothing
     proj = joinpath(target_dir, "docs", "Project.toml")
     isfile(proj) || return nothing
     txt = read(proj, String)
     notes = String[]
-    stale = filter(d -> occursin(d, txt), collect(_STALE_AD_DOCS_DEPS))
+    # Only a package depending on FlexiChains has the conflict; for anyone
+    # else AlgebraOfGraphics is a legitimate, package-owned dependency (#446).
+    stale = flexichains ?
+        filter(d -> occursin(d, txt), collect(_STALE_AD_DOCS_DEPS)) :
+        String[]
     isempty(stale) || push!(
         notes,
         string(
             "docs/Project.toml still lists ", join(stale, ", "),
-            ": the AD-comparison page no longer uses it, and it pulls ",
-            "DimensionalData in via Makie, which conflicts with FlexiChains ",
-            "in a package that hard-deps both. Remove it from [deps] and ",
+            ": this package depends on FlexiChains, so the AD-comparison ",
+            "page no longer uses it, and it pulls DimensionalData in via ",
+            "Makie, which conflicts with FlexiChains. Remove it from [deps] and ",
             "[compat] in docs/Project.toml."
         )
     )
@@ -2863,7 +3062,9 @@ function _ad_docs_deps_gap(
     # package was scaffolded never reaches it. The pages are managed, so they
     # `using` it regardless and the build fails on a name the adopter never
     # chose.
-    required = _declared_dep_names(_ad_docs_deps(ad, adfix_uuid))
+    required = _declared_dep_names(
+        _ad_docs_deps(ad, adfix_uuid, flexichains)
+    )
     missing_deps = filter(d -> !occursin(d, txt), required)
     isempty(missing_deps) || push!(
         notes,
@@ -4878,6 +5079,7 @@ function _apply(
     # `BENCHMARKS` back to write the "Benchmarks" nav group.
     # The `benchmark-history.yaml` `on:` triggers preserve a package's parked
     # state across a resync (#153), detected from the committed workflow.
+    flexichains = _depends_on_flexichains(target_dir)
     inputs = merge(
         inputs,
         (
@@ -4909,9 +5111,12 @@ function _apply(
             AD_BENCH_SOURCES = _ad_bench_sources(ad),
             AD_BENCH_COMPAT = _ad_bench_compat(ad),
             AD_BENCH_SUITE = _ad_bench_suite(ad),
-            AD_DOCS_DEPS = _ad_docs_deps(ad, inputs.ADFIXTURES_UUID),
+            AD_DOCS_DEPS = _ad_docs_deps(
+                ad, inputs.ADFIXTURES_UUID, flexichains
+            ),
             AD_DOCS_SOURCES = _ad_docs_sources(ad),
-            AD_DOCS_COMPAT = _ad_docs_compat(ad),
+            AD_DOCS_COMPAT = _ad_docs_compat(ad, flexichains),
+            _ad_plot_fragments(ad, flexichains)...,
             BENCH_DOCS_DEPS = _bench_docs_deps(benchmarks),
             # `benchmark/` is not a workspace member, so dependabot needs it
             # named, but only when it exists (a missing path fails the run).
@@ -5170,7 +5375,9 @@ function _apply(
     # `docs/Project.toml` is write-once too, so a dep this kit version drops
     # from `_ad_docs_deps` stays in an existing adopter's env — see
     # `_ad_docs_deps_gap`.
-    deps_gap = _ad_docs_deps_gap(target_dir, ad, inputs.ADFIXTURES_UUID)
+    deps_gap = _ad_docs_deps_gap(
+        target_dir, ad, inputs.ADFIXTURES_UUID, flexichains
+    )
     if deps_gap !== nothing
         push!(warnings, deps_gap)
         @warn deps_gap
