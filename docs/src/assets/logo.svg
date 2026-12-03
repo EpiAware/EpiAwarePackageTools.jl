@@ -1,22 +1,37 @@
-<!-- EpiAwarePackageTools.jl logo. A package/cube mark (the kit scaffolds and
-     maintains a Julia package's infrastructure), white on EpiAware green.
-     Package-owned: written on scaffold, never overwritten on sync, so editing
-     here is safe. The README title and the DocumenterVitepress site logo both
-     resolve this exact path (see docs/make.jl's README -> index.md step), so no
-     other wiring is needed. Replace with a bespoke mark any time. -->
+<!-- EpiAwarePackageTools.jl logo. A model curve held up by a scaffold bay
+     (two uprights, a ledger and a cross brace), running on into a forecast
+     fan past the latest observation, with a package box in the empty corner.
+     Hand-written flat SVG on a 32 x 32 grid: ink lines, one green accent and
+     an orange point, transparent background, ink switches for dark mode.
+     The README title and the DocumenterVitepress nav logo both use this path.
+     Regenerate the favicon after editing:
+       rsvg-convert -w 16 logo.svg -o 16.png; rsvg-convert -w 32 logo.svg -o 32.png
+       rsvg-convert -w 48 logo.svg -o 48.png
+       magick 16.png 32.png 48.png favicon.ico && rm 16.png 32.png 48.png -->
 <svg xmlns="http://www.w3.org/2000/svg" width="150" height="150"
-     viewBox="0 0 150 150" role="img" aria-label="EpiAwarePackageTools logo">
+     viewBox="0 0 32 32" role="img" aria-label="EpiAwarePackageTools logo">
   <title>EpiAwarePackageTools logo</title>
-  <rect width="150" height="150" rx="20" fill="#389826"/>
-  <!-- isometric package/cube: hexagon silhouette + interior Y edges -->
-  <g fill="none" stroke="#ffffff" stroke-width="6.5"
-     stroke-linejoin="round" stroke-linecap="round">
-    <polygon points="75,28 119,53 119,97 75,122 31,97 31,53"/>
-    <polyline points="31,53 75,77 119,53"/>
-    <line x1="75" y1="77" x2="75" y2="122"/>
-  </g>
-  <!-- three Julia-ecosystem accent dots along the top face -->
-  <circle cx="75" cy="45.5" r="4.5" fill="#cb3c33"/>
-  <circle cx="60" cy="54"   r="4.5" fill="#9558b2"/>
-  <circle cx="90" cy="54"   r="4.5" fill="#4063d8"/>
+  <style>
+    .ink { stroke: #0b0b0b; }
+    @media (prefers-color-scheme: dark) {
+      .ink { stroke: #f0efec; }
+    }
+  </style>
+  <!-- Forecast fan: band and median after the latest observation -->
+  <path d="M17 12L30 2V22.5Z" fill="#2e9a5c" fill-opacity="0.3"/>
+  <path d="M17 12L29.5 10.5" fill="none" stroke="#2e9a5c"
+        stroke-width="2.4" stroke-linecap="round"/>
+  <!-- Time axis and a scaffold bay: uprights, ledger and cross brace -->
+  <path class="ink" stroke="#0b0b0b" fill="none" stroke-width="1.6"
+        stroke-linecap="round" stroke-linejoin="round"
+        d="M2.5 27.5H29.5M9 27.5V19M17 27.5V5M9 21.5H17
+           M9 27.5L17 21.5M9 21.5L17 27.5"/>
+  <!-- The model curve the scaffold holds up -->
+  <path d="M3 23.5C8.5 23.5 11 12.5 17 12" fill="none" stroke="#2e9a5c"
+        stroke-width="2.4" stroke-linecap="round"/>
+  <!-- Latest observation -->
+  <circle cx="17" cy="12" r="3" fill="#eb6834"/>
+  <!-- Package: a box in the empty corner -->
+  <rect class="ink" x="3" y="3" width="6.5" height="6.5" rx="1.2"
+        fill="none" stroke="#0b0b0b" stroke-width="1.4"/>
 </svg>
