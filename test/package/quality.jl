@@ -82,18 +82,14 @@ end
 @testitem "Quality: formatting" tags = [:quality] begin
     using EpiAwarePackageTools
     include(joinpath(@__DIR__, "qa_config.jl"))
-    # `formatter_env` is a newer `QA_CONFIG` field; an adopter predating it
-    # has none. Fall back to the in-process check, which floats with the
-    # shared test environment's resolved Runic, rather than erroring; warn
-    # so a typoed key doesn't silently revert (#188, #321).
+    # Always run through the isolated `test/formatter` environment, so its
+    # managed Runic pin is the only pin and the shared test environment's
+    # Runic bound does not matter (#519). `QA_CONFIG.formatter_env`
+    # overrides the path when set.
     env = if hasproperty(QA_CONFIG, :formatter_env)
         QA_CONFIG.formatter_env
     else
-        @warn "QA_CONFIG has no `formatter_env` field; checking formatting " *
-            "in-process against the shared test environment, whose " *
-            "Runic version floats with the CI Julia in use. Add one to " *
-            "qa_config.jl to pin it via the isolated formatter env."
-        nothing
+        joinpath(@__DIR__, "..", "formatter")
     end
     test_formatting(QA_CONFIG.mod; env = env)
 end
