@@ -1317,19 +1317,15 @@ function scaffold_inputs(
     kit_compat_section = is_kit ? "" :
         string("\n\n[compat]\n", KIT_NAME, " = \"", KIT_COMPAT, "\"")
     # How the scheduled template-sync loads the kit before `update(".")`: the
-    # kit syncs from its own checked-out project, every other package pulls the
-    # kit's newest `main` into a throwaway env. Deliberately `main` rather than
-    # the released version even though the kit is registered (#361): a
-    # scheduled sync should apply the newest standard, not the last tag. This
-    # is a throwaway env in a workflow, not a declared dependency, so it is not
-    # the git pin #361 is about. Here rather than in the template because it
-    # shares the `is_kit` split above.
+    # kit syncs from its own checked-out project, every other package installs
+    # the latest registered kit into a throwaway env. Registered rather than
+    # `main` because the adopter's docs resolve the registered kit, so a sync
+    # from `main` can emit code the release cannot run (#541). Here rather than
+    # in the template because it shares the `is_kit` split above.
     sync_install = is_kit ?
         "Pkg.activate(\".\"); Pkg.instantiate()" :
         string(
-            "Pkg.activate(; temp = true); Pkg.add(url = ",
-            "\"https://github.com/", WORKFLOWS_ORG, "/", KIT_NAME,
-            ".jl\", rev = \"main\")"
+            "Pkg.activate(; temp = true); Pkg.add(\"", KIT_NAME, "\")"
         )
     # The managed `.gitignore` tracks the package's tutorial subdir, and the
     # ad=true `codecov.yml` gate holds the status notification until all flag
