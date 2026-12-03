@@ -14,13 +14,11 @@
 - Keep every adopting package's documentation site looking and behaving the same, through a thin `docs/make.jl` over a shared Documenter and DocumenterVitepress build.
 - Turn benchmark results into a readable PR comment, for packages that opt in to a performance suite.
 
-Package-specific content — the actual distributions, models, or fixtures —
-stays in each adopting package; the kit only supplies the reusable machinery.
+Package-specific content — the actual distributions, models, or fixtures — stays in each adopting package; the kit only supplies the reusable machinery.
 
 ## Quick start
 
-Add EpiAwarePackageTools to a package's test environment, then adopt the
-standard tooling:
+Add EpiAwarePackageTools to a package's test environment, then adopt the standard tooling:
 
 ```julia
 using EpiAwarePackageTools
@@ -49,26 +47,19 @@ Pkg.add("EpiAwarePackageTools")
 
 ## Related packages
 
-- [EpiAwareADTools.jl](https://epiawareadtools.epiaware.org/dev/) hosts the
-  org's AD-safety machinery, which the AD gradient checks scaffolded from here
-  exercises across ForwardDiff, ReverseDiff, Enzyme, and Mooncake.
-- Every package in the [EpiAware](https://github.com/EpiAware) org adopts this
-  kit for its CI, documentation build, and quality checks, so a change made
-  here reaches all of them through the scheduled template sync.
+- [EpiAwareADTools.jl](https://epiawareadtools.epiaware.org/dev/) hosts the org's AD-safety machinery, which the AD gradient checks scaffolded from here exercises across ForwardDiff, ReverseDiff, Enzyme, and Mooncake.
+- Every package in the [EpiAware](https://github.com/EpiAware) org adopts this kit for its CI, documentation build, and quality checks, so a change made here reaches all of them through the scheduled template sync.
 
 ## Where to learn more
 
-- Want to get started? See the
-  [Getting started](https://epiawarepackagetools.epiaware.org/dev/tutorials/)
-  guide.
-- Want to know what `scaffold`/`update` manage versus what stays
-  package-owned? See
-  [Infrastructure and template sync](https://epiawarepackagetools.epiaware.org/dev/explanation/infrastructure/).
-- Want the full interface? Browse the
-  [Public API](https://epiawarepackagetools.epiaware.org/dev/lib/public/)
-  reference.
-- Want to see the code or report a problem? Check out the
-  [GitHub repository](https://github.com/EpiAware/EpiAwarePackageTools.jl).
+- Want to get started?
+  See the [Getting started](https://epiawarepackagetools.epiaware.org/dev/tutorials/) guide.
+- Want to know what `scaffold`/`update` manage versus what stays package-owned?
+  See [Infrastructure and template sync](https://epiawarepackagetools.epiaware.org/dev/explanation/infrastructure/).
+- Want the full interface?
+  Browse the [Public API](https://epiawarepackagetools.epiaware.org/dev/lib/public/) reference.
+- Want to see the code or report a problem?
+  Check out the [GitHub repository](https://github.com/EpiAware/EpiAwarePackageTools.jl).
 
 <!-- standard-sections:start -->
 <!-- MANAGED by EpiAwarePackageTools.scaffold — do not edit between the
