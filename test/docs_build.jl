@@ -1484,7 +1484,10 @@
             # Light still renders for real; force-stubbed heavy never runs.
             @test occursin("x = 1 + 1", light_out)
             @test occursin("# A heavy tutorial", heavy_out)
-            @test occursin("fast documentation", heavy_out)
+            # A deployed page must not mention build modes or `task`.
+            @test !occursin("fast documentation", heavy_out)
+            @test !occursin("task docs", heavy_out)
+            @test occursin("not yet available", heavy_out)
         end
     end
 
@@ -2985,7 +2988,8 @@ end
             )
             out = read(joinpath(tutorials_dir, "heavy.md"), String)
             @test occursin("# A heavy tutorial", out)
-            @test occursin("fast documentation", out)
+            @test occursin("not yet available", out)
+            @test !occursin("fast documentation", out)
         end
     end
 end
@@ -3428,7 +3432,8 @@ end
             parked = read(
                 joinpath(tutorials_dir, "places", "parked.md"), String
             )
-            @test occursin("fast documentation", parked)
+            @test occursin("not yet available", parked)
+            @test !occursin("fast documentation", parked)
         end
     end
 

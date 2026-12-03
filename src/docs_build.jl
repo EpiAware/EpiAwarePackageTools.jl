@@ -2358,7 +2358,8 @@ function _render_tutorials(
             force_stub_md = _tutorial_md_names(force_stub)
             _write_tutorial_stubs(
                 tutorials_dir,
-                filter(p -> first(p) in force_stub_md, stubs)
+                filter(p -> first(p) in force_stub_md, stubs);
+                notice = "_This tutorial is not yet available._"
             )
         end
     else
@@ -2379,7 +2380,14 @@ end
 
 # Fast-build stubs: a lightweight `.md` for each tutorial so the nav resolves
 # and cross-references still anchor without running the heavy pipeline.
-function _write_tutorial_stubs(tutorials_dir, stubs)
+# The default notice is the maintainer-facing fast-build note. Force-stubbed
+# pages are published, so they pass a reader-facing `notice` instead.
+function _write_tutorial_stubs(
+        tutorials_dir, stubs;
+        notice = "_This tutorial is omitted from the fast documentation " *
+            "build. Build the full documentation (`task docs`) to " *
+            "render it._"
+    )
     isempty(stubs) && return
     mkpath(tutorials_dir)
     for (file, heading) in stubs
@@ -2388,12 +2396,7 @@ function _write_tutorial_stubs(tutorials_dir, stubs)
         open(path, "w") do io
             println(io, heading)
             println(io)
-            println(
-                io,
-                "_This tutorial is omitted from the fast documentation " *
-                    "build. Build the full documentation (`task docs`) to " *
-                    "render it._"
-            )
+            println(io, notice)
         end
     end
     println("Wrote fast-build tutorial stubs")

@@ -36,13 +36,11 @@
 md"""
 # [AD backend comparison](@id ad-comparison)
 
-What each AD backend costs on {{PACKAGE}}.jl's shared AD scenario set, so a
-decision between backends can be made from numbers rather than the general
-pattern alone.
+What each AD backend costs on {{PACKAGE}}.jl's shared AD scenario set.
+A decision between backends can then be made from numbers rather than the general pattern alone.
 
-Which backends are supported is the per-backend badge row in the
-[README](https://github.com/{{REPO}}#readme), which reports each backend's
-CI status and its coverage flag from the gradient suite.
+Which backends are supported is the per-backend badge row in the [README](https://github.com/{{REPO}}#readme).
+It reports each backend's CI status and its coverage flag from the gradient suite.
 
 ## Packages used
 """
@@ -124,29 +122,21 @@ md"""
 md"""
 ## Benchmark
 
-`DifferentiationInterfaceTest.benchmark_differentiation` measures every
-(backend, scenario) pair the registry supports.
-Where the package's benchmark suite already measures those pairs, this page
-renders that run's published results; otherwise it measures them itself while
-the docs build runs.
-Combinations declared broken or skipped in the registry are excluded from
-their backend's rows, so they show up as reduced scenario coverage in the
-`Scenarios` column below, rather than as timings of gradients that are
-wrong or crash.
-The figures are the prepared per-call cost, each the fastest of the
-recorded samples, whether this build measured it or read it from the
-benchmark run.
-DifferentiationInterface prepares each backend once, recording a tape for
-ReverseDiff and compiling a rule for Enzyme and Mooncake, and we time the
-reused operator, so that one-off preparation is excluded.
-This matches repeated use such as an MCMC run, where preparation is
-amortised over many gradient calls.
-Each backend's time and allocations are then divided by the baseline
-backend's value on the same scenario, so the baseline (ForwardDiff wherever
-the registry has it) sits at 1.0 by construction; values below 1.0 are
-faster (or lighter), above 1.0 slower (or heavier).
-Timings use short per-measurement budgets so the page stays cheap to
-build; treat small differences as indicative rather than exact.
+`DifferentiationInterfaceTest.benchmark_differentiation` measures every (backend, scenario) pair the registry supports.
+Where the package's benchmark suite already measures those pairs, this page renders that run's published results.
+Otherwise it measures them itself while the docs build runs.
+Combinations declared broken or skipped in the registry are excluded from their backend's rows.
+They show up as reduced scenario coverage in the `Scenarios` column below, rather than as timings of gradients that are wrong or crash.
+The figures are the prepared per-call cost.
+Each is the fastest of the recorded samples, whether this build measured it or read it from the benchmark run.
+DifferentiationInterface prepares each backend once, recording a tape for ReverseDiff and compiling a rule for Enzyme and Mooncake.
+We time the reused operator, so that one-off preparation is excluded.
+This matches repeated use such as an MCMC run, where preparation is amortised over many gradient calls.
+Each backend's time and allocations are then divided by the baseline backend's value on the same scenario.
+The baseline (ForwardDiff wherever the registry has it) sits at 1.0 by construction.
+Values below 1.0 are faster (or lighter), and values above 1.0 are slower (or heavier).
+Timings use short per-measurement budgets so the page stays cheap to build.
+Treat small differences as indicative rather than exact.
 """
 
 md"""
@@ -296,9 +286,8 @@ MarkdownOutput(status_note)
 md"""
 ### Summary
 
-Geometric mean of the relative cost across the scenarios each backend can
-handle. `Scenarios` reports coverage, since a partial backend averages
-only over the scenarios it differentiates.
+Geometric mean of the relative cost across the scenarios each backend can handle.
+`Scenarios` reports coverage, since a partial backend averages only over the scenarios it differentiates.
 """
 
 have_data ? markdown_table(summarise(rel, n_total)) :
@@ -307,9 +296,8 @@ have_data ? markdown_table(summarise(rel, n_total)) :
 md"""
 ### Spread across scenarios
 
-Each box summarises a backend's relative cost across the scenario set, on
-a log scale so speed-ups and slow-downs are symmetric around the baseline
-at 1.0.
+Each box summarises a backend's relative cost across the scenario set.
+The scale is logarithmic, so speed-ups and slow-downs are symmetric around the baseline at 1.0.
 """
 
 md"""
@@ -357,10 +345,9 @@ fig_relative
 md"""
 ### Per scenario
 
-The same data with one point per scenario, so individual outliers show
-rather than being summarised.
-Scenarios on the horizontal axis, relative cost on the vertical axis (log
-scale), backends by colour, faceted by metric.
+The same data with one point per scenario, so individual outliers show rather than being summarised.
+Scenarios are on the horizontal axis and relative cost is on the vertical axis (log scale).
+Backends are coloured, and the plot is faceted by metric.
 """
 
 md"""
@@ -380,96 +367,82 @@ md"""
 fig_scenarios
 
 md"""
-`bench_long` holds the absolute per-scenario timings and allocations behind
-every relative figure above, and `rel` the ratios themselves.
+`bench_long` holds the absolute per-scenario timings and allocations behind every relative figure above.
+`rel` holds the ratios themselves.
 
 ## [Choosing a backend](@id ad-backends)
 
-The numbers above are this package's scenarios, but the shape of them is
-general.
-Forward mode (ForwardDiff, Enzyme forward, Mooncake forward) costs one pass
-per parameter, so it wins when the parameter count is small.
-Reverse mode (ReverseDiff, Enzyme reverse, Mooncake reverse) costs one pass
-per output regardless of the parameter count, so it pays off once this
-package's quantities sit inside a larger model with many latent parameters.
-Turing's
-[AD guidance](https://turinglang.org/docs/usage/automatic-differentiation/)
-puts the crossover around 20 parameters.
+The numbers above are this package's scenarios, but the shape of them is general.
+Forward mode (ForwardDiff, Enzyme forward, Mooncake forward) costs one pass per parameter.
+It wins when the parameter count is small.
+Reverse mode (ReverseDiff, Enzyme reverse, Mooncake reverse) costs one pass per output regardless of the parameter count.
+It pays off once this package's quantities sit inside a larger model with many latent parameters.
+Turing's [AD guidance](https://turinglang.org/docs/usage/automatic-differentiation/) puts the crossover around 20 parameters.
 
-ForwardDiff is the simplest fast default below that and needs no
-configuration.
-Above it, switch to a reverse-mode backend through the sampler's `adtype`,
-for example `sample(model, NUTS(; adtype = AutoMooncake()), 1000)`.
+ForwardDiff is the simplest fast default below that and needs no configuration.
+Above it, switch to a reverse-mode backend through the sampler's `adtype`.
+For example, use `sample(model, NUTS(; adtype = AutoMooncake()), 1000)`.
 The surest choice is to benchmark the backends on your own model.
 
-Where the registry enables Enzyme, the standard configuration defers
-per-value activity decisions to runtime:
+Where the registry enables Enzyme, the standard configuration defers per-value activity decisions to runtime.
+It is set as follows.
 
 ```julia
 using ADTypes, Enzyme
 AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
 ```
 
-Runtime activity is not free. On paths that do not need it, it can make
-Enzyme several times slower, so where one Enzyme configuration is applied
-to every scenario the rows for it above are conservative.
+Runtime activity is not free.
+On paths that do not need it, it can make Enzyme several times slower.
+Where one Enzyme configuration is applied to every scenario, the rows for it above are conservative.
 
-When a backend misbehaves, start with ForwardDiff: it fails with ordinary
-Julia `MethodError`s that point at the offending call, where Enzyme and
-Mooncake report at the compiled-IR level.
-`test/ad/run_selected.jl` checks a single (backend, scenario) pair without
-running the full suite:
+When a backend misbehaves, start with ForwardDiff.
+It fails with ordinary Julia `MethodError`s that point at the offending call, where Enzyme and Mooncake report at the compiled-IR level.
+`test/ad/run_selected.jl` checks a single (backend, scenario) pair without running the full suite.
 
 ```
 julia --project=test/ad test/ad/run_selected.jl --backend enzyme --scenario AR
 ```
 
-A combination that is genuinely broken is declared in the `ADFixtures`
-registry (`backend_broken_scenarios`, or `backend_skip_scenarios` when it
-cannot run at all), which excludes it here and marks it `@test_broken` in
-the gradient tests rather than leaving the suite red.
+A combination that is genuinely broken is declared in the `ADFixtures` registry.
+Use `backend_broken_scenarios`, or `backend_skip_scenarios` when it cannot run at all.
+That excludes it here and marks it `@test_broken` in the gradient tests rather than leaving the suite red.
 
 ## Reproducing this page
 
-Every backend on this page is measured in a single run on one machine, so the
-figures compare with each other; they do not compare with another machine's.
-To regenerate locally:
+Every backend on this page is measured in a single run on one machine.
+The figures compare with each other, but not with another machine's.
+To regenerate locally, run the following.
 
 ```
 task docs
 ```
 
-or, equivalently:
+Or, equivalently, run this.
 
 ```
 julia --project=docs docs/make.jl
 ```
 
-The build reads the gradient numbers this package's benchmark run deployed to
-its `benchmarks` branch, under `history/results/`, whenever it can reach them.
-Where it cannot, it measures every backend in the docs process, which for a
-large registry takes as long as the whole AD test matrix run one job after
-another.
-Point the build at a results file or directory to read a particular run:
+The build reads the gradient numbers this package's benchmark run deployed to its `benchmarks` branch, under `history/results/`, whenever it can reach them.
+Where it cannot, it measures every backend in the docs process.
+For a large registry that takes as long as the whole AD test matrix run one job after another.
+Point the build at a results file or directory to read a particular run.
 
 ```
 AD_BENCHMARK_RESULTS=bench-results julia --project=docs docs/make.jl
 ```
 
-`docs/docs_config.jl`'s `AD_BENCHMARK_RESULTS` sets the same location for
-every build. With either set, the page reads those numbers and never measures
-anything itself, so a build whose results are missing or incomplete says so
-above rather than quietly measuring them again.
+`docs/docs_config.jl`'s `AD_BENCHMARK_RESULTS` sets the same location for every build.
+With either set, the page reads those numbers and never measures anything itself.
+A build whose results are missing or incomplete says so above rather than quietly measuring them again.
 
 ## See also
 
-- `test/ad/` holds the gradient tests as tagged `@testitem`s, validated
-  against a ForwardDiff reference with
-  `DifferentiationInterfaceTest.test_differentiation`. Pass a backend tag
-  (e.g. `TAG=enzyme_reverse task test-ad-backend`) to run a single backend,
-  as the per-backend CI does.
-- `test/ADFixtures` is the package-owned registry this page renders from;
-  scenarios, backends, and broken/skip declarations all live there.
+- `test/ad/` holds the gradient tests as tagged `@testitem`s, validated against a ForwardDiff reference with `DifferentiationInterfaceTest.test_differentiation`.
+  Pass a backend tag (e.g. `TAG=enzyme_reverse task test-ad-backend`) to run a single backend, as the per-backend CI does.
+- `test/ADFixtures` is the package-owned registry this page renders from.
+  Scenarios, backends, and broken/skip declarations all live there.
 - The shared harness and the `ADRegistry` contract live in
   [EpiAwarePackageTools.jl](https://github.com/EpiAware/EpiAwarePackageTools.jl).
 """

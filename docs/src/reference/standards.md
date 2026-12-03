@@ -21,7 +21,7 @@ A freshly scaffolded README fails the placeholders check until its placeholder t
 
 - Rule: bullets stating why a user needs the package, not a feature inventory (`**Name**: does X`) and not prose paragraphs.
 - Why: a reader deciding whether to install needs a reason to care before a list of parts.
-- Enforced by [`test_readme_bullets`](@ref) for bullet shape and count; whether a bullet states real motivation is not enforced, reviewed by hand.
+- Enforced by [`test_readme_bullets`](@ref) for bullet shape, count (3 to 6 by default) and one sentence per bullet; whether a bullet states real motivation is not enforced, reviewed by hand.
 
 ### 2. The headline example earns its place
 
@@ -39,7 +39,10 @@ A freshly scaffolded README fails the placeholders check until its placeholder t
 
 - Rule: one bullet per sibling package with a real relationship, one sentence each, linked to that sibling's live docs (`/stable/` once released, `/dev/` while not, the repo when no site is deployed).
 - Why: the ecosystem is only navigable if each package points at its neighbours.
-- Enforced for link validity by the Documenter linkcheck on the generated home page; the section is not yet required by [`test_readme_sections`](@ref) (`STANDARD_README_SECTIONS` is expected to gain the entry), and which siblings belong is reviewed by hand.
+- The section is required by [`test_readme_sections`](@ref), through `STANDARD_README_SECTIONS`.
+  The old "What packages work well with X?" heading is reported as drift.
+- Link validity is checked by the Documenter linkcheck on the generated home page.
+  Which siblings belong is reviewed by hand.
 
 ### 5. The overview page does not repeat the home page
 
@@ -53,7 +56,8 @@ A freshly scaffolded README fails the placeholders check until its placeholder t
 
 - Rule: short sentences, one sentence per line in Markdown, no adjective padding, and none of the banned filler words.
 - Why: docs that pad get skipped, so their content is lost.
-- Enforced by [`test_readme_prose`](@ref), which owns the banned-word list and the sentence-length limit for the README; prose elsewhere is not enforced, reviewed by hand.
+- Enforced by [`test_readme_prose`](@ref), which owns the banned-word list and the sentence-length limit for the README.
+  One sentence per line is not enforced, and prose elsewhere is reviewed by hand.
 
 ### 7. Comments say why, not what
 
