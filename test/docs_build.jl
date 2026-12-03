@@ -2530,6 +2530,55 @@ end
     end
 end
 
+@testitem "_strip_extensions_nav handles the single Extensions page (#560)" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    mktempdir() do src_dir
+        pages = [
+            "Home" => "index.md",
+            "Reference" => [
+                "Public API" => "lib/public.md",
+                "Extensions" => "extensions.md",
+            ],
+        ]
+        # No page yet: the leaf goes, the rest of the group stays.
+        out = DB._strip_extensions_nav(pages, src_dir)
+        ref = only(e.second for e in out if e.first == "Reference")
+        @test ref == ["Public API" => "lib/public.md"]
+        # Page present: kept.
+        write(joinpath(src_dir, "extensions.md"), "# Extensions\n")
+        @test DB._strip_extensions_nav(pages, src_dir) == pages
+    end
+end
+
+@testitem "extension trigger packages are loaded for the docs build (#381)" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "\n[weakdeps]\n" *
+                "Random = \"9a3f8284-a2c9-5f9e-8ec3-ae3acd1f3a1c\"\n" *
+                "AbsentTrigger = \"11111111-1111-1111-1111-111111111111\"\n" *
+                "\n[extensions]\n" *
+                "WombatRandomExt = \"Random\"\n" *
+                "WombatBothExt = [\"Random\", \"AbsentTrigger\"]\n"
+        )
+        res = @test_logs (:warn, r"AbsentTrigger") DB._load_extension_triggers(dir)
+        @test res.loaded == ["Random"]
+        @test res.skipped == ["AbsentTrigger"]
+        # No Project.toml, or no `[extensions]`: nothing to do, no warning.
+        @test @test_logs DB._load_extension_triggers(joinpath(dir, "none")) ==
+            (loaded = String[], skipped = String[])
+    end
+end
+
 @testitem "build_docs: benchmarks pipeline + shipped nav (#305)" begin
     using Test
     using EpiAwarePackageTools
