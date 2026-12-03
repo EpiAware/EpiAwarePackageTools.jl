@@ -811,7 +811,7 @@ const KIT_UUID = "7aaea248-0d11-4a0d-a7dc-86da30abb951"
 # That is the whole trade: a transient by-hand failure, against blocking the
 # ecosystem's migration on a release. Tighten to a single minor if a template
 # ever comes to depend on a new binding from a job that actually runs.
-const KIT_COMPAT = "0.3, 0.4"
+const KIT_COMPAT = "0.4, 0.5"
 
 # The SPDX licence identifiers a package may select, each backed by a bundled
 # `templates/LICENSE.<spdx>` file carrying `{{YEAR}}`/`{{HOLDER}}` placeholders.
