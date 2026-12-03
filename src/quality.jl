@@ -338,7 +338,7 @@ function test_option_validation(
     end
 end
 
-# --- README section structure ----------------------------------------------
+# --- README section structure -----------------------------------------------
 
 """
     STANDARD_README_SECTIONS
@@ -613,20 +613,14 @@ function test_readme_sections(
     end
 end
 
-# --- docs layout (#569) ------------------------------------------------------
+# --- docs layout ------------------------------------------------------------
 
 # The `pages` value a package's `docs/pages.jl` binds, or `nothing` when the
-# file is absent or does not evaluate.
+# file is absent or does not evaluate (see `_eval_pages`).
 function _read_pages(path::AbstractString)
     file = joinpath(path, "docs", "pages.jl")
     isfile(file) || return nothing
-    mod = Module(:_EpiAwareDocsPages)
-    try
-        Base.include_string(mod, read(file, String), file)
-    catch
-        return nothing
-    end
-    return Base.invokelatest(_get_binding, mod, :pages, nothing)
+    return _eval_pages(read(file, String), file)
 end
 
 # The `.md` page a Literate source key renders to.
@@ -639,14 +633,16 @@ function _report_none(label::AbstractString, found)
 end
 
 @doc """
-    test_docs_layout(path; layout = true, ignore = String[])
+    test_docs_layout(path; layout = true)
 
 Assert the docs of the package at `path` follow the documentation skeleton
 and that their navigation resolves.
 
-The skeleton is the one the managed `docs/pages.jl` writes (#569): Home,
+The skeleton is the one the managed `docs/pages.jl` writes: Home,
 Tutorials, How-to guides, Explanation, Reference, Benchmarks and
-Development, with tutorials in sub-folders of the tutorials folder. The
+Development, with tutorials in sub-folders of the tutorials folder. Keep
+helper `.jl` files a tutorial `include`s outside the tutorials folder, or in
+a `data` or `<name>-data` folder, which the docs build also skips. The
 checks are:
 
   - every page `docs/pages.jl` names is on disk under `docs/src`, or is one
@@ -659,8 +655,8 @@ checks are:
   - every registered tutorial's page is in the navigation;
   - `TUTORIAL_STUBS`, `FORCE_STUB_TUTORIALS` and `TUTORIAL_ENVIRONMENTS` name
     registered sources, by the same relative paths;
-  - with `layout = true`, nothing is left on the pre-#569 layout: `update`
-    has no move to ask for (the message lists them).
+  - with `layout = true`, `update` would ask for no file move or
+    `docs_config.jl` edit to reach the skeleton (its warning lists them).
 
 `docs/docs_config.jl` is evaluated on its own, so a config that needs a
 package loaded (e.g. `EXTRA_MODULES`) fails the first check.
@@ -670,16 +666,12 @@ package loaded (e.g. `EXTRA_MODULES`) fails the first check.
 
 # Keyword Arguments
   - `layout`: also require the skeleton's folders; default `true`.
-  - `ignore`: Literate-looking `.jl` files under the tutorials folder that are
-    not tutorials (e.g. a helper a tutorial `include`s), by relative path.
 
 ```julia
 test_docs_layout(pkgdir(MyPackage))
 ```
 """
-function test_docs_layout(
-        path::AbstractString; layout::Bool = true, ignore = String[]
-    )
+function test_docs_layout(path::AbstractString; layout::Bool = true)
     src = joinpath(path, "docs", "src")
     return @testset "docs layout: $(basename(abspath(path)))" begin
         cfg = _read_docs_config(path)
@@ -727,7 +719,7 @@ function test_docs_layout(
             _report_none(
                 "Literate sources not registered in LIGHT_TUTORIALS or " *
                     "HEAVY_TUTORIALS",
-                setdiff(found, registered, ignore)
+                setdiff(found, registered)
             )
             _report_none(
                 "registered tutorials with no source at that relative path",

@@ -1981,7 +1981,7 @@ end
 
 # ---- Literate tutorial pipeline -------------------------------------------
 #
-# Tutorials may sit in sub-folders of the tutorials folder (#569). Every list
+# Tutorials may sit in sub-folders of the tutorials folder. Every list
 # that names one (light, heavy, stubs, `force_stub`, `envs`) keys it by its
 # path relative to that folder, with `/` separators, and each page renders
 # next to its source.
@@ -2013,7 +2013,9 @@ function _warn_unregistered_tutorials(tutorials_dir, light, heavy)
         src in registered && continue
         @warn "tutorial source $src is in the tutorials folder but not " *
             "registered in LIGHT_TUTORIALS or HEAVY_TUTORIALS, so it is not " *
-            "rendered. Register it by this relative path."
+            "rendered. Register it by this relative path; if it is a " *
+            "helper rather than a tutorial, move it out of the tutorials " *
+            "folder or into a `data` folder."
     end
     return nothing
 end
@@ -2539,7 +2541,7 @@ page and API pages, processes the Literate tutorials, then renders with
 fetched from `repo`'s GitHub releases at build time and degrades to a link
 when they cannot be read (see [`build_release_notes`](@ref)).
 
-Tutorials may sit in sub-folders of `tutorials_subdir` (#569). Every
+Tutorials may sit in sub-folders of `tutorials_subdir`. Every
 tutorial list names a tutorial by its path relative to that folder (e.g.
 `"transmission/renewal.jl"`, and `"transmission/renewal.md"` in
 `tutorial_stubs`), and each page renders next to its source. A source under

@@ -172,7 +172,7 @@ const HISTORY_COMMITS = 5
 # change (or an improvement) would flag.
 const HISTORY_REGRESSION_THRESHOLD = 1.1
 
-# --- docs/pages.jl: the documentation skeleton (#569) ----------------------
+# --- docs/pages.jl: the documentation skeleton ------------------------------
 #
 # `docs/pages.jl` is MANAGED: `scaffold`/`update` regenerate it on every run.
 # The kit owns the top-level groups and their order: Home, Tutorials, How-to

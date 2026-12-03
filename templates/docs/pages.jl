@@ -2,7 +2,7 @@
 # EPIAWARE_MANAGED_PAGES
 #
 # The docs navigation tree, regenerated on every `scaffold`/`update`. Group
-# labels, ordering and placement are the kit's (#569): Home, Tutorials,
+# labels, ordering and placement are the kit's: Home, Tutorials,
 # How-to guides, Explanation, Reference, Benchmarks, the package's own
 # PACKAGE_SECTIONS, Development and Release notes, with a group that has no
 # pages left out. A package names its pages in `docs/docs_config.jl`

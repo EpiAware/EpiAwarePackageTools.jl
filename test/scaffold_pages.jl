@@ -767,16 +767,16 @@ end
         end
     end
 
-    @testset "an unregistered source, unless ignored" begin
+    @testset "an unregistered source, but not a helper in a data folder" begin
         mktempdir() do dir
             _pkg(dir)
+            # A helper in a data folder is skipped, as the docs build skips it.
+            _write(
+                dir, "docs/src/tutorials/transmission/data/load.jl", "x = 1\n"
+            )
+            @test !flags(() -> test_docs_layout(dir))
             _write(dir, source, "x = 1\n")
             @test flags(() -> test_docs_layout(dir))
-            @test !flags(
-                () -> test_docs_layout(
-                    dir; ignore = ["transmission/renewal.jl"]
-                )
-            )
         end
     end
 

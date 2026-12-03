@@ -307,7 +307,7 @@ const SCAFFOLD_TEMPLATES = Template[
         "docs/src/assets/logo.svg", false, true
     ),
     # The Tutorials overview, the authored quickstart distinct from the
-    # README-derived home page (#569). Not seeded beside a pre-#569
+    # README-derived home page. Not seeded beside an earlier
     # `getting-started/index.md`, which `update` asks the package to move
     # here instead. Docs about the kit itself are not seeded here: they
     # describe the kit, not the adopting package, so they live on the kit's
@@ -920,7 +920,7 @@ function _logo_initial(pkg::Union{Nothing, AbstractString})
 end
 
 # The tutorial subdir assumed when a target's `docs_config.jl` is absent or
-# predates `TUTORIALS_SUBDIR`: the pre-#569 one, which the managed `make.jl`
+# predates `TUTORIALS_SUBDIR`: the earlier one, which the managed `make.jl`
 # also falls back to. A fresh config names the skeleton's `tutorials`.
 const _DEFAULT_TUTORIALS_SUBDIR = "getting-started/tutorials"
 
@@ -1389,7 +1389,7 @@ end
 # Dependabot bumps in each adopting repo. See `_preserve_reusable_refs`.
 const _REUSABLE_USES = r"(uses:\s*\S+/\.github/\.github/workflows/([^@\s]+)@)(\S+)"
 
-# --- freshening reusable-workflow refs (#425) ------------------------------
+# --- freshening reusable-workflow refs (#425) -------------------------------
 #
 # Preserving a committed ref keeps a repo from ever going backwards, but on
 # its own it also keeps it from ever moving: a package whose Dependabot is
@@ -1989,7 +1989,7 @@ function _emit(
     return nothing
 end
 
-# --- package-owned LICENSE (write-once) -----------------------------------
+# --- package-owned LICENSE (write-once) -------------------------------------
 #
 # The `license` input selects a bundled `templates/LICENSE.<spdx>`, written
 # once with `{{YEAR}}`/`{{HOLDER}}` filled. `update` never touches it, so a
@@ -2011,7 +2011,7 @@ function _apply_license(target_dir::AbstractString, inputs::NamedTuple)
     return :created
 end
 
-# --- managed README badge block -------------------------------------------
+# --- managed README badge block ---------------------------------------------
 #
 # The README body is package-owned, but the standard badge set is managed: it
 # lives between the markers below and is (re)rendered from the placeholder
@@ -2306,7 +2306,7 @@ function _ad_docs_deps(ad::Bool, adfix_uuid::AbstractString)
     )
 end
 
-# --- the seeded benchmark environment and suite ------------------------------
+# --- the seeded benchmark environment and suite -----------------------------
 #
 # The benchmark templates are package-owned skeletons, written once. For an AD
 # package they are seeded with the gradient grid the AD-comparison docs page
@@ -2895,7 +2895,7 @@ function _benchmarks_nav_gap(
     )
 end
 
-# --- the managed docs/pages.jl base + package extension points -------------
+# --- the managed docs/pages.jl base + package extension points --------------
 # (#170/#328/#354)
 #
 # `docs/pages.jl` used to be a package-owned skeleton, forked once at
@@ -3000,7 +3000,7 @@ function _render_nav_value(value, indent::AbstractString)
     end
 end
 
-# --- the documentation skeleton (#569) -------------------------------------
+# --- the documentation skeleton ---------------------------------------------
 #
 # The top level follows the four kinds of documentation, then Benchmarks and
 # Development: Home, Tutorials, How-to guides, Explanation, Reference,
@@ -3015,7 +3015,8 @@ const _TUTORIALS_DIR = "tutorials"
 # The tutorial sub-folder the kit always places first.
 const _GETTING_STARTED_DIR = "getting-started"
 
-# Where the Tutorials overview lived before #569, relative to `docs/src`.
+# Where the Tutorials overview lived in the earlier layout, relative to
+# `docs/src`.
 const _LEGACY_OVERVIEW = "getting-started/index.md"
 
 # Where the kit seeds the Tutorials overview (its `SCAFFOLD_TEMPLATES` dest).
@@ -3081,7 +3082,7 @@ function _is_getting_started(entry)
         all(l -> startswith(l, _GETTING_STARTED_DIR * "/"), leaves)
 end
 
-# The Tutorials overview: `index.md` in the tutorials folder, or the pre-#569
+# The Tutorials overview: `index.md` in the tutorials folder, or the earlier
 # `getting-started/index.md` for a package that has not moved it yet.
 # `nothing` when neither is on disk.
 function _tutorials_overview(target_dir::AbstractString, subdir::AbstractString)
@@ -3092,7 +3093,7 @@ function _tutorials_overview(target_dir::AbstractString, subdir::AbstractString)
 end
 
 # The Tutorials group: the overview, then the `TUTORIALS` sub-groups with the
-# getting-started one first, then any pre-#569 `PACKAGE_TUTORIALS` entries,
+# getting-started one first, then any earlier `PACKAGE_TUTORIALS` entries,
 # which name their pages relative to `docs/src` and are kept where they are.
 function _tutorials_nav(target_dir::AbstractString, cfg)
     subdir = _tutorials_subdir(target_dir)
@@ -3168,7 +3169,7 @@ guides, Explanation, Reference, Benchmarks, the package's `PACKAGE_SECTIONS`,
 Development and Release notes, with any group that has no pages left out.
 `cfg` is the evaluated `docs/docs_config.jl` (or `nothing`), whose
 `TUTORIALS`, `HOW_TO_GUIDES`, `EXPLANATION`, `REFERENCE` and
-`BENCHMARK_PAGES` name pages relative to the group's folder. The pre-#569
+`BENCHMARK_PAGES` name pages relative to the group's folder. The earlier
 `PACKAGE_TUTORIALS` and `GETTING_STARTED_FAQ` are still placed, at their old
 paths, under Tutorials and How-to guides, so a package that has not moved
 its pages keeps building.
@@ -3205,10 +3206,10 @@ function _docs_nav(target_dir::AbstractString, cfg; benchmarks::Bool, ad::Bool)
     return nav
 end
 
-# --- moving a package onto the skeleton (#569) -----------------------------
+# --- moving a package onto the skeleton -------------------------------------
 #
 # `update` never moves or rewrites a package's pages. A package still on the
-# pre-#569 layout gets the new top-level groups with its pages at their old
+# earlier layout gets the new top-level groups with its pages at their old
 # paths (see `_docs_nav`), so its site keeps building, plus one warning that
 # lists the moves and the `docs_config.jl` edits that finish the job.
 
@@ -3291,7 +3292,7 @@ _config_snippet(name, value) = string(
 @doc """
     _docs_layout_migration(target_dir, cfg = _read_docs_config(target_dir))
 
-What a package still on the pre-#569 docs layout has to do to adopt the
+What a package still on the earlier docs layout has to do to adopt the
 skeleton, as an `update` warning, or `nothing` when there is nothing to do.
 
 It lists the file moves (the Tutorials overview, each `PACKAGE_TUTORIALS`
@@ -3316,8 +3317,8 @@ function _docs_layout_migration(
         push!(edits, "    const TUTORIALS_SUBDIR = \"$(_TUTORIALS_DIR)\"")
     legacy = _docs_cfg_list(cfg, :PACKAGE_TUTORIALS)
     faq = _docs_cfg(cfg, :GETTING_STARTED_FAQ, nothing)
-    # Pre-#569 tutorials: a bare page joins Getting started, a sub-group gets
-    # a folder of its own.
+    # Earlier-layout tutorials: a bare page joins Getting started, a
+    # sub-group gets a folder of its own.
     getting_started = Any[]
     tutorials = Any[]
     for entry in legacy
@@ -3456,18 +3457,27 @@ end
 # `nothing` when `text` fails to evaluate or does not bind `pages` to a
 # vector.
 function _pages_group_labels(text::AbstractString)
-    mod = Module(:_EpiAwareBespokePages)
+    val = _eval_pages(text)
+    val === nothing && return nothing
+    return String[String(e.first) for e in val if e isa Pair]
+end
+
+# The value a `pages.jl` source binds `pages` to, evaluated in a throwaway
+# module, or `nothing` when it fails to evaluate or `pages` is not a vector.
+# `file` names the source in any error it raises. Shared by
+# `_pages_group_labels` and `test_docs_layout`.
+function _eval_pages(text::AbstractString, file::AbstractString = "pages.jl")
+    mod = Module(:_EpiAwarePages)
     try
-        Base.include_string(mod, text)
+        Base.include_string(mod, text, file)
     catch
         return nothing
     end
     val = Base.invokelatest(_get_binding, mod, :pages, nothing)
-    val isa AbstractVector || return nothing
-    return String[String(e.first) for e in val if e isa Pair]
+    return val isa AbstractVector ? val : nothing
 end
 
-# Pre-#569 group labels whose pages the skeleton still places, under a new
+# Earlier group labels whose pages the skeleton still places, under a new
 # label: Getting started under Tutorials, the API reference and Extensions
 # under Reference.
 const _RENAMED_GROUPS = ("Getting started", "API reference", "Extensions")
@@ -3818,7 +3828,7 @@ function _apply_badges(
     return (:injected, true)
 end
 
-# --- managed README logo title ---------------------------------------------
+# --- managed README logo title ----------------------------------------------
 #
 # Once a package has a `docs/src/assets/logo.svg`, the README's `# ` title gets
 # an inline `<img>` tag pointing at it. Managed like the badge block, but it
@@ -3857,7 +3867,7 @@ function _apply_logo_title(target_dir::AbstractString, pkg::AbstractString)
     return :injected
 end
 
-# --- managed README standard sections --------------------------------------
+# --- managed README standard sections ---------------------------------------
 #
 # The README body is package-owned, but three sections are managed so their
 # wording stays consistent and updates centrally: Contributing, How to cite,
@@ -3865,7 +3875,7 @@ end
 # on every sync, like the badge block. The citation content stays package-owned
 # in `CITATION.cff`; the managed section only points at it (#67).
 
-# --- opt-in EpiAware org branding (#242) -----------------------------------
+# --- opt-in EpiAware org branding (#242) ------------------------------------
 #
 # An EpiAware package can advertise that it is part of the org's ecosystem: a
 # line in the managed README standard sections, and a logo + org links in the
@@ -4105,7 +4115,7 @@ function _apply_standard_sections(
     return (:injected, true)
 end
 
-# --- package-owned CITATION.cff --------------------------------------------
+# --- package-owned CITATION.cff ---------------------------------------------
 #
 # A Citation File Format (https://citation-file-format.github.io) seed so
 # GitHub renders a "Cite this repository" widget and the managed "How to cite"
@@ -4168,7 +4178,7 @@ function _apply_citation_cff(target_dir::AbstractString, inputs::NamedTuple)
     return :created
 end
 
-# --- managed [workspace] stanza in the root Project.toml -------------------
+# --- managed [workspace] stanza in the root Project.toml --------------------
 #
 # The root Project.toml is package-owned, but the `[workspace]` table that
 # makes the `test` and `docs` sub-projects share the root manifest is part of
@@ -4192,7 +4202,7 @@ function _apply_workspace(target_dir::AbstractString)
     return :injected
 end
 
-# --- managed .gitignore block (package additions preserved) ----------------
+# --- managed .gitignore block (package additions preserved) -----------------
 #
 # `.gitignore` was once fully managed: `update` copied it verbatim, dropping a
 # package's own ignore-rule additions on the next sync (#65). It now follows
@@ -4205,7 +4215,7 @@ const GITIGNORE_END = "# managed:end"
 
 # The `.gitignore` lines for the pages the docs build renders from Literate
 # sources: one per source registered in `docs/docs_config.jl`, each next to
-# its source (#569), so authored pages in the same folders stay tracked.
+# its source, so authored pages in the same folders stay tracked.
 # Read from disk when the block is applied, after a scaffold has written the
 # config. Empty when the config is absent or does not evaluate.
 function _generated_page_ignores(target_dir::AbstractString)
@@ -4282,7 +4292,7 @@ function _apply_gitignore(target_dir::AbstractString, inputs::NamedTuple)
     return (:injected, true)
 end
 
-# --- managed .git-blame-ignore-revs header (per-repo SHAs preserved) -------
+# --- managed .git-blame-ignore-revs header (per-repo SHAs preserved) --------
 #
 # A new managed file (the Runic migration): only the explanatory header is
 # managed, since each repo's own one-shot reformat commit has its own SHA.
@@ -4338,7 +4348,7 @@ function _apply_git_blame_ignore(target_dir::AbstractString)
     return (:injected, true)
 end
 
-# --- managed agent-file blocks (package additions preserved) ---------------
+# --- managed agent-file blocks (package additions preserved) ----------------
 #
 # `AGENTS.md` carries links to the docs an agent should read; `CLAUDE.md` just
 # points at `AGENTS.md`. Neither restates a standard: a copy drifts from the
@@ -4826,8 +4836,8 @@ function _apply(
                 @warn msg
             end
         end
-        # A package still on the pre-#569 layout keeps its overview where it
-        # is: seeding a second one would hide it from the nav (#569).
+        # A package still on the earlier layout keeps its overview where it
+        # is: seeding a second one would hide it from the nav.
         if t.dest == _OVERVIEW_DEST && !exists && !force && isfile(
                 _dest_path(target_dir, "docs/src/" * _LEGACY_OVERVIEW)
             )
@@ -4856,7 +4866,7 @@ function _apply(
         push!(warnings, pages_warning)
         @warn pages_warning
     end
-    # A package on the pre-#569 docs layout: what to move, never moved here.
+    # A package on the earlier docs layout: what to move, never moved here.
     layout_gap = _docs_layout_migration(target_dir)
     if layout_gap !== nothing
         push!(warnings, layout_gap)
@@ -5418,13 +5428,13 @@ never rewritten, so the real author list and DOI stand (#322).
 `docs/pages.jl` (the docs nav tree) is a MANAGED base, not a package-owned
 skeleton: it is regenerated in full on every `scaffold`/`update`, owning
 group labels, ordering and placement. The top level is the documentation
-skeleton (#569): Home, Tutorials, How-to guides, Explanation, Reference,
+skeleton: Home, Tutorials, How-to guides, Explanation, Reference,
 Benchmarks, `PACKAGE_SECTIONS`, Development and Release notes, with a group
 that has no pages left out. A package names its pages in
 `docs/docs_config.jl` (`TUTORIALS`, `HOW_TO_GUIDES`, `EXPLANATION`,
 `REFERENCE`, `BENCHMARK_PAGES`, `PACKAGE_SECTIONS`,
 `DEVELOPMENT_EXTEND_PAGE`) rather than editing the generated file
-(#170/#328/#354). A package still on the pre-#569 layout keeps its pages at
+(#170/#328/#354). A package still on the earlier layout keeps its pages at
 their old paths under the new groups, and gets a warning listing the moves
 and config edits that finish the job; nothing is moved for it. The one exception in the
 whole kit: unlike every other managed file, this is never reset by
