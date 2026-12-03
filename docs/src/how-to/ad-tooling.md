@@ -64,18 +64,10 @@ top-level Benchmarks nav group.
 It reports what each backend costs on the package's own scenario set, and
 carries a short section on choosing between them.
 
-There used to be a second page, an `AD backends` tutorial under Getting started.
-It is retired.
-Its support table repeated the README's per-backend coverage badge row and the
-comparison page's own scenario coverage, and the rest was generic advice about
-using AD that belonged to no package in particular.
-
-Package pages across the org link to that page by its Documenter anchor,
-`@ref ad-backends`, so the anchor moved to the comparison page's
-`Choosing a backend` section rather than disappearing.
-A sync deletes the retired source, and warns when a package's own
-`docs/docs_config.jl` still registers it, because that file is package-owned and
-the sync cannot edit it.
+Package pages across the org link to that page by its Documenter anchor, `@ref ad-backends`.
+The anchor resolves to the comparison page's `Choosing a backend` section.
+A sync deletes the retired `AD backends` source.
+It warns when a package's own `docs/docs_config.jl` still registers it, because that file is package-owned and the sync cannot edit it.
 
 ### [Where the page's numbers come from](@id ad-benchmark-numbers)
 
