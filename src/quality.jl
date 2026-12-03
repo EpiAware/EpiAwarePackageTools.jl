@@ -31,8 +31,9 @@ function _run_isolated_env(env::AbstractString, runner::AbstractString)
     return result.exitcode == 0
 end
 
-# Instantiate `env`, returning `nothing` on success or the failure message
-# (for example a dependency that does not yet support this Julia). The active
+# Instantiate `env`, returning `nothing` on success or the resolver failure
+# message (for example a dependency that does not yet support this Julia).
+# Any other error rethrows. The active
 # project is always restored.
 function _instantiate_isolated_env(env::AbstractString)
     Pkg = _require_pkg("44cfe95a-1eb2-52ea-b672-e2afdf69b78f", "Pkg")
@@ -44,6 +45,10 @@ function _instantiate_isolated_env(env::AbstractString)
         Base.invokelatest(Pkg.instantiate)
         nothing
     catch e
+        # Only an unsatisfiable resolve (a dependency not yet supporting this
+        # Julia) is reported. Network errors, interrupts and the like rethrow.
+        e isa InterruptException && rethrow()
+        Base.invokelatest(isa, e, Pkg.Resolve.ResolverError) || rethrow()
         sprint(showerror, e)
     finally
         Base.invokelatest(Pkg.activate, current)
