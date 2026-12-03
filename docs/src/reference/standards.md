@@ -54,24 +54,54 @@ A freshly scaffolded README fails the placeholders check until its placeholder t
 
 ### 6. Prose is direct
 
-- Rule: short sentences, one sentence per line in Markdown, no adjective padding, and none of the banned filler words.
+- Rule: UK English, short sentences, one sentence per line in Markdown, no adjective padding, and none of the banned filler words.
 - Why: docs that pad get skipped, so their content is lost.
 - Enforced by [`test_readme_prose`](@ref), which owns the banned-word list and the sentence-length limit for the README.
   One sentence per line is not enforced, and prose elsewhere is reviewed by hand.
 
-### 7. Comments say why, not what
+### 7. A page opens with its purpose and its reader
+
+- Rule: the first lines of a docs page say what it is for and who it is for, and point a reader who needs something else to the right page.
+- Why: a reader knows at once whether to stay, and an expert can skip ahead.
+- Not enforced, reviewed by hand.
+
+### 8. What the reader needs is stated before it is needed
+
+- Rule: a tutorial or how-to guide lists what it assumes before its first step, such as an existing `Project.toml` or a working `test/` folder.
+- Why: a reader who meets a missing prerequisite halfway has wasted the steps before it.
+- Not enforced, reviewed by hand.
+
+### 9. Each code block is followed by what to notice
+
+- Rule: after a code block, one sentence says what the reader should take from it.
+- Why: the code shows how, and that sentence shows why.
+- Not enforced, reviewed by hand.
+
+### 10. Asides get their own sentence
+
+- Rule: no rationale inside dashes or brackets in the middle of an instruction. Give it its own sentence, or a collapsed `!!! details` block when it is optional depth.
+- Why: an aside buries the instruction it interrupts.
+- Not enforced, reviewed by hand.
+
+### 11. A new term is defined where it first appears
+
+- Rule: italicise a term the first time a page uses it and define it in the same sentence, for example "*Managed* files are rewritten on every sync."
+- Why: the reader learns one term at a time instead of hunting for a definition.
+- Not enforced, reviewed by hand.
+
+### 12. Comments say why, not what
 
 - Rule: a comment records a decision or a constraint that is not visible in the code; it does not narrate the lines beneath it. Keep it short: if a comment needs a paragraph, the code under it usually needs simplifying instead.
 - Why: narration duplicates the code and then rots against it.
 - Not enforced, reviewed by hand.
 
-### 8. Comments and docs carry no development history
+### 13. Comments and docs carry no development history
 
 - Rule: a comment, a docstring or a docs page says what is true now. It carries no issue or pull request numbers, and no account of what the code used to do or which bug a change fixed. `git blame` and the pull request hold that.
 - Why: history and issue numbers in the source are a second copy of the repository's own record, and it is the copy that rots. A reader who wants the discussion finds it through the commit.
 - Not enforced, reviewed by hand.
 
-### 9. Release notes live on the GitHub release
+### 14. Release notes live on the GitHub release
 
 - Rule: notes are written on the release itself, on top of TagBot's merged-PR list, and the docs page renders them by fetching the published releases at build time, as set out in [Release notes convention](@ref release-notes).
 - Why: a changelog file in the repo has to be kept in step with the tags by hand, and the shape it should take had already forked four ways across the org. The release is the one copy that cannot drift from what shipped.
@@ -79,7 +109,7 @@ A freshly scaffolded README fails the placeholders check until its placeholder t
 
 ## Code and design
 
-### 10. Public API is documented and its examples run
+### 15. Public API is documented and its examples run
 
 - Rule: every public binding carries a docstring in the standard shape, with an `# Examples` section.
   The example is a `jldoctest` block, which runs, or a plain `julia` block when the example needs fixtures that a doctest cannot set up.
@@ -89,19 +119,19 @@ A freshly scaffolded README fails the placeholders check until its placeholder t
   A `jldoctest` is rendered with its output and checked by [`test_doctest`](@ref), which loads the package as the default `DocTestSetup`.
 - Enforced by [`test_docstring_format`](@ref), Aqua's undocumented-names check through [`test_aqua`](@ref), and [`test_doctest`](@ref).
 
-### 11. Source is machine formatted
+### 16. Source is machine formatted
 
 - Rule: [Runic](https://github.com/fredrikekre/Runic.jl), which is unconfigurable — there is one canonical style, so no per-package config file.
 - Why: no review time is spent on layout, and diffs stay about the change.
 - Enforced by the `runic` pre-commit hook and [`test_formatting`](@ref) (`task test-formatting`).
 
-### 12. Extension points are `public`, not exported
+### 17. Extension points are `public`, not exported
 
 - Rule: export the first tier of usage only, the handful of names a user reaches for to do the package's main job. A binding that exists so a developer can extend the package, or whose name is generic enough to collide, is marked `public` and documented, not exported.
 - Why: a crowded export list stops saying which names matter, and a generic exported name collides on `using`. `public` still publishes the name and its docstring without putting it in every caller's namespace.
 - Not enforced, reviewed by hand.
 
-### 13. New variants arrive by dispatch
+### 18. New variants arrive by dispatch
 
 - Rule: a new variant of any component is a new type plus one or two methods, with no edit to the existing component's source; a component that still branches internally on a flag or a `Symbol` is recorded as a known deviation.
 - Why: it turns "does this change respect the design?" into a reviewable criterion rather than a judgement call.
@@ -116,25 +146,25 @@ This is a weaker deviation: real flag branching, but each function gates one fix
 
 Not deviations: `_resolve_docs_subdomain` already dispatches on type rather than branching on a flag; `benchmarks.jl`'s `status::Symbol` is a closed three-state tag, not an extension point; `quality.jl`'s `expr.head in (...)` branches on someone else's API (Julia's own AST) rather than this package's; and an ordinary `::Bool` keyword option is not a deviation on its own.
 
-### 14. Package hygiene has one implementation
+### 19. Package hygiene has one implementation
 
 - Rule: this kit is the single implementation of the shared checks and templates; a package that needs to differ does so through its package-owned `qa_config.jl` and docs config, not by forking a managed file.
 - Why: a forked copy drifts, and the drift is invisible until the two disagree.
 - Enforced by template sync, which rewrites every managed file on `update` (see [Infrastructure and template sync](@ref infrastructure)); a check reimplemented outside a managed file is not enforced, reviewed by hand.
 
-### 15. Named options are validated where they enter
+### 20. Named options are validated where they enter
 
 - Rule: a value passed by name is checked at the point of entry and rejected there rather than propagated.
 - Why: a bad option that propagates surfaces as a confusing failure far from its cause.
 - Not enforced; automated fuzz enforcement is proposed but not yet built.
 
-### 16. Composed objects are conformant and queryable
+### 21. Composed objects are conformant and queryable
 
 - Rule: a composition agrees with itself (sampling matches density, leaf protocols are complete) or fails loudly, and can report how it will be evaluated with no silent fallback.
 - Why: a composition that degrades quietly gives an answer that is trusted and wrong.
 - Not enforced; the per-package checks are being added across the ecosystem over time.
 
-### 17. Interfaces are duck-typed, not type-constrained
+### 22. Interfaces are duck-typed, not type-constrained
 
 - Rule: a component asks for the methods it calls (e.g. `rand` and `logpdf` for "a distribution"), not a concrete type or a package's type hierarchy. The required methods are documented, typically in an `interfaces.jl`, with a conformance check a new implementation can run against itself. That latitude stops at performance: call sites stay type-stable regardless of which conforming type is passed in.
 - Why: constraining to a concrete type locks out anything that satisfies the same contract another way; asking for the methods keeps the interface open without paying for it in dynamic dispatch.
