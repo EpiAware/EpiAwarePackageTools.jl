@@ -4619,10 +4619,27 @@
                 @test !occursin("{{BENCHMARKS}}", sync)
                 @test !occursin("{{DOWNGRADE_COMPAT}}", sync)
                 @test !occursin("{{SYNC_INSTALL}}", sync)
+                # An adopter syncs from the registered kit release, which is
+                # what its docs resolve, not from the kit's `main` (#541).
+                @test occursin("Pkg.add(\"EpiAwarePackageTools\")", sync)
+                @test !occursin("rev = \"main\"", sync)
                 # It is managed: an update re-applies it.
                 res = update(dir; ad = false)
                 @test _dest(dir, ".github/workflows/template-sync.yaml") in
                     res.updated
+            end
+        end
+
+        @testset "the kit syncs from its own checkout (#541)" begin
+            mktempdir() do dir
+                _fake_pkg(dir; name = "EpiAwarePackageTools")
+                scaffold(dir; ad = false)
+                sync = read(
+                    _dest(dir, ".github/workflows/template-sync.yaml"),
+                    String
+                )
+                @test occursin("Pkg.activate(\".\"); Pkg.instantiate()", sync)
+                @test !occursin("Pkg.add(\"EpiAwarePackageTools\")", sync)
             end
         end
 
