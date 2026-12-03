@@ -681,11 +681,10 @@
 
                 # An adopter's pre-existing qa_config.jl (package-owned, never
                 # re-applied by `update`) can predate the `formatter_env` key.
-                # The guard must resolve to `nothing` (today's in-process
-                # behaviour) rather than erroring on the missing field — but,
-                # unlike a bare `get(...)` default, it must also warn, so a
-                # typoed key does not quietly revert to the exact
-                # floating-Runic-version failure #321 is about (#188).
+                # The guard must default to the isolated `test/formatter`
+                # environment, without warning, rather than erroring on the
+                # missing field or falling back to the shared environment's
+                # floating Runic version (#321, #519).
                 lines = split(ql, "\n")
                 i = findfirst(l -> occursin("env = if hasproperty", l), lines)
                 j = findfirst(
@@ -701,8 +700,9 @@
                         join(lines[i:(j - 1)], "\n") * "\n"
                 )
                 m = Module()
-                @test_logs (:warn,) match_mode = :any Base.include(m, prelude)
-                @test Base.invokelatest(getproperty, m, :env) === nothing
+                @test_logs Base.include(m, prelude)
+                env = Base.invokelatest(getproperty, m, :env)
+                @test basename(env) == "formatter"
             end
         end
 
