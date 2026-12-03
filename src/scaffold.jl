@@ -1287,6 +1287,27 @@ into a template:
   - `benchmark_history_tags` — how many of the newest tags
     `benchmark-history.yaml` benchmarks besides the pushed commit. Default `5`,
     or the committed value.
+  - `ad_shards` — an optional `Dict` of backend key => shard count, rendered as
+    the caller's `shards:` input (a count above 1 splits that backend's job,
+    and the reusable sets `AD_SHARD=k/n` on each part, which `run_selected`
+    and `test_working_backend` honour). Default empty, which renders nothing.
+    The committed value is recovered on a bare resync. To remove sharding,
+    delete the `shards:` line from `ad.yaml`. The reusable ref must declare a
+    `shards` input.
+  - `ad_backends` — the AD backends to turn on (#566), a vector of keys (or a
+    comma-separated string) from the kit's catalogue: `forwarddiff`,
+    `reversediff`, `reversediff_compiled`, `enzyme_forward`, `enzyme_reverse`,
+    `enzyme_forward_runtime`, `enzyme_reverse_runtime`, `mooncake_reverse`,
+    `mooncake_forward` and `reactant` (which
+    DifferentiationInterface cannot differentiate yet, so its job fails and
+    a warning says so). It drives the README coverage table, the
+    `codecov.yml` flags, the `ad.yaml` jobs and the seeded `ADFixtures`. The
+    default for a never-scaffolded package is every backend except `reactant`
+    and the two `*_runtime` Enzyme variants. With none passed, the set committed
+    in `ad.yaml` is kept, so a bare `update` never changes it, and a backend
+    added to the catalogue later stays off until the package lists it. plain
+    `enzyme_*` uses `Enzyme.Forward`/`Enzyme.Reverse`; the `*_runtime` keys use
+    `Enzyme.set_runtime_activity`. Unknown keys and an empty list error.
 
 Returns a `NamedTuple` of `placeholder => value` pairs (plus `LICENSE`, the
 resolved SPDX identifier).
@@ -1314,7 +1335,16 @@ function scaffold_inputs(
         benchmark_layout::Union{Nothing, AbstractString} = nothing,
         benchmark_split::Union{Nothing, AbstractString} = nothing,
         benchmark_rounds::Union{Nothing, Integer} = nothing,
-        benchmark_history_tags::Union{Nothing, Integer} = nothing
+        benchmark_history_tags::Union{Nothing, Integer} = nothing,
+        ad_backends::Union{Nothing, AbstractString, AbstractVector} = nothing,
+        ad_shards::Union{Nothing, AbstractDict} = nothing
+    )
+    # The AD backends the package turns on (#566). With none passed, the
+    # committed set is recovered from `ad.yaml` so a bare sync is idempotent;
+    # a never-scaffolded target gets the default set.
+    ad_bs = _ad_select_backends(
+        ad_backends !== nothing ? ad_backends :
+            something(_detect_ad_backends(target_dir), _ad_default_backend_keys())
     )
     # Keep whatever licence the repo declares, so a bare sync cannot reset a
     # non-MIT adopter's badge to the default.
@@ -1412,7 +1442,14 @@ function scaffold_inputs(
     # ad=true `codecov.yml` gate holds the status notification until all flag
     # uploads (unit + one per AD backend) are in.
     tutorials_subdir = _tutorials_subdir(target_dir)
-    ad_build_count = string(length(_AD_BACKENDS) + 1)
+    # Codecov counts one upload per shard, plus the unit upload.
+    ad_shard_map = _ad_resolve_shards(
+        ad_shards === nothing ? _detect_ad_shards(target_dir) : ad_shards,
+        ad_bs; explicit = ad_shards !== nothing
+    )
+    ad_build_count = string(
+        1 + sum(get(ad_shard_map, b.tag, 1) for b in ad_bs)
+    )
     return (
         PACKAGE = pkg, UUID = uuid, ADFIXTURES_UUID = adfix_uuid,
         AUTHORS = auth, HOLDER = hold, ORG = org, REPO = rp,
@@ -1423,13 +1460,17 @@ function scaffold_inputs(
         DOWNGRADE_TIMEOUT_LINE = _downgrade_timeout_line(downgrade_timeout),
         TEST_JULIA_THREADS_LINE = _julia_threads_line(test_julia_threads),
         AD_JULIA_THREADS_LINE = _julia_threads_line(ad_julia_threads),
+        AD_SHARDS_LINE = _ad_shards_line(ad_shard_map),
         DOI = resolved_doi, ZENODO_BADGE = resolved_zenodo,
         TUTORIALS_SUBDIR = tutorials_subdir, AD_BUILD_COUNT = ad_build_count,
-        AD_CODECOV_FLAGS = _ad_codecov_flags(target_dir),
-        AD_BACKENDS_JSON = _ad_backends_json(),
-        AD_BACKEND_PACKAGES = _ad_backend_packages(),
-        AD_BACKEND_ENTRIES = _ad_backend_entries(),
-        AD_SCENARIO_TESTITEMS = _ad_scenario_testitems(),
+        AD_CODECOV_FLAGS = _ad_codecov_flags(target_dir, ad_bs),
+        AD_BACKENDS_JSON = _ad_backends_json(ad_bs),
+        AD_BACKEND_PACKAGES = _ad_backend_packages(ad_bs),
+        AD_BACKEND_DEPS = _ad_backend_deps(ad_bs),
+        AD_ADTYPES_IMPORTS = _ad_adtypes_imports(ad_bs),
+        AD_BACKEND_ENTRIES = _ad_backend_entries(ad_bs),
+        AD_SCENARIO_TESTITEMS = _ad_scenario_testitems(ad_bs),
+        AD_BACKEND_TAGS = join((b.tag for b in ad_bs), _AD_BACKEND_KEYS_SEP),
         CODEOWNERS_LINE = codeowners_line,
         DEPENDABOT_REVIEWERS = dependabot_reviewers,
         ASSIGNEE_DEFAULT = assignee_default,
@@ -2146,6 +2187,18 @@ const _AD_BACKENDS = [
         slug = "ad-enzyme-reverse", tag = "enzyme_reverse", pkg = "Enzyme",
     ),
     (
+        alt = "Enzyme forward (runtime)",
+        header = "Enzyme forward (runtime)",
+        slug = "ad-enzyme-forward-runtime", tag = "enzyme_forward_runtime",
+        pkg = "Enzyme", default = false,
+    ),
+    (
+        alt = "Enzyme reverse (runtime)",
+        header = "Enzyme reverse (runtime)",
+        slug = "ad-enzyme-reverse-runtime", tag = "enzyme_reverse_runtime",
+        pkg = "Enzyme", default = false,
+    ),
+    (
         alt = "Mooncake reverse", header = "Mooncake reverse",
         slug = "ad-mooncake-reverse", tag = "mooncake_reverse",
         pkg = "Mooncake",
@@ -2155,7 +2208,75 @@ const _AD_BACKENDS = [
         slug = "ad-mooncake-forward", tag = "mooncake_forward",
         pkg = "Mooncake",
     ),
+    (
+        alt = "Reactant", header = "Reactant",
+        slug = "ad-reactant", tag = "reactant", pkg = "Reactant",
+        default = false,
+    ),
 ]
+
+# Which backends a package turns on is its own choice (`ad_backends`, #566).
+# `default = false` marks a core backend that a fresh scaffold leaves off
+# (Reactant, and the Enzyme runtime-activity variants), so adding it to the
+# catalogue never changes an existing package's CI on a bare sync. An entry
+# with no `default` field is on by default.
+const _AD_BACKEND_KEYS_SEP = ","
+
+_ad_default_on(b) = get(b, :default, true)::Bool
+
+_ad_default_backends() = [b for b in _AD_BACKENDS if _ad_default_on(b)]
+
+# The backend keys (`tag`s) a fresh scaffold turns on.
+_ad_default_backend_keys() = String[b.tag for b in _AD_BACKENDS if _ad_default_on(b)]
+
+# Normalise an `ad_backends` value (a vector of keys, or a comma-separated
+# string) to a vector of catalogue entries in catalogue order. Unknown keys and
+# an empty selection error with the list of valid keys.
+function _ad_select_backends(keys)
+    ks = keys isa AbstractString ?
+        String[strip(k) for k in split(keys, _AD_BACKEND_KEYS_SEP) if !isempty(strip(k))] :
+        String[string(k) for k in keys]
+    valid = String[b.tag for b in _AD_BACKENDS]
+    unknown = filter(k -> !(k in valid), ks)
+    isempty(unknown) || throw(
+        ArgumentError(
+            "unknown `ad_backends` key(s) " *
+                join(("\"$k\"" for k in unknown), ", ") *
+                "; valid keys are " * join(("\"$k\"" for k in valid), ", ")
+        )
+    )
+    isempty(ks) && throw(
+        ArgumentError(
+            "`ad_backends` is empty; pass at least one of " *
+                join(("\"$k\"" for k in valid), ", ") *
+                " or use `ad = false`"
+        )
+    )
+    return [b for b in _AD_BACKENDS if b.tag in ks]
+end
+
+"""
+    _detect_ad_backends(target_dir)
+
+The backend keys a package has committed, read from the `backends:` JSON of its
+`.github/workflows/ad.yaml`, so a bare `update` keeps the choice instead of
+resetting it to the default (the #72 trap again). `nothing` when there is no
+`ad.yaml` or it names no known backend, so a never-scaffolded target gets the
+default set.
+"""
+function _detect_ad_backends(target_dir::AbstractString)
+    f = joinpath(target_dir, ".github", "workflows", "ad.yaml")
+    isfile(f) || return nothing
+    valid = Set(b.tag for b in _AD_BACKENDS)
+    tags = String[]
+    for line in eachline(f)
+        occursin("backends:", line) || continue
+        for m in eachmatch(r"\"tag\"\s*:\s*\"([^\"]+)\"", line)
+            m.captures[1] in valid && push!(tags, String(m.captures[1]))
+        end
+    end
+    return isempty(tags) ? nothing : tags
+end
 
 # The managed `codecov.yml` `flags:` entries for every AD backend, generated
 # from `_AD_BACKENDS` so the list can never drift from `AD_BUILD_COUNT`.
@@ -2181,8 +2302,8 @@ const _AD_BACKENDS = [
 # package with no Enzyme-triggered extension claims `src` alone: there is
 # nothing under `ext/` those jobs can execute, so claiming any of it could
 # only deflate them.
-function _ad_codecov_flags(target_dir::AbstractString)
-    blocks = map(_AD_BACKENDS) do b
+function _ad_codecov_flags(target_dir::AbstractString, bs = _ad_default_backends())
+    blocks = map(bs) do b
         paths = ["      - src\n"]
         for ext in _backend_extension_files(target_dir, b.pkg)
             push!(paths, "      - ", ext, "\n")
@@ -2235,12 +2356,12 @@ end
 # pinning the CI matrix to the same source as the badges and codecov flags.
 # Emitted on one line and single-quoted by the template, so no block scalar
 # can be mis-indented by the substitution.
-function _ad_backends_json()
+function _ad_backends_json(bs = _ad_default_backends())
     entries = [
         string(
             "{\"name\":\"", b.header, "\",\"tag\":\"", b.tag, "\",\"flag\":\"",
             b.slug, "\"}"
-        ) for b in _AD_BACKENDS
+        ) for b in bs
     ]
     return "[" * join(entries, ",") * "]"
 end
@@ -2248,12 +2369,49 @@ end
 # The packages the scaffolded `test/ad/setup.jl` `using` line loads, derived
 # from `_AD_BACKENDS` (deduplicated, first-seen order) so `setup.jl` can never
 # over- or under-load relative to it.
-function _ad_backend_packages()
-    pkgs = String[]
-    for b in _AD_BACKENDS
+function _ad_backend_pkg_list(bs = _ad_default_backends())
+    # ForwardDiff is the seeded registry's reference backend, so it is always
+    # loaded whichever backends are on.
+    pkgs = String["ForwardDiff"]
+    for b in bs
         b.pkg in pkgs || push!(pkgs, b.pkg)
     end
-    return join(pkgs, ", ")
+    return pkgs
+end
+
+_ad_backend_packages(bs = _ad_default_backends()) = join(_ad_backend_pkg_list(bs), ", ")
+
+const _AD_PKG_UUIDS = Dict(
+    "ForwardDiff" => "f6369f11-7733-5829-9624-2563aa707210",
+    "ReverseDiff" => "37e2e3b7-166d-5795-8a7a-e32c996b4267",
+    "Enzyme" => "7da242da-08ed-463a-9acd-ee780be4f1d9",
+    "Mooncake" => "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6",
+    "Reactant" => "3c362404-f566-11ee-1572-e11a4b42c853",
+)
+
+# The `[deps]` lines (`Pkg = "uuid"`, one per line, no trailing newline) for the
+# selected backends' packages, for the `test/ad` and `ADFixtures` environments.
+function _ad_backend_deps(bs = _ad_default_backends())
+    pkgs = sort(_ad_backend_pkg_list(bs))
+    return join(
+        (
+            string(p, " = \"", get(_AD_PKG_UUIDS, p, "UNKNOWN-UUID-$p"), "\"")
+                for p in pkgs
+        ), "\n"
+    )
+end
+
+# The `using ADTypes: ...` list for the seeded `ADFixtures`: the constructor
+# types of the selected backends plus `AutoForwardDiff` (the reference).
+function _ad_adtypes_imports(bs = _ad_default_backends())
+    names = String["AutoForwardDiff"]
+    for b in bs
+        ctor = get(_AD_BACKEND_CTORS, b.tag, "")
+        m = match(r"^(Auto\w+)\(", ctor)
+        m === nothing && continue
+        m.captures[1] in names || push!(names, String(m.captures[1]))
+    end
+    return join(names, ", ")
 end
 
 # The `ADTypes` constructor call for each `_AD_BACKENDS` tag, matching what
@@ -2262,10 +2420,13 @@ const _AD_BACKEND_CTORS = Dict(
     "forwarddiff" => "AutoForwardDiff()",
     "reversediff" => "AutoReverseDiff(compile = false)",
     "reversediff_compiled" => "AutoReverseDiff(compile = true)",
-    "enzyme_forward" => "AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))",
-    "enzyme_reverse" => "AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))",
+    "enzyme_forward" => "AutoEnzyme(mode = Enzyme.Forward)",
+    "enzyme_reverse" => "AutoEnzyme(mode = Enzyme.Reverse)",
+    "enzyme_forward_runtime" => "AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))",
+    "enzyme_reverse_runtime" => "AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))",
     "mooncake_reverse" => "AutoMooncake(config = nothing)",
-    "mooncake_forward" => "AutoMooncakeForward()"
+    "mooncake_forward" => "AutoMooncakeForward()",
+    "reactant" => "AutoReactant()"
 )
 
 # The seeded `ADFixtures.backends()` body, one entry per `_AD_BACKENDS` entry,
@@ -2273,8 +2434,8 @@ const _AD_BACKEND_CTORS = Dict(
 # `test/ad/scenarios.jl` emits a testitem for (#217). A tag with no known
 # constructor gets `nothing` with an inline TODO rather than erroring, so
 # `scaffold`/`update` still succeeds.
-function _ad_backend_entries()
-    entries = map(_AD_BACKENDS) do b
+function _ad_backend_entries(bs = _ad_default_backends())
+    entries = map(bs) do b
         ctor = get(_AD_BACKEND_CTORS, b.tag) do
             "nothing  # TODO: add the ADTypes constructor for \"$(b.header)\""
         end
@@ -2309,8 +2470,8 @@ end
 
 # The scaffolded `test/ad/scenarios.jl` starter `@testitem` blocks, one per
 # `_AD_BACKENDS` entry, so the seed never falls behind as backends are added.
-function _ad_scenario_testitems()
-    blocks = map(_AD_BACKENDS) do b
+function _ad_scenario_testitems(bs = _ad_default_backends())
+    blocks = map(bs) do b
         string(
             "@testitem \"", b.header, " gradients (marginal)\" tags = ",
             _ad_scenario_tags(b), " setup = [ADHelpers] begin\n",
@@ -2324,16 +2485,16 @@ end
 # The per-backend coverage-flag markdown table (header, separator, badge
 # lines) from `_AD_BACKENDS`. Rendered into the README badge block, the
 # one place the kit reports per-backend coverage.
-function _ad_cov_flag_table(repo::AbstractString)
+function _ad_cov_flag_table(repo::AbstractString, bs = _ad_default_backends())
     cov = "https://codecov.io/gh/" * repo
-    headers = "| " * join((b.header for b in _AD_BACKENDS), " | ") * " |"
-    sep = "|" * join((":---:" for _ in _AD_BACKENDS), "|") * "|"
+    headers = "| " * join((b.header for b in bs), " | ") * " |"
+    sep = "|" * join((":---:" for _ in bs), "|") * "|"
     badges = "| " *
         join(
         [
             "[![cov $(b.alt)]($cov/graph/badge.svg?flag=$(b.slug))]" *
                 "(https://app.codecov.io/gh/$repo?flags%5B0%5D=" *
-                "$(b.slug))" for b in _AD_BACKENDS
+                "$(b.slug))" for b in bs
         ],
         " | "
     ) * " |"
@@ -3093,7 +3254,9 @@ end
 # the heavy backends as deps, which `update` must not have to load. A tag is
 # matched with a trailing word boundary so `:reversediff` is not satisfied by
 # `:reversediff_compiled`.
-function _ad_backend_tag_gap(target_dir::AbstractString, ad::Bool)
+function _ad_backend_tag_gap(
+        target_dir::AbstractString, ad::Bool, bs = _ad_default_backends()
+    )
     ad || return nothing
     dir = joinpath(target_dir, "test", "ad")
     isdir(dir) || return nothing
@@ -3113,7 +3276,7 @@ function _ad_backend_tag_gap(target_dir::AbstractString, ad::Bool)
     # No items at all means the package has not seeded its AD suite yet,
     # which is the scaffold's own starting state rather than drift.
     occursin("@testitem", text) || return nothing
-    gaps = filter(b -> !occursin(Regex(":$(b.tag)\\b"), text), _AD_BACKENDS)
+    gaps = filter(b -> !occursin(Regex(":$(b.tag)\\b"), text), bs)
     isempty(gaps) && return nothing
     example = first(gaps)
     return string(
@@ -3131,6 +3294,52 @@ function _ad_backend_tag_gap(target_dir::AbstractString, ad::Bool)
         "matching (; name, backend) entry to ADFixtures.backends()."
     )
 end
+
+# `test/ad/Project.toml` and `test/ADFixtures/Project.toml` are package-owned
+# seeds, but the managed `test/ad/setup.jl` and `run_selected.jl` load every
+# selected backend's package. Enabling a backend on an existing package
+# therefore breaks every AD job unless its package is in both environments, so
+# name the exact line to add for each package that is missing.
+function _ad_backend_deps_gap(
+        target_dir::AbstractString, ad::Bool, bs
+    )
+    ad || return nothing
+    notes = String[]
+    for rel in ("test/ad/Project.toml", "test/ADFixtures/Project.toml")
+        f = joinpath(target_dir, rel)
+        isfile(f) || continue
+        deps = try
+            get(Pkg.TOML.parsefile(f), "deps", Dict{String, Any}())
+        catch
+            continue
+        end
+        missing_pkgs = filter(
+            p -> !haskey(deps, p), _ad_backend_pkg_list(bs)
+        )
+        isempty(missing_pkgs) && continue
+        lines = join(
+            (
+                "$p = \"$(get(_AD_PKG_UUIDS, p, "<uuid>"))\""
+                    for p in missing_pkgs
+            ), "; "
+        )
+        push!(
+            notes,
+            "$rel has no [deps] entry for $(join(missing_pkgs, ", ")), but " *
+                "the managed test/ad/setup.jl loads it for the selected " *
+                "`ad_backends`, so every AD job will fail. Add to [deps]: " *
+                lines
+        )
+    end
+    isempty(notes) && return nothing
+    return join(notes, " ")
+end
+
+# `reactant` is in the catalogue, but DifferentiationInterface has no Reactant
+# extension yet, so `AutoReactant()` cannot differentiate through it.
+const _AD_REACTANT_WARNING = "`ad_backends` includes \"reactant\", but " *
+    "DifferentiationInterface has no Reactant backend yet (checked up to " *
+    "0.7.22), so the Reactant AD job will fail until it does."
 
 # The docs-env `[deps]` fragment the benchmark page's trend plot needs
 # (`DocsBuild._write_overall_trend_plot`). Without it the plot degrades to an
@@ -3947,6 +4156,57 @@ function _docs_timeout_with(docs_timeout::Union{Nothing, Integer})
     return string("    with:\n      timeout_minutes: ", docs_timeout, "\n")
 end
 
+# The backend => shard-count map committed in `ad.yaml`'s `shards:` input, or
+# `nothing`. Read back so a bare `update` keeps a package's sharding.
+function _detect_ad_shards(target_dir::AbstractString)
+    f = joinpath(target_dir, ".github", "workflows", "ad.yaml")
+    isfile(f) || return nothing
+    shards = Dict{String, Int}()
+    for line in eachline(f)
+        occursin(r"^\s*shards:", line) || continue
+        for m in eachmatch(r"\"([^\"]+)\"\s*:\s*(\d+)", line)
+            shards[String(m.captures[1])] = parse(Int, m.captures[2])
+        end
+    end
+    return isempty(shards) ? nothing : shards
+end
+
+# The backend tag => shard count map to render, with counts of 1 dropped.
+# An explicit `ad_shards` naming a backend that is not enabled errors. Shards
+# recovered from `ad.yaml` (`explicit = false`) silently drop keys for
+# backends that `ad_backends` has since turned off.
+function _ad_resolve_shards(shards, bs; explicit::Bool)
+    out = Dict{String, Int}()
+    shards === nothing && return out
+    tags = Set(b.tag for b in bs)
+    for (k, n) in shards
+        key = string(k)
+        if !(key in tags)
+            explicit || continue
+            throw(
+                ArgumentError(
+                    "`ad_shards` names \"$key\", which is not an enabled " *
+                        "backend; enabled: " * join(sort!(collect(tags)), ", ")
+                )
+            )
+        end
+        n isa Integer && n >= 1 || throw(
+            ArgumentError("`ad_shards` count for \"$key\" must be an integer >= 1")
+        )
+        n > 1 && (out[key] = Int(n))
+    end
+    return out
+end
+
+# The optional `shards:` input on the managed `ad.yaml` caller: a JSON object
+# mapping backend tag to the number of shards its job is split into (the
+# reusable sets `AD_SHARD=k/n` on each). Empty when there is nothing to shard.
+function _ad_shards_line(resolved::AbstractDict)
+    isempty(resolved) && return ""
+    entries = [string("\"", k, "\":", resolved[k]) for k in sort!(collect(keys(resolved)))]
+    return string("      shards: '{", join(entries, ","), "}'\n")
+end
+
 # The optional `timeout_minutes:` input on the managed `ad.yaml` caller. Empty
 # by default, so the reusable applies its own cap. Unlike `document.yaml` the
 # AD caller always renders a `with:` block for `backends`, so this is the key
@@ -4010,7 +4270,8 @@ function _render_badges(
         license::AbstractString = DEFAULT_LICENSE,
         docs_url::Union{Nothing, AbstractString} = nothing,
         doi::Union{Nothing, AbstractString} = nothing,
-        zenodo_badge::Union{Nothing, AbstractString} = nothing
+        zenodo_badge::Union{Nothing, AbstractString} = nothing,
+        ad_backends = _ad_default_backends()
     )
     gh = "https://github.com/" * repo
     cov = "https://codecov.io/gh/" * repo
@@ -4053,7 +4314,7 @@ function _render_badges(
     if ad
         # Coverage flags only: per-backend *status* URLs would 404, since only
         # the aggregate `ad.yaml` exists.
-        header_line, sep, cov_line = _ad_cov_flag_table(repo)
+        header_line, sep, cov_line = _ad_cov_flag_table(repo, ad_backends)
         push!(lines, "")
         push!(lines, header_line)
         push!(lines, sep)
@@ -4109,11 +4370,13 @@ function _apply_badges(
         license::AbstractString = DEFAULT_LICENSE,
         docs_url::Union{Nothing, AbstractString} = nothing,
         doi::Union{Nothing, AbstractString} = nothing,
-        zenodo_badge::Union{Nothing, AbstractString} = nothing
+        zenodo_badge::Union{Nothing, AbstractString} = nothing,
+        ad_backends = _ad_default_backends()
     )
     badges = _render_badges(
         repo, pkg; ad = ad, license = license,
-        docs_url = docs_url, doi = doi, zenodo_badge = zenodo_badge
+        docs_url = docs_url, doi = doi, zenodo_badge = zenodo_badge,
+        ad_backends = ad_backends
     )
     block = BADGES_START * "\n" * badges * "\n" * BADGES_END
     if !isfile(readme)
@@ -5328,7 +5591,8 @@ function _apply(
             _apply_badges(
                 readme, repo, pkg; ad = ad, license = lic,
                 docs_url = inputs.DOCS_URL, doi = inputs.DOI,
-                zenodo_badge = inputs.ZENODO_BADGE
+                zenodo_badge = inputs.ZENODO_BADGE,
+                ad_backends = _ad_select_backends(inputs.AD_BACKEND_TAGS)
             )
         )
     end
@@ -5482,10 +5746,22 @@ function _apply(
     # reaches the managed ad.yaml matrix but not the package-owned test items,
     # so its CI job would report green on zero tests — see
     # `_ad_backend_tag_gap`.
-    tag_gap = _ad_backend_tag_gap(target_dir, ad)
+    tag_gap = _ad_backend_tag_gap(
+        target_dir, ad, _ad_select_backends(inputs.AD_BACKEND_TAGS)
+    )
     if tag_gap !== nothing
         push!(warnings, tag_gap)
         @warn tag_gap
+    end
+    sel_bs = _ad_select_backends(inputs.AD_BACKEND_TAGS)
+    if ad && any(b -> b.tag == "reactant", sel_bs)
+        push!(warnings, _AD_REACTANT_WARNING)
+        @warn _AD_REACTANT_WARNING
+    end
+    deps_gap_ad = _ad_backend_deps_gap(target_dir, ad, sel_bs)
+    if deps_gap_ad !== nothing
+        push!(warnings, deps_gap_ad)
+        @warn deps_gap_ad
     end
     # The managed files converge on the current standard; the package's own
     # prose about that standard does not, and nothing else reports it — see

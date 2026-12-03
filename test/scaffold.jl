@@ -2707,7 +2707,7 @@
             mktempdir() do dir
                 _fake_pkg(dir; name = "Numeric")
                 scaffold(dir)
-                n = length(EpiAwarePackageTools._AD_BACKENDS)
+                n = length(EpiAwarePackageTools._ad_default_backends())
 
                 # One `ad-*` codecov flag block per backend; the build-count
                 # gate is that count plus the `unit` upload — the two can
@@ -2728,7 +2728,9 @@
                 # `test/ad/setup.jl`'s `using` line covers every distinct
                 # package a backend needs.
                 setup = read(_dest(dir, "test/ad/setup.jl"), String)
-                for pkg in unique(b.pkg for b in EpiAwarePackageTools._AD_BACKENDS)
+                for pkg in unique(
+                        b.pkg for b in EpiAwarePackageTools._ad_default_backends()
+                    )
                     @test occursin(pkg, setup)
                 end
 
@@ -2871,7 +2873,8 @@
             end
 
             @testset "round-trip: adding a 7th backend" begin
-                n = length(EpiAwarePackageTools._AD_BACKENDS)
+                n_all = length(EpiAwarePackageTools._AD_BACKENDS)
+                n = length(EpiAwarePackageTools._ad_default_backends())
                 push!(
                     EpiAwarePackageTools._AD_BACKENDS,
                     (
@@ -2883,7 +2886,7 @@
                     mktempdir() do dir
                         _fake_pkg(dir; name = "Numeric7")
                         scaffold(dir)
-                        n7 = length(EpiAwarePackageTools._AD_BACKENDS)
+                        n7 = length(EpiAwarePackageTools._ad_default_backends())
                         @test n7 == n + 1
 
                         cov = read(joinpath(dir, "codecov.yml"), String)
@@ -2913,7 +2916,7 @@
                 finally
                     pop!(EpiAwarePackageTools._AD_BACKENDS)
                 end
-                @test length(EpiAwarePackageTools._AD_BACKENDS) == n
+                @test length(EpiAwarePackageTools._AD_BACKENDS) == n_all
             end
 
             @testset "update() refreshes an already-adopted package" begin
@@ -2923,7 +2926,11 @@
                 # 7, not freeze at whatever `scaffold` first wrote (the #73
                 # with:-preservation mechanism must not treat this
                 # kit-managed value as a package-owned override).
-                n = length(EpiAwarePackageTools._AD_BACKENDS)
+                # A bare sync keeps the committed backend set (#566), so the
+                # new backend stays off until the package opts in with
+                # `ad_backends`.
+                n_all = length(EpiAwarePackageTools._AD_BACKENDS)
+                n = length(EpiAwarePackageTools._ad_default_backends())
                 mktempdir() do dir
                     _fake_pkg(dir; name = "Numeric7Update")
                     scaffold(dir)
@@ -2946,15 +2953,167 @@
                             _dest(dir, ".github/workflows/ad.yaml"),
                             String
                         )
-                        @test count("\"tag\":", adyaml2) == n + 1
-                        @test occursin("\"fakead\"", adyaml2)
+                        @test count("\"tag\":", adyaml2) == n
+                        @test !occursin("\"fakead\"", adyaml2)
+                        keys = vcat(
+                            EpiAwarePackageTools._ad_default_backend_keys(),
+                            ["fakead"]
+                        )
+                        update(dir; ad_backends = keys)
+                        adyaml3 = read(
+                            _dest(dir, ".github/workflows/ad.yaml"),
+                            String
+                        )
+                        @test count("\"tag\":", adyaml3) == n + 1
+                        @test occursin("\"fakead\"", adyaml3)
                         cov2 = read(joinpath(dir, "codecov.yml"), String)
                         @test occursin("after_n_builds: $(n + 2)", cov2)
                     finally
                         pop!(EpiAwarePackageTools._AD_BACKENDS)
                     end
                 end
-                @test length(EpiAwarePackageTools._AD_BACKENDS) == n
+                @test length(EpiAwarePackageTools._AD_BACKENDS) == n_all
+            end
+        end
+
+        @testset "ad_backends selection (#566, #436, #437)" begin
+            keysof(dir) = EpiAwarePackageTools._detect_ad_backends(dir)
+            @testset "default set leaves Reactant and runtime variants off" begin
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "AdDefault")
+                    scaffold(dir)
+                    got = keysof(dir)
+                    @test "reactant" ∉ got
+                    @test "enzyme_forward_runtime" ∉ got
+                    @test "enzyme_forward" in got
+                    ad = read(_dest(dir, ".github/workflows/ad.yaml"), String)
+                    @test !occursin("Reactant", ad)
+                end
+            end
+            @testset "selection drives every surface" begin
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "AdPick")
+                    sel = ["forwarddiff", "reactant", "enzyme_reverse_runtime"]
+                    scaffold(dir; ad_backends = sel)
+                    @test keysof(dir) == [
+                        b.tag for b in EpiAwarePackageTools._AD_BACKENDS
+                            if b.tag in sel
+                    ]
+                    cov = read(joinpath(dir, "codecov.yml"), String)
+                    @test count(r"(?m)^  ad-", cov) == 3
+                    @test occursin("ad-reactant", cov)
+                    @test occursin("ad-enzyme-reverse-runtime", cov)
+                    @test occursin("after_n_builds: 4", cov)
+                    readme = read(joinpath(dir, "README.md"), String)
+                    @test occursin("| ForwardDiff | Enzyme reverse (runtime) | Reactant |", readme)
+                    @test !occursin("Mooncake", readme)
+                    seed = read(_dest(dir, "test/ADFixtures/src/ADFixtures.jl"), String)
+                    @test occursin("AutoReactant()", seed)
+                    @test occursin(
+                        "Enzyme.set_runtime_activity(Enzyme.Reverse)", seed
+                    )
+                    @test occursin("using ADTypes: AutoForwardDiff, AutoEnzyme, AutoReactant", seed)
+                    proj = read(_dest(dir, "test/ad/Project.toml"), String)
+                    @test occursin("Reactant = ", proj)
+                    @test occursin("Enzyme = ", proj)
+                    @test !occursin("Mooncake", proj)
+                    @test !occursin("ReverseDiff", proj)
+                end
+            end
+            @testset "plain Enzyme is the default constructor" begin
+                @test EpiAwarePackageTools._AD_BACKEND_CTORS["enzyme_forward"] ==
+                    "AutoEnzyme(mode = Enzyme.Forward)"
+            end
+            @testset "a bare update keeps the committed choice" begin
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "AdKeep")
+                    sel = ["forwarddiff", "reactant"]
+                    scaffold(dir; ad_backends = sel)
+                    update(dir)
+                    @test keysof(dir) == sel
+                    # A comma-separated string is accepted too.
+                    update(dir; ad_backends = "forwarddiff,mooncake_forward")
+                    @test keysof(dir) == ["forwarddiff", "mooncake_forward"]
+                end
+            end
+            @testset "ad_shards renders only when set and is recovered" begin
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "AdShard")
+                    scaffold(dir)
+                    ad = read(_dest(dir, ".github/workflows/ad.yaml"), String)
+                    @test !occursin("shards:", ad)
+                    update(dir; ad_shards = Dict("enzyme_reverse" => 2))
+                    ad = read(_dest(dir, ".github/workflows/ad.yaml"), String)
+                    @test occursin("shards: '{\"enzyme_reverse\":2}'", ad)
+                    update(dir)
+                    ad = read(_dest(dir, ".github/workflows/ad.yaml"), String)
+                    @test occursin("shards: '{\"enzyme_reverse\":2}'", ad)
+                    @test_throws ArgumentError update(
+                        dir; ad_shards = Dict("reactant" => 2)
+                    )
+                    # Codecov counts one upload per shard (#567).
+                    n = length(EpiAwarePackageTools._ad_default_backends())
+                    cov = read(joinpath(dir, "codecov.yml"), String)
+                    @test occursin("after_n_builds: $(n + 2)", cov)
+                    update(dir; ad_shards = Dict("enzyme_reverse" => 3))
+                    cov = read(joinpath(dir, "codecov.yml"), String)
+                    @test occursin("after_n_builds: $(n + 3)", cov)
+                    # Recovered shards for a backend that `ad_backends` turns
+                    # off are dropped silently, not an error.
+                    update(
+                        dir; ad_backends = ["forwarddiff", "mooncake_reverse"]
+                    )
+                    ad = read(_dest(dir, ".github/workflows/ad.yaml"), String)
+                    @test !occursin(r"(?m)^\s*shards:", ad)
+                    cov = read(joinpath(dir, "codecov.yml"), String)
+                    @test occursin("after_n_builds: 3", cov)
+                end
+            end
+            @testset "warns on reactant and on missing env deps" begin
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "AdWarn")
+                    scaffold(dir)
+                    # Enabling reactant on an existing package: its seeded
+                    # envs have no Reactant dep, and DI has no Reactant backend.
+                    r = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+                        update(
+                            dir;
+                            ad_backends = vcat(
+                                EpiAwarePackageTools._ad_default_backend_keys(),
+                                ["reactant"]
+                            )
+                        )
+                    end
+                    ws = join(r.warnings, "\n")
+                    @test occursin("no Reactant backend", ws)
+                    @test occursin(
+                        "test/ad/Project.toml has no [deps] entry for Reactant",
+                        ws
+                    )
+                    @test occursin("Reactant = \"3c362404", ws)
+                    @test occursin("test/ADFixtures/Project.toml has no", ws)
+                    @test any(w -> occursin("Reactant", w), r.warnings)
+                end
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "AdNoWarn")
+                    scaffold(dir)
+                    r = update(dir)
+                    @test !any(w -> occursin("[deps] entry", w), r.warnings)
+                end
+            end
+            @testset "unknown or empty selections error clearly" begin
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "AdBad")
+                    @test_throws ArgumentError scaffold(dir; ad_backends = ["nope"])
+                    @test_throws ArgumentError scaffold(dir; ad_backends = String[])
+                    err = try
+                        scaffold(dir; ad_backends = ["nope"])
+                    catch e
+                        e
+                    end
+                    @test occursin("unknown", err.msg)
+                    @test occursin("forwarddiff", err.msg)
+                end
             end
         end
 

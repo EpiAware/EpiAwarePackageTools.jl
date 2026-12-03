@@ -41,8 +41,8 @@ concurrency:
 
 jobs:
   ad:
-    uses: EpiAware/.github/.github/workflows/ad.yml@453676140ec375f1a41118a10aa057086909fb95
+    uses: EpiAware/.github/.github/workflows/ad.yml@1327309e24e1d769436611e636f6b6b1334fa655
     with:
       backends: '{{AD_BACKENDS_JSON}}'
-{{AD_TIMEOUT_LINE}}{{AD_JULIA_THREADS_LINE}}    secrets:
+{{AD_SHARDS_LINE}}{{AD_TIMEOUT_LINE}}{{AD_JULIA_THREADS_LINE}}    secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
