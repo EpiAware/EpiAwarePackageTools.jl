@@ -1992,6 +1992,75 @@ function _merge_with_blocks(
     return _render_with_block(head, s.indent, vcat(merged, extra), trailing)
 end
 
+"""
+    _preserve_compat(content, dest)
+
+Keep the destination's committed `[compat]` bounds when re-emitting a managed
+`Project.toml`.
+
+Dependabot widens these bounds in every adopting repo, as it bumps action
+pins and reusable refs. Re-applying the template's bound would revert that
+bump on each sync and fail the drift check. Dependabot widens by appending
+versions, so a committed bound that starts with the template's bound wins.
+A committed bound that does not is replaced, so the kit can still raise a
+floor. Runic is never kept: its floor is shared with the pre-commit hook,
+and the two must move together.
+"""
+function _preserve_compat(content::AbstractString, dest::AbstractString)
+    endswith(dest, "Project.toml") || return content
+    isfile(dest) || return content
+    committed = _compat_entries(read(dest, String))
+    isempty(committed) && return content
+    in_compat = false
+    lines = map(split(content, '\n')) do line
+        if startswith(line, '[')
+            in_compat = strip(line) == "[compat]"
+            return String(line)
+        end
+        in_compat || return String(line)
+        m = match(_COMPAT_ENTRY, line)
+        m === nothing && return String(line)
+        name = String(something(m.captures[1]))
+        seeded = String(something(m.captures[2]))
+        kept = get(committed, name, nothing)
+        (kept === nothing || name in _KIT_OWNED_COMPAT) && return String(line)
+        _extends_bound(kept, seeded) || return String(line)
+        return string(name, " = \"", kept, "\"")
+    end
+    return join(lines, '\n')
+end
+
+# Compat bounds the kit always sets itself in a managed environment.
+const _KIT_OWNED_COMPAT = ("Runic",)
+
+# Whether `kept` is `seeded` with further versions appended, as Dependabot
+# widens a bound. An identical bound counts.
+function _extends_bound(kept::AbstractString, seeded::AbstractString)
+    k = strip.(split(kept, ','))
+    s = strip.(split(seeded, ','))
+    return length(k) >= length(s) && k[1:length(s)] == s
+end
+
+# One `name = "bound"` line of a `[compat]` table.
+const _COMPAT_ENTRY = r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\"([^\"]*)\"\s*$"
+
+# The `[compat]` entries of a Project.toml's text, by dependency name.
+function _compat_entries(text::AbstractString)
+    out = Dict{String, String}()
+    in_compat = false
+    for line in eachline(IOBuffer(text))
+        if startswith(line, '[')
+            in_compat = strip(line) == "[compat]"
+            continue
+        end
+        in_compat || continue
+        m = match(_COMPAT_ENTRY, line)
+        m === nothing && continue
+        out[String(something(m.captures[1]))] = String(something(m.captures[2]))
+    end
+    return out
+end
+
 # The `downstreams:` input of the managed `downstream.yaml` caller: its indent
 # and key (group 1) and its single-line value (group 2). Only that one template
 # renders the key, so the `occursin` guard in `_preserve_downstreams` scopes the
@@ -2146,6 +2215,7 @@ function _emit(
         content = _preserve_action_pins(content, to)
         content = _preserve_caller_with_inputs(content, to)
         content = _preserve_downstreams(content, to)
+        content = _preserve_compat(content, to)
         write(to, content)
     elseif endswith(to, ".yaml") || endswith(to, ".yml")
         # A verbatim workflow still keeps its Dependabot-bumped action pins.
