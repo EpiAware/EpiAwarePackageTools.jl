@@ -8,21 +8,11 @@
 
 ## Why EpiAwarePackageTools?
 
-- **Scaffold**: Adopt the standard CI, documentation build, quality checks, and
-  AD-gradient harness into a package in one call, instead of hand-copying and
-  maintaining them separately.
-- **Update / template-sync**: Re-apply the managed standard later and report
-  drift; a scheduled workflow does this automatically, so an improvement made
-  once in the kit reaches every adopting package.
-- **Managed QA and AD helpers**: Aqua, ExplicitImports, JET, docstring format,
-  doctest, and formatting checks, plus an AD-gradient harness that checks
-  backends against a ForwardDiff reference.
-- **Managed docs build**: A thin `docs/make.jl` wired to the kit's Documenter +
-  DocumenterVitepress build, so every adopting package's site looks and
-  behaves the same.
-- **Benchmarks (opt-in)**: AirspeedVelocity/BenchmarkTools results rendered
-  into a legible Markdown PR comment, gated behind an opt-in flag for packages
-  that ship a performance suite.
+- Adopt the standard CI, documentation build, quality checks, and AD checks into a package in one call, instead of copying and maintaining them by hand.
+- Re-apply the managed standard later and see where a package has drifted, with a scheduled workflow that carries each improvement to every adopting package.
+- Run Aqua, ExplicitImports, JET, docstring, doctest, and formatting checks, plus AD gradient checks against a ForwardDiff reference, from one test setup.
+- Keep every adopting package's documentation site looking and behaving the same, through a thin `docs/make.jl` over a shared Documenter and DocumenterVitepress build.
+- Turn benchmark results into a readable PR comment, for packages that opt in to a performance suite.
 
 Package-specific content — the actual distributions, models, or fixtures —
 stays in each adopting package; the kit only supplies the reusable machinery.
@@ -60,7 +50,7 @@ Pkg.add("EpiAwarePackageTools")
 ## Related packages
 
 - [EpiAwareADTools.jl](https://epiawareadtools.epiaware.org/dev/) hosts the
-  org's AD-safety machinery, which the AD-gradient harness scaffolded from here
+  org's AD-safety machinery, which the AD gradient checks scaffolded from here
   exercises across ForwardDiff, ReverseDiff, Enzyme, and Mooncake.
 - Every package in the [EpiAware](https://github.com/EpiAware) org adopts this
   kit for its CI, documentation build, and quality checks, so a change made
