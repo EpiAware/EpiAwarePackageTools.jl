@@ -124,6 +124,13 @@ const AD_BENCHMARK_RESULTS = nothing
 # non-org packages). Set `true` in an EpiAware org package.
 const ORG_BRANDING = false
 
+# Whether a package with `[extensions]` gets one "Extensions" page
+# (`docs/src/extensions.md`, a section per extension) rather than one page per
+# extension under `docs/src/extensions/`. Opt-in; `false` keeps a page each.
+# The pages are package-owned and seeded once, so switching later leaves the
+# old pages in place for you to move or delete.
+const EXTENSIONS_SINGLE_PAGE = false
+
 # Regexes for URLs to skip during the (full-build) linkcheck, e.g. a page
 # published by a separate workflow that is not yet live.
 const LINKCHECK_IGNORE = Regex[]

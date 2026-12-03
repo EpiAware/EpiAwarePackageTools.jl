@@ -2432,7 +2432,9 @@ function _strip_extensions_nav(pages, src_dir::AbstractString)
     for entry in pages
         if entry isa Pair && entry.second isa AbstractString
             target = entry.second
-            if startswith(target, "extensions/") && endswith(target, ".md") &&
+            # `extensions.md` is the single-page shape (#560).
+            if (startswith(target, "extensions/") || target == "extensions.md") &&
+                    endswith(target, ".md") &&
                     !isfile(joinpath(src_dir, split(target, '/')...))
                 continue
             end
@@ -2447,6 +2449,73 @@ function _strip_extensions_nav(pages, src_dir::AbstractString)
         end
     end
     return kept
+end
+
+# Load the weakdep trigger packages of `project_root`'s `[extensions]` that the
+# docs environment can resolve, so the extension modules exist and `@docs`
+# can find their docstrings (#381). A trigger the docs environment does not
+# carry is skipped with a warning, never an error: add it to
+# `docs/Project.toml` to have that extension documented. Returns the names
+# loaded and skipped, each sorted.
+function _load_extension_triggers(project_root::AbstractString)
+    none = (loaded = String[], skipped = String[])
+    proj = joinpath(project_root, "Project.toml")
+    isfile(proj) || return none
+    parsed = try
+        Pkg.TOML.parsefile(proj)
+    catch
+        return none
+    end
+    exts = get(parsed, "extensions", nothing)
+    exts isa AbstractDict || return none
+    triggers = Set{String}()
+    for t in values(exts)
+        t isa AbstractVector ? union!(triggers, string.(t)) :
+            push!(triggers, string(t))
+    end
+    delete!(triggers, "")
+    loaded = String[]
+    skipped = String[]
+    for name in sort!(collect(triggers))
+        id = Base.identify_package(name)
+        ok = false
+        if id !== nothing
+            try
+                Base.require(id)
+                ok = true
+            catch err
+                @warn "Could not load extension trigger $name; its " *
+                    "extension docstrings will not render" exception = err
+            end
+        else
+            @warn "Extension trigger $name is not in the docs environment, " *
+                "so its extension docstrings will not render. Add it to " *
+                "docs/Project.toml to document the extension."
+        end
+        push!(ok ? loaded : skipped, name)
+    end
+    return (loaded = loaded, skipped = skipped)
+end
+
+# The loaded extension modules of `mod` (those whose triggers are all
+# loaded), for Documenter's `modules`.
+function _extension_modules(mod::Module)
+    root = pkgdir(mod)
+    root === nothing && return Module[]
+    proj = joinpath(root, "Project.toml")
+    isfile(proj) || return Module[]
+    exts = try
+        get(Pkg.TOML.parsefile(proj), "extensions", nothing)
+    catch
+        nothing
+    end
+    exts isa AbstractDict || return Module[]
+    out = Module[]
+    for name in sort!(collect(keys(exts)))
+        m = Base.get_extension(mod, Symbol(name))
+        m === nothing || push!(out, m)
+    end
+    return out
 end
 
 # A benchmark nav target: any page under `benchmarks/`, plus the legacy flat
@@ -2599,6 +2668,12 @@ summary and detail to the named headline suites, `history_commits` caps both
 to that many most-recent revisions, and `history_regression_threshold` sets
 the regression-flag cutoff (see [`_embed_benchmark_history`](@ref)).
 
+Each extension's trigger packages (the `[extensions]` weakdeps) that the
+docs environment can load are loaded before the build, and the extension
+modules join Documenter's `modules`, so `@docs`/`@autodocs` blocks over them
+render (#381). Add a trigger to `docs/Project.toml` to document its
+extension. One the environment lacks is skipped with a warning.
+
 The owning modules of `mod`'s re-exported docstrings are auto-discovered (see
 `api_owning_modules`) and folded into Documenter's `modules` so those `@docs`
 blocks resolve (#175); `extra_modules` adds any owner auto-discovery cannot
@@ -2713,6 +2788,7 @@ function build_docs(
     # acted on (see `_strip_benchmark_nav`).
     pages = _strip_benchmark_nav(pages, src_dir)
     pages = _strip_extensions_nav(pages, src_dir)
+    _load_extension_triggers(project_root)
     build_api_pages(mod, joinpath(src_dir, "lib"))
 
     # --- render ------------------------------------------------------------
@@ -2761,6 +2837,9 @@ function build_docs(
     # renders every docstring `mod` owns (#313). With no re-exports the
     # default `:all` check over `mod` alone is kept.
     checkdocs = length(doc_modules) > 1 ? :none : :all
+    # Loaded extension modules join the resolution set (#381), after the
+    # check is decided so an extension does not by itself switch it off.
+    append!(doc_modules, setdiff(_extension_modules(mod), doc_modules))
     # `mod` is left out: its docs build runs in its own checkout, which
     # Documenter resolves from git (#190).
     remotes = api_remotes(owning_modules; extra_remotes = extra_remotes)

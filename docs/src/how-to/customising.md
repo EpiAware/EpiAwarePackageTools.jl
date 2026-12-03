@@ -55,9 +55,15 @@ The public-API block is seeded inert, shown as a code sample rather than
 run, because an extension module exists only once its weakdeps are loaded
 — a live `@autodocs` block would fail the docs build of a package whose
 docs environment does not carry them.
-To turn it on, add the weakdep to `docs/Project.toml`, add the extension
-module to `EXTRA_MODULES` in `docs/docs_config.jl`, and replace the outer
+To turn it on, add the weakdep to `docs/Project.toml` and replace the outer
 block with the one inside it.
+The docs build loads every trigger package the docs environment carries and
+adds the extension modules to Documenter, so their docstrings resolve.
+A trigger the environment lacks is skipped with a warning.
+
+To get one `docs/src/extensions.md` page with a section per extension, set
+`const EXTENSIONS_SINGLE_PAGE = true` in `docs/docs_config.jl`.
+It defaults to `false`, one page per extension.
 
 The `Extensions` group sits under Reference.
 `update` rewrites it from the current `[extensions]` on every sync, so an

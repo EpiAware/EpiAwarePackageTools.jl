@@ -6529,6 +6529,7 @@ end
 @testitem "EXTENSIONS_SINGLE_PAGE gives one Extensions page (#560)" begin
     using Test
     using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
     _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
 
     mktempdir() do dir
