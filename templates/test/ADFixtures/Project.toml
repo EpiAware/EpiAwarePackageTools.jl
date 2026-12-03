@@ -11,4 +11,4 @@ DifferentiationInterfaceTest = "a82114a7-5aa3-49a8-9643-716bb13727a3"
 {{PACKAGE}} = "{{UUID}}"
 
 [sources]
-{{PACKAGE}} = {path = "../.."}
+{{PACKAGE}} = {path = "../.."}{{ADFIXTURES_COMPAT_SECTION}}

@@ -1451,13 +1451,13 @@ function scaffold_inputs(
     # The kit is registered in General, so a managed environment bounds it in
     # `[compat]` rather than pinning it by git `[sources]`.
     kit_compat = is_kit ? "" : string(KIT_NAME, " = \"", KIT_COMPAT, "\"\n")
-    # `test/ad/Project.toml` has no `[compat]` table of its own, so there the
-    # bound brings its own section header. Written as a tail on the preceding
-    # line, carrying its own leading newlines and none at the end, so the
-    # template keeps the single trailing newline pre-commit requires whichever
-    # way this renders.
-    kit_compat_section = is_kit ? "" :
-        string("\n\n[compat]\n", KIT_NAME, " = \"", KIT_COMPAT, "\"")
+    # The seeded AD environments bound every dependency, the kit included
+    # outside the kit itself, so Dependabot widens a bound rather than
+    # inventing one at the current patch.
+    ad_test_extra = Dict(
+        "Test" => "1", "TestItemRunner" => "1.3", "TestItems" => "1"
+    )
+    is_kit || (ad_test_extra[KIT_NAME] = KIT_COMPAT)
     bench_opts = _benchmark_options(
         target_dir, benchmark_julia_version, benchmark_threads,
         benchmark_layout, benchmark_split, benchmark_rounds,
@@ -1504,7 +1504,8 @@ function scaffold_inputs(
         DEPENDABOT_REVIEWERS = dependabot_reviewers,
         ASSIGNEE_DEFAULT = assignee_default,
         KIT_DEP_LINE = kit_dep, KIT_COMPAT_LINE = kit_compat,
-        KIT_COMPAT_SECTION = kit_compat_section,
+        AD_ENV_COMPAT_SECTION = _ad_compat_section(ad_bs, ad_test_extra),
+        ADFIXTURES_COMPAT_SECTION = _ad_compat_section(ad_bs),
         RUNIC_VERSION = _RUNIC_VERSION,
         RUNIC_PRE_COMMIT_REV = _RUNIC_PRE_COMMIT_REV,
         # The `tests.yml` caller's Julia matrix, the reusable's own default.
@@ -2500,6 +2501,37 @@ const _AD_PKG_UUIDS = Dict(
 
 # The `[deps]` lines (`Pkg = "uuid"`, one per line, no trailing newline) for the
 # selected backends' packages, for the `test/ad` and `ADFixtures` environments.
+# Major-level `[compat]` bounds for each AD backend package, seeded into the
+# package-owned `test/ad` and `test/ADFixtures` environments. Without a bound
+# Dependabot invents one at the current patch, and every patch release then
+# opens a pull request.
+const _AD_PKG_COMPAT = Dict(
+    "ForwardDiff" => "0.10, 1",
+    "ReverseDiff" => "1",
+    "Enzyme" => "0.13",
+    "Mooncake" => "0.5",
+    "Reactant" => "0.2",
+)
+
+# Bounds shared by the AD environments, matching the seeded `test/Project.toml`.
+const _AD_ENV_COMPAT = Dict(
+    "ADTypes" => "1",
+    "DifferentiationInterface" => "0.6, 0.7",
+    "DifferentiationInterfaceTest" => "0.9, 0.10, 0.11",
+)
+
+# The `[compat]` section of a seeded AD environment: the shared AD bounds, the
+# selected backends' bounds and `extra`, sorted by name. Carries its own
+# leading blank line and no trailing newline.
+function _ad_compat_section(bs, extra::Dict{String, String} = Dict{String, String}())
+    bounds = merge(_AD_ENV_COMPAT, extra)
+    for pkg in _ad_backend_pkg_list(bs)
+        haskey(_AD_PKG_COMPAT, pkg) && (bounds[pkg] = _AD_PKG_COMPAT[pkg])
+    end
+    lines = (string(k, " = \"", bounds[k], "\"") for k in sort!(collect(keys(bounds))))
+    return string("\n\n[compat]\n", join(lines, "\n"))
+end
+
 function _ad_backend_deps(bs = _ad_default_backends())
     pkgs = sort(_ad_backend_pkg_list(bs))
     return join(

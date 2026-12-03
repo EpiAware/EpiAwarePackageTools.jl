@@ -355,6 +355,17 @@
                 @test m !== nothing
                 @test occursin("ADFixtures = \"$(m.captures[1])\"", adenv)
                 @test !occursin("{{ADFIXTURES_UUID}}", reg)
+                # Every dependency of the AD environments is bounded, so
+                # Dependabot widens a bound rather than inventing a patch floor.
+                for (f, txt) in (("ADFixtures", reg), ("ad", adenv))
+                    toml = Pkg.TOML.parse(txt)
+                    unbounded = setdiff(
+                        keys(toml["deps"]), keys(toml["compat"]),
+                        ("ADFixtures", "Wombat")
+                    )
+                    @test isempty(unbounded)
+                end
+                @test occursin("Mooncake = \"0.5\"", adenv)
                 # The jet env references the package by name + UUID.
                 jetenv = read(_dest(dir, "test/jet/Project.toml"), String)
                 @test occursin(
@@ -383,7 +394,7 @@
                     @test !occursin("rev = \"main\"", txt)
                     @test !occursin("{{KIT_DEP_LINE}}", txt)
                     @test !occursin("{{KIT_COMPAT_LINE}}", txt)
-                    @test !occursin("{{KIT_COMPAT_SECTION}}", txt)
+                    @test !occursin("{{AD_ENV_COMPAT_SECTION}}", txt)
                     # The kit never bounds itself in its own environments.
                     @test !occursin(
                         "$(EpiAwarePackageTools.KIT_NAME) = " *
