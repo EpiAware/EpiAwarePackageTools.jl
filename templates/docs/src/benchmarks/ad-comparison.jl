@@ -62,7 +62,7 @@ using Chairmarks
 using DataFramesMeta
 using Statistics
 using CairoMakie
-## Reads the published benchmark results when this build has them.
+{{AD_PLOT_USING}}## Reads the published benchmark results when this build has them.
 ## Imported qualified rather than `using`: the kit exports a large
 ## test/scaffold surface this page has no use for.
 import EpiAwarePackageTools
@@ -344,34 +344,7 @@ else
     )
 end
 
-## Facet order: time then allocations. Plain CairoMakie rather than
-## AlgebraOfGraphics -- the grammar-of-graphics `mapping`/`visual` calls pull
-## in DimensionalData via Makie, which conflicts with FlexiChains' compat
-## range in any package that hard-deps both (kit#283).
-metric_order = ["Relative time", "Relative allocations"]
-
-## With nothing measured the axes are left off entirely and the figure carries
-## the reason instead: an empty log-scale box plot has no boxes to draw and
-## would read as a rendering fault rather than as missing numbers.
-fig_relative = Figure(size = (1200, 500))
-if have_data
-    for (col, metric) in enumerate(metric_order)
-        sub = @rsubset plot_df :metric == metric
-        backend_order = sort(unique(sub.backend))
-        ax = Axis(
-            fig_relative[1, col];
-            title = metric,
-            ylabel = col == 1 ? "Cost relative to $baseline" : "",
-            yscale = log10,
-            xticks = (1:length(backend_order), backend_order),
-            xticklabelrotation = pi / 4
-        )
-        xs = [findfirst(==(b), backend_order) for b in sub.backend]
-        boxplot!(ax, xs, sub.value)
-    end
-else
-    Label(fig_relative[1, 1], no_data_text; tellwidth = false)
-end;
+{{AD_PLOT_RELATIVE}}
 
 md"""
 ```@raw html
@@ -396,61 +369,7 @@ md"""
 ```
 """
 
-palette = Makie.wong_colors()
-marker_shapes = [:circle, :utriangle, :rect, :diamond, :star5]
-
-## As above, the axes are skipped entirely when nothing was measured -- here a
-## `Legend` built from an axis carrying no series would fail outright.
-fig_scenarios = Figure(size = (1600, 800))
-if have_data
-    families = sort(unique(plot_df.family))
-    modes = sort(unique(plot_df.mode))
-    ## Axes built up front (one assignment per binding, not mutated in the
-    ## loop below) so a top-level `@example` block -- which runs each
-    ## statement in global scope -- can't hit Julia's soft-scope "ambiguous
-    ## assignment in a for loop" trap.
-    scenario_orders = [
-        sort(unique((@rsubset plot_df :metric == m).scenario))
-            for m in metric_order
-    ]
-    axes_scenarios = [
-        Axis(
-            fig_scenarios[1, col];
-            title = metric_order[col],
-            ylabel = col == 1 ? "Cost relative to $baseline" : "",
-            yscale = log10,
-            xticks = (
-                1:length(scenario_orders[col]),
-                scenario_orders[col],
-            ),
-            xticklabelrotation = pi / 4
-        )
-            for col in eachindex(metric_order)
-    ]
-    for (col, metric) in enumerate(metric_order)
-        sub = @rsubset plot_df :metric == metric
-        scenario_order = scenario_orders[col]
-        ax = axes_scenarios[col]
-        for (fi, fam) in enumerate(families), (mi, mode) in enumerate(modes)
-            grp = @rsubset sub :family == fam && :mode == mode
-            isempty(grp) && continue
-            xs = [findfirst(==(s), scenario_order) for s in grp.scenario]
-            scatter!(
-                ax, xs, grp.value;
-                color = palette[mod1(fi, length(palette))],
-                marker = marker_shapes[mod1(mi, length(marker_shapes))],
-                markersize = 11,
-                label = "$fam ($mode)"
-            )
-        end
-    end
-    Legend(
-        fig_scenarios[1, length(metric_order) + 1], axes_scenarios[1];
-        merge = true, unique = true, title = "Backend family / Mode"
-    )
-else
-    Label(fig_scenarios[1, 1], no_data_text; tellwidth = false)
-end;
+{{AD_PLOT_SCENARIOS}}
 
 md"""
 ```@raw html
