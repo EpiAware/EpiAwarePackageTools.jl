@@ -1274,6 +1274,13 @@ into a template:
     renders nothing, leaving the thread count unset. Survives a resync as above.
     The reusable ref the caller is pinned to must declare a `julia_threads`
     input.
+  - `ad_julia_versions` — an optional list of Julia versions for the managed
+    `ad.yaml` caller, as a vector of strings or a single string, for example
+    `["1", "lts"]`. Each backend then runs on each version, with coverage
+    from the first. Default `nothing` renders nothing, so the reusable's own
+    default (Julia `1`) applies. Survives a resync as above.
+    The reusable ref the caller is pinned to must declare a `julia_versions`
+    input.
   - `benchmark_julia_version` — the Julia version the managed benchmark
     workflows run on (`BENCHMARK_JULIA_VERSION`). Default `"1"`, or the value
     committed in the workflow.
@@ -1338,6 +1345,9 @@ function scaffold_inputs(
         test_timeout::Union{Nothing, Integer} = nothing,
         test_julia_threads::Union{Nothing, Integer, AbstractString} = nothing,
         ad_julia_threads::Union{Nothing, Integer, AbstractString} = nothing,
+        ad_julia_versions::Union{
+            Nothing, AbstractString, AbstractVector{<:AbstractString},
+        } = nothing,
         benchmark_julia_version::Union{Nothing, AbstractString} = nothing,
         benchmark_threads::Union{Nothing, Integer} = nothing,
         benchmark_layout::Union{Nothing, AbstractString} = nothing,
@@ -1471,6 +1481,7 @@ function scaffold_inputs(
         TEST_TIMEOUT_LINE = _test_timeout_line(test_timeout),
         TEST_JULIA_THREADS_LINE = _julia_threads_line(test_julia_threads),
         AD_JULIA_THREADS_LINE = _julia_threads_line(ad_julia_threads),
+        AD_JULIA_VERSIONS_LINE = _ad_julia_versions_line(ad_julia_versions),
         AD_SHARDS_LINE = _ad_shards_line(ad_shard_map),
         DOI = resolved_doi, ZENODO_BADGE = resolved_zenodo,
         TUTORIALS_SUBDIR = tutorials_subdir, AD_BUILD_COUNT = ad_build_count,
@@ -4062,6 +4073,18 @@ function _pages_groups_at_risk(
     )
 end
 
+# The managed `docs/pages.jl` text for `target_dir`, as `_apply_pages` would
+# write it, without writing anything: the bundled template with the nav tree
+# from `_docs_nav`, built from `docs/docs_config.jl` read fresh from disk.
+# Shared by `_apply_pages` and `test_docs_pages_in_sync`.
+function _render_pages(target_dir::AbstractString; benchmarks::Bool, ad::Bool)
+    cfg = _read_docs_config(target_dir)
+    nav = _docs_nav(target_dir, cfg; benchmarks = benchmarks, ad = ad)
+    from = joinpath(_templates_dir(), "docs", "pages.jl")
+    isfile(from) || error("missing bundled template docs/pages.jl at $from")
+    return _render(from, true, (DOCS_NAV = _render_nav_value(nav, ""),))
+end
+
 """
     _apply_pages(target_dir, inputs)
 
@@ -4083,16 +4106,11 @@ present, content already current) or `:preserved` (no marker); `warning` is
 the migration message from `_pages_groups_at_risk`, or `nothing`.
 """
 function _apply_pages(target_dir::AbstractString, inputs::NamedTuple)
-    cfg = _read_docs_config(target_dir)
-    nav = _docs_nav(
-        target_dir, cfg;
+    rendered = _render_pages(
+        target_dir;
         benchmarks = get(inputs, :BENCHMARKS, "false") == "true",
         ad = get(inputs, :AD, "false") == "true"
     )
-    page_inputs = merge(inputs, (DOCS_NAV = _render_nav_value(nav, ""),))
-    from = joinpath(_templates_dir(), "docs", "pages.jl")
-    isfile(from) || error("missing bundled template docs/pages.jl at $from")
-    rendered = _render(from, true, page_inputs)
     to = _dest_path(target_dir, "docs/pages.jl")
     if !isfile(to)
         mkpath(dirname(to))
@@ -5193,6 +5211,28 @@ function _julia_threads_line(threads::Union{Nothing, Integer, AbstractString})
         "julia_threads must be a positive integer or `auto`, got " * repr(str)
     )
     return string("      julia_threads: '", str, "'\n")
+end
+
+# The optional `julia_versions:` input on the managed `ad.yaml` caller, a JSON
+# list of version strings in the reusable. Empty unless set, so the reusable's
+# own default applies. A single string is one version.
+function _ad_julia_versions_line(
+        versions::Union{
+            Nothing, AbstractString, AbstractVector{<:AbstractString},
+        }
+    )
+    versions === nothing && return ""
+    list = versions isa AbstractString ? [versions] : collect(versions)
+    stripped = String[strip(v) for v in list]
+    ok = !isempty(stripped) && all(!isempty, stripped) &&
+        all(v -> occursin(r"^[\w.+-]+$", v), stripped) &&
+        allunique(stripped)
+    ok || error(
+        "ad_julia_versions must be a non-empty list of distinct Julia " *
+            "version strings such as [\"1\", \"lts\"], got " * repr(versions)
+    )
+    json = join((string("\"", v, "\"") for v in stripped), ",")
+    return string("      julia_versions: '[", json, "]'\n")
 end
 
 # The opt-in `downgrade-compat` caller job spliced into `test.yaml` after the

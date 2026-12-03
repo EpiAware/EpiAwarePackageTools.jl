@@ -796,6 +796,64 @@ function test_docs_layout(path::AbstractString; layout::Bool = true)
     end
 end
 
+@doc """
+    test_docs_pages_in_sync(path; ad, benchmarks)
+
+Assert the managed `docs/pages.jl` of the package at `path` matches what
+`update` would write from its current `docs/docs_config.jl`.
+
+`update` regenerates `docs/pages.jl` from `docs/docs_config.jl`, so a page
+added to the config between syncs is missing from the docs sidebar until the
+next sync. This check catches that: on failure, run
+`EpiAwarePackageTools.update(".")` and commit the regenerated file. The
+failure lists the nav pages the two files disagree on.
+
+A `docs/pages.jl` without the managed header is package-owned, and `update`
+never rewrites it, so the check does nothing for it, nor when the file is
+absent.
+
+# Arguments
+  - `path`: the package root.
+
+# Keyword Arguments
+  - `ad`: render the AD-comparison benchmarks page; defaults to whether the
+    package has the managed AD workflow, as `update` detects it.
+  - `benchmarks`: render the benchmarks history page; defaults to whether the
+    package has the managed benchmark workflows, as `update` detects it.
+
+```julia
+test_docs_pages_in_sync(pkgdir(MyPackage))
+```
+"""
+function test_docs_pages_in_sync(
+        path::AbstractString; ad::Bool = _detect_ad(path),
+        benchmarks::Bool = _detect_benchmarks(path)
+    )
+    file = joinpath(path, "docs", "pages.jl")
+    isfile(file) || return nothing
+    committed = replace(read(file, String), "\r\n" => "\n")
+    occursin(_MANAGED_PAGES_MARKER, committed) || return nothing
+    return @testset "docs pages in sync: $(basename(abspath(path)))" begin
+        rendered = replace(
+            _render_pages(path; benchmarks = benchmarks, ad = ad),
+            "\r\n" => "\n"
+        )
+        in_sync = committed == rendered
+        if !in_sync
+            leaves(text) = Set(_nav_leaves(_eval_pages(text, file)))
+            have, want = leaves(committed), leaves(rendered)
+            missing_pages = sort!(collect(setdiff(want, have)))
+            extra_pages = sort!(collect(setdiff(have, want)))
+            @error string(
+                "docs/pages.jl is out of date with docs/docs_config.jl. ",
+                "Run `EpiAwarePackageTools.update(\".\")` and commit the ",
+                "regenerated docs/pages.jl."
+            ) missing_pages extra_pages
+        end
+        @test in_sync
+    end
+end
+
 # --- README placeholders, prose, and Why bullets -----------------------
 #
 # None of these three checks is wired into the scaffolded quality testset:

@@ -44,5 +44,5 @@ jobs:
     uses: EpiAware/.github/.github/workflows/ad.yml@751981e0fc03e85b6b60a6b44b95db74e367f989
     with:
       backends: '{{AD_BACKENDS_JSON}}'
-{{AD_SHARDS_LINE}}{{AD_TIMEOUT_LINE}}{{AD_JULIA_THREADS_LINE}}    secrets:
+{{AD_SHARDS_LINE}}{{AD_TIMEOUT_LINE}}{{AD_JULIA_THREADS_LINE}}{{AD_JULIA_VERSIONS_LINE}}    secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
