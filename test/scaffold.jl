@@ -4821,12 +4821,12 @@
                     )
                     @test occursin(p, bench)
                 end
-                # Each revision (PR head vs main base) is benchmarked in its
-                # own job/runner, so a single runner never loads two heavy AD
-                # stacks (e.g. Enzyme + Mooncake) at once.
+                # Each cell (one suite group) benchmarks the PR head and the
+                # main base in turn, each in a fresh process from its own
+                # checkout, so a runner never loads two AD stacks at once.
                 @test occursin("  benchmark:", bench)
                 @test occursin("  compare:", bench)
-                @test occursin("matrix.name", bench)
+                @test occursin("matrix.group", bench)
                 @test occursin("github.event.pull_request.head.sha", bench)
                 @test occursin("github.event.pull_request.base.sha", bench)
                 # The compare job runs the scaffolded, kit-backed script.
