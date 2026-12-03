@@ -442,9 +442,11 @@ function _check_crossrefs(mod, allnames, ignore)
         doc = _docstring_content(mod, name)
         _meaningful(doc, name) || continue
         for m in eachmatch(r"`([^`]+)`\]\(@ref\)", doc)
-            ref = Symbol(m.captures[1])
+            cap = m.captures[1]
+            cap === nothing && continue
+            ref = Symbol(cap)
             if ref ∉ nameset && ref ∉ ignore &&
-                    !_crossref_resolves(mod, m.captures[1])
+                    !_crossref_resolves(mod, cap)
                 @warn "$name references unknown $ref in an @ref cross-reference"
             end
         end
