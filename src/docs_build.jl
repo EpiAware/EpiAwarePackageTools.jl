@@ -25,6 +25,7 @@ module DocsBuild
 import Pkg
 
 import ..EpiAwarePackageTools: _require_pkg
+import ..Benchmarks: _is_regression
 import Downloads
 import Statistics
 
@@ -1275,7 +1276,7 @@ function _suite_trend_status(
     else
         "→"
     end
-    status = ratio >= regression_threshold ? "⚠ reg" : "ok"
+    status = _is_regression(ratio, regression_threshold) ? "⚠ reg" : "ok"
     return (ratio, trend, status)
 end
 

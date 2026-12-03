@@ -68,6 +68,15 @@ sections.
 The comment carries a marker so a re-run updates the existing comment rather
 than posting a new one.
 
+The comparison is informational by default.
+To make a slow pull request fail the check, set a regression threshold, e.g. `update("."; benchmark_regression_threshold = 1.2)`.
+The threshold is a ratio of pull request to base minimum time, so `1.2` flags any benchmark at least 20% slower.
+It uses the same rule as the regression flag on the history page.
+The comment still posts, then ends with a regression gate section naming the benchmarks that reached the threshold, and a final step fails the job listing them.
+Pick a threshold above the run-to-run noise of your suite, or noisy benchmarks will fail the check at random.
+A bare `update` keeps the committed threshold.
+To turn the gate off, delete the `BENCHMARK_REGRESSION_THRESHOLD` line from `benchmark.yaml`.
+
 ### Performance history
 
 `benchmark-history.yaml` runs on pushes to `main` and on tags, and accumulates

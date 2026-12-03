@@ -35,6 +35,7 @@ import ..EpiAwarePackageTools: _require_pkg
 import Pkg
 
 export flatten_asv, asv_comment, compare_comment, run_suite, min_merge
+export regressions
 export fmt_time, fmt_ratio
 export git_sources, unregistered_sources, bootstrap_sources_registry
 
@@ -63,6 +64,13 @@ end
 
 const RATIO_THRESHOLD = 1.05   # |ratio - 1| >= 5% counts as "changed"
 const TOP_N = 15               # rows shown in the "most changed" table
+
+# Whether a new/old ratio counts as a regression at `threshold` (higher is
+# worse). Shared by the PR regression gate and the docs history page, so both
+# judge a regression the same way. A non-finite ratio (a new or removed
+# benchmark) is never a regression.
+_is_regression(ratio::Real, threshold::Real) =
+    isfinite(ratio) && ratio >= threshold
 
 """
     fmt_time(ns)
@@ -416,6 +424,70 @@ function _build_rows(pr, base)
     return rows
 end
 
+# `name => ratio` for each row whose PR/base time ratio is a regression at
+# `threshold`, worst first.
+function _regressed(rows, threshold::Real)
+    hits = [
+        r.name => r.time_ratio
+            for r in rows if _is_regression(r.time_ratio, threshold)
+    ]
+    return sort(hits; by = last, rev = true)
+end
+
+function _check_threshold(threshold::Real)
+    (isfinite(threshold) && threshold > 1) || throw(
+        ArgumentError(
+            "regression threshold must be a finite ratio above 1, got " *
+                repr(threshold)
+        )
+    )
+    return threshold
+end
+
+function _load_rows(pr_file::AbstractString, base_file::AbstractString)
+    BT = _benchmarktools()
+    load_group(path) = Base.invokelatest(BT.load, path)[1]
+    pr = _index_results(BT, load_group(pr_file))
+    base = _index_results(BT, load_group(base_file))
+    return _build_rows(pr, base)
+end
+
+"""
+    regressions(pr_file, base_file, threshold) -> Vector{Pair{String, Float64}}
+
+The benchmarks that regressed between two BenchmarkTools result files.
+
+Returns `name => ratio` for each benchmark whose PR/base minimum-time ratio is
+at or above `threshold`, worst first. `threshold` is a ratio above 1, so `1.2`
+flags a benchmark 20% or more slower than base. Benchmarks present in only one
+file are never flagged. Names join the key path with `" / "`, as in
+[`compare_comment`](@ref). `BenchmarkTools` must be available.
+"""
+function regressions(
+        pr_file::AbstractString, base_file::AbstractString, threshold::Real
+    )
+    _check_threshold(threshold)
+    return _regressed(_load_rows(pr_file, base_file), threshold)
+end
+
+function _gate_section(rows, threshold::Real)
+    hits = _regressed(rows, threshold)
+    io = IOBuffer()
+    println(
+        io, "\n### Regression gate\n\nOn: the check fails when a benchmark ",
+        "takes at least ", fmt_ratio(threshold), "× its base time."
+    )
+    if isempty(hits)
+        println(io, "No benchmark reached it.")
+    else
+        println(io, length(hits), " benchmark(s) reached it:\n")
+        for (name, ratio) in hits
+            println(io, "- ", name, " (", fmt_ratio(ratio), "×)")
+        end
+    end
+    return String(take!(io))
+end
+
 function _fmt_ratio_x(r)
     return isnan(r) ? "—" :
         string(
@@ -486,7 +558,8 @@ end
 """
     compare_comment(pr_file, base_file; ad_prefix = "AD gradients",
         backend_order = String[],
-        marker = "<!-- benchmark-comparison -->") -> String
+        marker = "<!-- benchmark-comparison -->",
+        regression_threshold = nothing) -> String
 
 Compare two BenchmarkTools result files and build a Markdown PR comment.
 
@@ -499,19 +572,21 @@ time moved.
 
 Benchmarks whose key path starts with `ad_prefix` are treated as AD gradients,
 grouped by their last path segment (the backend); pass `backend_order` to fix
-the summary row order for known backends. `BenchmarkTools` must be available.
+the summary row order for known backends.
+
+With `regression_threshold` set (a ratio above 1), the comment ends with a
+regression gate section that names the benchmarks [`regressions`](@ref) flags
+at that threshold. `BenchmarkTools` must be available.
 """
 function compare_comment(
         pr_file::AbstractString, base_file::AbstractString;
         ad_prefix::AbstractString = "AD gradients",
         backend_order::AbstractVector{<:AbstractString} = String[],
-        marker::AbstractString = "<!-- benchmark-comparison -->"
+        marker::AbstractString = "<!-- benchmark-comparison -->",
+        regression_threshold::Union{Nothing, Real} = nothing
     )
-    BT = _benchmarktools()
-    load_group(path) = Base.invokelatest(BT.load, path)[1]
-    pr = _index_results(BT, load_group(pr_file))
-    base = _index_results(BT, load_group(base_file))
-    rows = _build_rows(pr, base)
+    regression_threshold === nothing || _check_threshold(regression_threshold)
+    rows = _load_rows(pr_file, base_file)
 
     is_ad(name) = !isempty(ad_prefix) && startswith(name, ad_prefix)
     group_of(name) = is_ad(name) ?
@@ -545,6 +620,8 @@ function compare_comment(
     )
     print(io, _render_table(ad_rows))
     println(io, "\n</details>")
+    regression_threshold === nothing ||
+        print(io, _gate_section(rows, regression_threshold))
     return String(take!(io))
 end
 
