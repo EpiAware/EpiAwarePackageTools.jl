@@ -2573,6 +2573,9 @@ end
         res = @test_logs (:warn, r"AbsentTrigger") DB._load_extension_triggers(dir)
         @test res.loaded == ["Random"]
         @test res.skipped == ["AbsentTrigger"]
+        # The extension module is only present once its trigger loaded; a
+        # package without it yields no module rather than an error.
+        @test DB._extension_modules(EpiAwarePackageTools) == Module[]
         # No Project.toml, or no `[extensions]`: nothing to do, no warning.
         @test @test_logs DB._load_extension_triggers(joinpath(dir, "none")) ==
             (loaded = String[], skipped = String[])
@@ -3474,5 +3477,21 @@ end
     # deploy to a malformed target.
     withenv("GITHUB_REPOSITORY" => nothing) do
         @test_throws ErrorException deploy_built_docs()
+    end
+end
+
+@testitem "deploy_built_docs resolves the directory holding build/ (#522)" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    mktempdir() do dir
+        # Run from inside `docs/`, or with no build at all: the directory.
+        @test DB._default_deploy_root(dir) == dir
+        mkpath(joinpath(dir, "build"))
+        @test DB._default_deploy_root(dir) == dir
+        # Run from the repository root: `docs/`.
+        mkpath(joinpath(dir, "docs", "build"))
+        @test DB._default_deploy_root(dir) == joinpath(dir, "docs")
     end
 end

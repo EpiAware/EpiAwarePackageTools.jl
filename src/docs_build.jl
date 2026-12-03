@@ -2872,7 +2872,7 @@ function build_docs(
     _copy_tutorial_data(src_dir, joinpath(docs_dir, "build"))
 
     if deploy && !_skip_deploy()
-        deploy_built_docs(repo)
+        deploy_built_docs(repo; root = docs_dir)
     else
         println("Skipping deploydocs (deploy=false or DOCS_SKIP_DEPLOY=true)")
     end
@@ -2883,6 +2883,13 @@ end
 # reusable workflow builds per ref, then deploys once under a repo-wide
 # concurrency group via `deploy_built_docs`.
 _skip_deploy() = lowercase(get(ENV, "DOCS_SKIP_DEPLOY", "false")) == "true"
+
+# The directory holding `build/`: `docs/` under `dir` when `docs/build` is
+# there, else `dir` itself.
+function _default_deploy_root(dir::AbstractString = pwd())
+    return isdir(joinpath(dir, "docs", "build")) ? joinpath(dir, "docs") :
+        String(dir)
+end
 
 @doc """
     deploy_built_docs(repo = ENV["GITHUB_REPOSITORY"]; root = nothing)
@@ -2896,6 +2903,9 @@ Together with the `DOCS_SKIP_DEPLOY=true` environment variable, which makes
 `build_docs` build without deploying, this splits a docs run into a build job
 and a deploy job (#522). Run it from the same working directory `docs/make.jl`
 runs in, or pass `root` (the directory containing `build/`) explicitly.
+`root` defaults to `docs/` under the working directory when `docs/build`
+exists there (the usual run from the repository root), else the working
+directory itself (a run from inside `docs/`).
 `repo` is `"owner/Package.jl"` and defaults to `GITHUB_REPOSITORY`.
 """
 function deploy_built_docs(
@@ -2907,11 +2917,11 @@ function deploy_built_docs(
             "GITHUB_REPOSITORY"
     )
     DocumenterVitepress = _vitepress()
-    extra = root === nothing ? (;) : (; root = String(root))
+    root = root === nothing ? _default_deploy_root() : String(root)
     Base.invokelatest(
         DocumenterVitepress.deploydocs;
         repo = "github.com/$repo", target = "build", branch = "gh-pages",
-        devbranch = "main", push_preview = true, extra...
+        devbranch = "main", push_preview = true, root = root
     )
     return
 end

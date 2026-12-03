@@ -2150,9 +2150,9 @@ end
 function _ad_backends_json()
     entries = [
         string(
-                "{\"name\":\"", b.header, "\",\"tag\":\"", b.tag, "\",\"flag\":\"",
-                b.slug, "\"}"
-            ) for b in _AD_BACKENDS
+            "{\"name\":\"", b.header, "\",\"tag\":\"", b.tag, "\",\"flag\":\"",
+            b.slug, "\"}"
+        ) for b in _AD_BACKENDS
     ]
     return "[" * join(entries, ",") * "]"
 end
@@ -2672,9 +2672,9 @@ function _extension_pages_unlinked(target_dir::AbstractString)
     entries = join(
         (
             string(
-                    "\"", p.title, "\" => \"extensions/", p.slug,
-                    ".md\""
-                ) for p in missing_pages
+                "\"", p.title, "\" => \"extensions/", p.slug,
+                ".md\""
+            ) for p in missing_pages
         ), ", "
     )
     return string(
