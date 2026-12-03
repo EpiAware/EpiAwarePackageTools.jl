@@ -9,7 +9,9 @@
 #
 # `build_docs`:
 #   - runs the Literate tutorial pipeline (light in-process, heavy one per
-#     subprocess) driven by `docs_config.jl`; under `--skip-notebooks` light
+#     subprocess) driven by `docs_config.jl`, each tutorial named by its path
+#     relative to `TUTORIALS_SUBDIR` and rendered next to its source;
+#     under `--skip-notebooks` light
 #     tutorials still render in-process and only heavy ones fall back to
 #     heading stubs; any `FORCE_STUB_TUTORIALS` entry always stubs,
 #     independent of that flag, while its heavy siblings run normally, and

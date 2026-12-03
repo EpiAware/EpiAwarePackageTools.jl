@@ -8,12 +8,11 @@ This page explains which files are yours to rewrite and where to start.
 
 `update` never rewrites these, no matter how many times it runs:
 
-- `getting-started/index.md` — the quickstart a new user lands on
-  first.
-- `getting-started/infrastructure.md` and any further page added under
-  `docs/src/`.
-- `docs/pages.jl` — the navigation tree; add, remove, or reorder
-  entries freely.
+- `tutorials/index.md` — the Tutorials overview, the quickstart a new
+  user lands on first.
+- Any further page added under `docs/src/`.
+- `docs/docs_config.jl` — where the package names its pages for the
+  navigation; see [Documentation layout](@ref docs-layout).
 - The README body (the badge block and the standard sections between
   their managed markers are rewritten on sync; everything else is
   package-owned).
@@ -29,14 +28,13 @@ full managed-versus-package-owned breakdown.
 
 ## Making it your own
 
-- Replace the seeded quickstart in `getting-started/index.md` with the
+- Replace the seeded quickstart in `tutorials/index.md` with the
   package's real installation steps and a runnable first example.
-- Add new pages under `docs/src/` as the package grows (tutorials,
-  guides, worked examples), then list them in `docs/pages.jl`.
-- Reorder or rename any `Getting started` entry; `pages.jl` is read
-  fresh on every `docs/make.jl` run, so there is no drift to fight.
-- Keep or delete this page once it has served its purpose — it is
-  package-owned like the rest of `getting-started/`.
+- Add new pages in the folder of the group they belong to (tutorials,
+  how-to guides, explanation, reference), then name them in
+  `docs/docs_config.jl`; `update` writes them into `docs/pages.jl`.
+- Order the pages within a group as you list them; the kit owns the
+  order of the groups themselves.
 
 The kit's own copies of these pages (the ones this documentation site
 renders) are the worked example: this site is a real adopter of the
@@ -61,9 +59,10 @@ To turn it on, add the weakdep to `docs/Project.toml`, add the extension
 module to `EXTRA_MODULES` in `docs/docs_config.jl`, and replace the outer
 block with the one inside it.
 
-`docs/pages.jl` is written once, so an extension added after scaffolding
-needs its page and its one nav line by hand — as a package does today
-when it turns benchmarks on.
+The `Extensions` group sits under Reference.
+`update` rewrites it from the current `[extensions]` on every sync, so an
+extension added after scaffolding gets its nav entry; only `scaffold` seeds
+the page itself.
 A build drops any `Extensions` entry whose page is missing, so a nav
 never carries a dangling link, and the group disappears entirely once
 nothing is left in it.
@@ -76,7 +75,8 @@ A dependency may cap a shared package below the version your own extension
 needs, leaving the two unable to co-resolve at all.
 
 `TUTORIAL_ENVIRONMENTS` in `docs/docs_config.jl` opts one heavy tutorial out,
-as a `"file.jl" => "environment/dir"` pair.
+as a `"dir/file.jl" => "environment/dir"` pair keyed by the tutorial's path
+relative to the tutorials folder.
 The directory is relative to `docs/` unless absolute, and the tutorial's
 subprocess resolves against it instead.
 
@@ -153,6 +153,8 @@ watch memory before going above `2` on a standard runner.
 ## What stays managed
 
 - `docs/make.jl`, the thin caller into the kit's build logic.
+- `docs/pages.jl`, the navigation tree, regenerated from
+  `docs/docs_config.jl`.
 - The VitePress theme, config, and components under
   `docs/src/.vitepress/` and `docs/src/components/`.
 - The API reference pages, generated fresh from the module's

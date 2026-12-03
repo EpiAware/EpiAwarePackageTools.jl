@@ -31,7 +31,7 @@ function _setup_checklist_steps(pkg::AbstractString, repo::AbstractString)
             "\")'`, add the public half under Settings -> Deploy keys with ",
             "write access, and the private half as the `DOCUMENTER_KEY` repo ",
             "secret. Recipe and pitfalls: https://epiawarepackagetools.",
-            "epiaware.org/dev/getting-started/infrastructure#documenter-key"
+            "epiaware.org/dev/explanation/infrastructure#documenter-key"
         ),
         string(
             "If ", pkg, " uses a custom docs subdomain (the ",

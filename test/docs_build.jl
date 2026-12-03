@@ -2732,6 +2732,33 @@ end
         end
     end
 
+    @testset "a sub-folder tutorial's environment, keyed by its path (#569)" begin
+        mktempdir() do dir
+            docs_dir = mkpath(joinpath(dir, "docs"))
+            cp(runner_src, joinpath(docs_dir, "run_literate_tutorial.jl"))
+            env = literate_env(joinpath(docs_dir, "environments", "own"))
+            tutorials_dir = joinpath(docs_dir, "src", "tutorials")
+            marker = joinpath(dir, "active.txt")
+            record_project_tutorial(
+                joinpath(tutorials_dir, "transmission"), marker
+            )
+
+            DB._render_tutorials(
+                docs_dir, tutorials_dir, false, String[],
+                ["transmission/heavy.jl"], Pair{String, String}[];
+                envs = [
+                    "transmission/heavy.jl" => joinpath("environments", "own"),
+                ]
+            )
+
+            @test read(marker, String) == joinpath(env, "Project.toml")
+            # Rendered next to its source, not at the top of the folder.
+            out = joinpath(tutorials_dir, "transmission", "heavy.md")
+            @test occursin("# A heavy tutorial", read(out, String))
+            @test !isfile(joinpath(tutorials_dir, "heavy.md"))
+        end
+    end
+
     @testset "a tutorial naming no environment is built as before" begin
         mktempdir() do dir
             # The shared docs environment, instantiated by the managed
@@ -3252,5 +3279,130 @@ end
             @test isfile(joinpath(tutorials_dir, "fine.md"))
             @test !isfile(joinpath(tutorials_dir, "broken.md"))
         end
+    end
+end
+
+@testitem "tutorial sub-folders: keyed by relative path (#569)" begin
+    using Test
+    using EpiAwarePackageTools
+    using Literate
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    function _write(path, text)
+        mkpath(dirname(path))
+        write(path, text)
+        return path
+    end
+
+    @testset "sources found recursively, data folders skipped" begin
+        mktempdir() do dir
+            _write(joinpath(dir, "index.md"), "# Overview\n")
+            _write(joinpath(dir, "top.jl"), "x = 1\n")
+            _write(joinpath(dir, "getting-started", "first.jl"), "x = 1\n")
+            _write(joinpath(dir, "a", "b", "deep.jl"), "x = 1\n")
+            _write(joinpath(dir, "a", "data", "make.jl"), "x = 1\n")
+            _write(joinpath(dir, "a", "cases-data", "load.jl"), "x = 1\n")
+            @test DB._tutorial_sources(dir) ==
+                ["a/b/deep.jl", "getting-started/first.jl", "top.jl"]
+            @test isempty(DB._tutorial_sources(joinpath(dir, "missing")))
+        end
+    end
+
+    @testset "an unregistered source is warned about by its path" begin
+        mktempdir() do dir
+            _write(joinpath(dir, "transmission", "renewal.jl"), "x = 1\n")
+            _write(joinpath(dir, "transmission", "delay.jl"), "x = 1\n")
+            @test_logs (:warn, r"transmission/delay\.jl") begin
+                DB._warn_unregistered_tutorials(
+                    dir, ["transmission/renewal.jl"], String[]
+                )
+            end
+            @test_logs DB._warn_unregistered_tutorials(
+                dir, ["transmission/renewal.jl"], ["transmission/delay.jl"]
+            )
+        end
+    end
+
+    @testset "a light tutorial renders next to its source" begin
+        mktempdir() do dir
+            docs_dir = joinpath(dir, "docs")
+            tutorials_dir = joinpath(docs_dir, "src", "tutorials")
+            _write(
+                joinpath(tutorials_dir, "getting-started", "first.jl"),
+                "# # A first tutorial\n\nx = 1 + 1\n"
+            )
+            DB._render_tutorials(
+                docs_dir, tutorials_dir, false,
+                ["getting-started/first.jl"], String[], Pair{String, String}[]
+            )
+            out = joinpath(tutorials_dir, "getting-started", "first.md")
+            @test isfile(out)
+            @test occursin("x = 1 + 1", read(out, String))
+            @test !isfile(joinpath(tutorials_dir, "first.md"))
+        end
+    end
+
+    @testset "stubs and force-stubs land in the sub-folder" begin
+        mktempdir() do dir
+            docs_dir = joinpath(dir, "docs")
+            tutorials_dir = joinpath(docs_dir, "src", "tutorials")
+            mkpath(tutorials_dir)
+            stubs = [
+                "transmission/heavy.md" => "# A heavy tutorial",
+                "places/parked.md" => "# A parked tutorial",
+            ]
+            # Fast build: every heavy tutorial stubs, each in its folder.
+            DB._render_tutorials(
+                docs_dir, tutorials_dir, true, String[],
+                ["transmission/heavy.jl", "places/parked.jl"], stubs
+            )
+            heavy = joinpath(tutorials_dir, "transmission", "heavy.md")
+            @test occursin("# A heavy tutorial", read(heavy, String))
+            @test isfile(joinpath(tutorials_dir, "places", "parked.md"))
+            @test !isfile(joinpath(tutorials_dir, "heavy.md"))
+        end
+        mktempdir() do dir
+            docs_dir = joinpath(dir, "docs")
+            tutorials_dir = joinpath(docs_dir, "src", "tutorials")
+            mkpath(tutorials_dir)
+            # Full build: the force-stubbed one, named by its relative path,
+            # never executes and is the only heavy tutorial, so nothing runs.
+            DB._render_tutorials(
+                docs_dir, tutorials_dir, false, String[],
+                ["places/parked.jl"],
+                ["places/parked.md" => "# A parked tutorial"];
+                force_stub = ["places/parked.jl"]
+            )
+            parked = read(
+                joinpath(tutorials_dir, "places", "parked.md"), String
+            )
+            @test occursin("fast documentation", parked)
+        end
+    end
+
+    @testset "the subprocess renders into the source's folder" begin
+        tdir = joinpath("docs", "src", "tutorials")
+        cmd = DB._tutorial_command(
+            `julia`, "runner.jl", "docs", tdir, "transmission/heavy.jl",
+            nothing, "1"
+        )
+        input = joinpath(tdir, "transmission", "heavy.jl")
+        @test cmd.exec[(end - 1):end] ==
+            [input, joinpath(tdir, "transmission")]
+    end
+
+    @testset "environments are keyed by relative path" begin
+        envs = ["transmission/heavy.jl" => "environments/heavy"]
+        map = DB._tutorial_env_map("docs", envs)
+        # The directory is joined as written, so compare normalised paths
+        # (`/` and `\` both appear on Windows).
+        @test normpath(map["transmission/heavy.jl"]) ==
+            normpath(joinpath("docs", "environments", "heavy"))
+        # A bare file name does not reach a tutorial in a sub-folder.
+        @test !haskey(map, "heavy.jl")
+        # A light tutorial named by its relative path is still refused.
+        @test_throws ErrorException DB._reject_light_tutorial_envs(
+            ["transmission/heavy.jl"], map
+        )
     end
 end

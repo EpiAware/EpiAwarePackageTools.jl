@@ -1,6 +1,8 @@
 # Focused tests for the managed `docs/pages.jl` base + `docs_config.jl`
-# extension points (#170/#328/#354): regeneration/idempotence, each
-# extension point splicing into the right slot with absence a no-op,
+# extension points (#170/#328/#354) and the documentation skeleton (#569):
+# regeneration/idempotence, each extension point splicing into the right
+# slot with absence a no-op, the pre-#569 constants still placed at their
+# old paths, the migration report,
 # migration-safety (a bespoke file preserved + warned about, a managed one
 # refreshed), and the self-healing this whole redesign exists for (a stale
 # `BENCHMARKS_NAV`/orphaned AD tutorial fixed by `update`, not only by a
@@ -21,6 +23,12 @@
         )
         return dir
     end
+
+    # Add a constant the seeded config no longer carries (the pre-#569
+    # `PACKAGE_TUTORIALS`/`GETTING_STARTED_FAQ`), as an older adopter's file
+    # has it.
+    _add_cfg(cfg, name, value_src) =
+        write(cfg, read(cfg, String) * "\nconst $(name) = $(value_src)\n")
 
     # Set one of `docs_config.jl`'s extension-point constants, the way an
     # adopter does: rewrite the seeded `const` in place. Appending a second
@@ -66,14 +74,14 @@
         end
     end
 
-    @testset "PACKAGE_TUTORIALS splices after Overview, absence is a no-op" begin
+    @testset "pre-#569 PACKAGE_TUTORIALS keep their paths under Tutorials" begin
         mktempdir() do dir
             _fake_pkg(dir)
             scaffold(dir; ad = false)
             cfg = _dest(dir, "docs/docs_config.jl")
             fresh = read(_dest(dir, "docs/pages.jl"), String)
             @test !occursin("Fitting a Wombat", fresh)
-            _set_cfg(
+            _add_cfg(
                 cfg, "PACKAGE_TUTORIALS",
                 "[\n    \"Fitting a Wombat\" => " *
                     "\"getting-started/tutorials/fitting.md\"\n]"
@@ -82,23 +90,24 @@
             @test res.pages == :refreshed
             pgs = read(_dest(dir, "docs/pages.jl"), String)
             @test occursin(
-                "\"Overview\" => \"getting-started/index.md\",\n" *
+                "\"Tutorials\" => [\n" *
+                    "        \"Overview\" => \"tutorials/index.md\",\n" *
                     "        \"Fitting a Wombat\" => " *
                     "\"getting-started/tutorials/fitting.md\",\n    ],", pgs
             )
         end
     end
 
-    @testset "GETTING_STARTED_FAQ splices right after Overview" begin
+    @testset "pre-#569 GETTING_STARTED_FAQ is placed under How-to guides" begin
         mktempdir() do dir
             _fake_pkg(dir)
             scaffold(dir; ad = false)
             cfg = _dest(dir, "docs/docs_config.jl")
-            _set_cfg(cfg, "GETTING_STARTED_FAQ", "\"getting-started/faq.md\"")
+            _add_cfg(cfg, "GETTING_STARTED_FAQ", "\"getting-started/faq.md\"")
             update(dir; ad = false)
             pgs = read(_dest(dir, "docs/pages.jl"), String)
             @test occursin(
-                "\"Overview\" => \"getting-started/index.md\",\n" *
+                "\"How-to guides\" => [\n" *
                     "        \"FAQ\" => \"getting-started/faq.md\",\n    ],", pgs
             )
         end
@@ -124,9 +133,9 @@
                 "\"Tools\" => [\n        \"Charter\" => \"tools/index.md\"," *
                     "\n        \"Widget\" => \"tools/widget.md\",\n    ]", pgs
             )
-            # After API reference (Extensions/Benchmarks are the base's own
-            # slots in between), before Release notes.
-            api_at = first(findfirst("\"API reference\"", pgs))
+            # After Reference (Benchmarks is the base's own slot in
+            # between), before Release notes.
+            api_at = first(findfirst("\"Reference\"", pgs))
             tools_at = first(findfirst("\"Tools\"", pgs))
             rel_at = first(findfirst("\"Release notes\"", pgs))
             @test api_at < tools_at < rel_at
@@ -256,10 +265,12 @@
             @test occursin("Development", w)
             @test occursin("PACKAGE_SECTIONS", w)
             @test occursin("docs_config.jl", w)
-            # "Getting started"/"API reference" (reproduced by the base
-            # regardless of extension points) are not named as at risk.
-            @test !occursin("\"Getting started\"", w)
-            @test !occursin("\"API reference\"", w)
+            # "Getting started"/"API reference" (still placed by the base,
+            # under Tutorials and Reference) are not named as at risk.
+            at_risk = split(
+                match(r"reproduced: ([^.]*)\.", w).captures[1], ", "
+            )
+            @test sort(at_risk) == ["Development", "Tools"]
 
             # A further sync leaves it preserved too -- `force` does not
             # reach it either, unlike every other package-owned skeleton.
@@ -268,4 +279,574 @@
             @test read(pgs, String) == bespoke
         end
     end
+end
+
+@testitem "documentation skeleton: groups, order and folders (#569)" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update, _docs_layout_migration
+    _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
+
+    function _fake_pkg(dir; name = "Wombat")
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"$name\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        return dir
+    end
+
+    function _set_cfg(cfg, name, value_src)
+        write(
+            cfg,
+            replace(
+                read(cfg, String),
+                Regex("(?m)^const $(name) = .*\$") => "const $(name) = " *
+                    value_src
+            )
+        )
+        return cfg
+    end
+
+    # The top-level labels of a `pages.jl`, in order, read by evaluating it.
+    labels(file) = [first(e) for e in include(file)]
+
+    @testset "a fresh package: Home, Tutorials overview, Reference" begin
+        mktempdir() do dir
+            _fake_pkg(dir)
+            res = scaffold(dir; ad = false, benchmarks = false)
+            pgs = _dest(dir, "docs/pages.jl")
+            # Groups with no pages are left out.
+            @test labels(pgs) ==
+                ["Home", "Tutorials", "Reference", "Release notes"]
+            nav = include(pgs)
+            @test nav[2] ==
+                ("Tutorials" => Any["Overview" => "tutorials/index.md"])
+            @test isfile(_dest(dir, "docs/src/tutorials/index.md"))
+            @test !ispath(_dest(dir, "docs/src/getting-started"))
+            # A fresh package is on the skeleton: nothing to migrate.
+            @test _docs_layout_migration(dir) === nothing
+            @test !any(w -> occursin("#569", w), res.warnings)
+            @test occursin(
+                "const TUTORIALS_SUBDIR = \"tutorials\"",
+                read(_dest(dir, "docs/docs_config.jl"), String)
+            )
+        end
+    end
+
+    @testset "every group in order, pages placed in their folders" begin
+        mktempdir() do dir
+            _fake_pkg(dir)
+            scaffold(dir; ad = true, benchmarks = true)
+            cfg = _dest(dir, "docs/docs_config.jl")
+            # Listed out of order: the getting-started sub-group still goes
+            # first.
+            _set_cfg(
+                cfg, "TUTORIALS",
+                "[\n    \"Transmission\" => [\"Renewal\" => " *
+                    "\"transmission/renewal.md\"],\n" *
+                    "    \"Getting started\" => [\"First fit\" => " *
+                    "\"getting-started/first-fit.md\"],\n]"
+            )
+            _set_cfg(cfg, "HOW_TO_GUIDES", "[\"FAQ\" => \"faq.md\"]")
+            _set_cfg(
+                cfg, "EXPLANATION",
+                "[\"Operators\" => \"operators.md\"]"
+            )
+            _set_cfg(
+                cfg, "REFERENCE",
+                "[\"Bibliography\" => \"bibliography.md\"]"
+            )
+            _set_cfg(
+                cfg, "BENCHMARK_PAGES",
+                "[\"Performance\" => \"performance.md\"]"
+            )
+            _set_cfg(cfg, "PACKAGE_SECTIONS", "[\"Tools\" => \"tools.md\"]")
+            _set_cfg(
+                cfg, "DEVELOPMENT_EXTEND_PAGE",
+                "\"Extending\" => \"developer/extending.md\""
+            )
+            res = update(dir; ad = true, benchmarks = true)
+            @test res.pages == :refreshed
+            pgs = _dest(dir, "docs/pages.jl")
+            @test labels(pgs) == [
+                "Home", "Tutorials", "How-to guides", "Explanation",
+                "Reference", "Benchmarks", "Tools", "Development",
+                "Release notes",
+            ]
+            nav = Dict(include(pgs))
+            @test nav["Tutorials"] == Any[
+                "Overview" => "tutorials/index.md",
+                "Getting started" => Any[
+                    "First fit" => "tutorials/getting-started/first-fit.md",
+                ],
+                "Transmission" => Any[
+                    "Renewal" => "tutorials/transmission/renewal.md",
+                ],
+            ]
+            @test nav["How-to guides"] == Any["FAQ" => "how-to/faq.md"]
+            @test nav["Explanation"] ==
+                Any["Operators" => "explanation/operators.md"]
+            ref = nav["Reference"]
+            @test ref[1] == ("Public API" => "lib/public.md")
+            @test ref[2] == ("Internal API" => "lib/internals.md")
+            @test ref[end] == ("Bibliography" => "reference/bibliography.md")
+            # The kit's Benchmarks pages come first, then the package's.
+            @test nav["Benchmarks"] == Any[
+                "Performance over time" => "benchmarks/over-time.md",
+                "AD comparison" => "benchmarks/ad-comparison.md",
+                "Performance" => "benchmarks/performance.md",
+            ]
+            @test nav["Tools"] == "tools.md"
+            @test nav["Development"][3] ==
+                ("Extending" => "developer/extending.md")
+            # Regenerating changes nothing.
+            @test update(dir; ad = true, benchmarks = true).pages == :unchanged
+        end
+    end
+
+    @testset "Extensions sit under Reference, before package pages" begin
+        mktempdir() do dir
+            write(
+                joinpath(dir, "Project.toml"),
+                "name = \"Wombat\"\n" *
+                    "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                    "authors = [\"Ada Lovelace\"]\n" *
+                    "\n[weakdeps]\n" *
+                    "Plots = \"91a5bcdd-55d7-5caf-9e0b-520d859cae80\"\n" *
+                    "\n[extensions]\nWombatPlotsExt = \"Plots\"\n"
+            )
+            scaffold(dir; ad = false, benchmarks = false)
+            cfg = _dest(dir, "docs/docs_config.jl")
+            _set_cfg(
+                cfg, "REFERENCE",
+                "[\"Bibliography\" => \"bibliography.md\"]"
+            )
+            update(dir; ad = false, benchmarks = false)
+            nav = Dict(include(_dest(dir, "docs/pages.jl")))
+            @test !haskey(nav, "Extensions")
+            @test nav["Reference"][3] ==
+                ("Extensions" => Any["Plots" => "extensions/plots.md"])
+            @test nav["Reference"][4] ==
+                ("Bibliography" => "reference/bibliography.md")
+        end
+    end
+end
+
+@testitem "documentation skeleton: moving a pre-#569 package (#569)" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update, _docs_layout_migration
+    _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
+
+    function _fake_pkg(dir; name = "Wombat")
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"$name\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        return dir
+    end
+
+    function _write(dir, rel, text)
+        path = _dest(dir, rel)
+        mkpath(dirname(path))
+        write(path, text)
+        return path
+    end
+
+    # Every file under `docs/src` with its content, to show `update` moved,
+    # deleted and rewrote none of the package's pages.
+    function _snapshot(dir)
+        root = _dest(dir, "docs/src")
+        snap = Dict{String, String}()
+        for (r, _, files) in walkdir(root), f in files
+            path = joinpath(r, f)
+            snap[relpath(path, root)] = read(path, String)
+        end
+        return snap
+    end
+
+    # A package laid out as an adopter was before #569, shaped like
+    # ComposableRecurrences.jl: the overview and FAQ in `getting-started/`,
+    # every Literate source flat in `getting-started/tutorials/`, themed
+    # sub-groups in `PACKAGE_TUTORIALS`, a Development leaf naming a
+    # tutorial page, and a "How it works" section of explanation pages.
+    function _legacy_pkg(dir)
+        _fake_pkg(dir)
+        scaffold(dir; ad = false, benchmarks = false)
+        rm(_dest(dir, "docs/src/tutorials"); recursive = true)
+        _write(dir, "docs/src/getting-started/index.md", "# Start\n")
+        _write(dir, "docs/src/getting-started/faq.md", "# FAQ\n")
+        _write(dir, "docs/src/getting-started/three-towns.md", "# Towns\n")
+        old = "docs/src/getting-started/tutorials"
+        _write(dir, "$old/renewal.jl", "# # Renewal\nx = 1\n")
+        _write(dir, "$old/forward.md", "# Forward\n")
+        _write(dir, "$old/case-study.jl", "# # Case study\nx = 2\n")
+        _write(dir, "docs/src/explanation/operators.md", "# Operators\n")
+        cfg = _dest(dir, "docs/docs_config.jl")
+        text = read(cfg, String)
+        text = replace(
+            text,
+            "const TUTORIALS_SUBDIR = \"tutorials\"" =>
+                "const TUTORIALS_SUBDIR = joinpath(\"getting-started\", " *
+                "\"tutorials\")",
+            "const HEAVY_TUTORIALS = String[]" =>
+                "const HEAVY_TUTORIALS = [\"renewal.jl\", \"case-study.jl\"]",
+            "const TUTORIAL_STUBS = Pair{String, String}[]" =>
+                "const TUTORIAL_STUBS = [\"renewal.md\" => \"# Renewal\"]",
+            r"(?m)^const TUTORIALS = .*$" => "",
+            r"(?m)^const HOW_TO_GUIDES = .*$" => "",
+            r"(?m)^const PACKAGE_SECTIONS = .*$" =>
+                "const PACKAGE_SECTIONS = [\"How it works\" => " *
+                "[\"Operators\" => \"explanation/operators.md\"]]",
+            r"(?m)^const DEVELOPMENT_EXTEND_PAGE = .*$" =>
+                "const DEVELOPMENT_EXTEND_PAGE = \"Case study\" => " *
+                "\"getting-started/tutorials/case-study.md\"",
+        )
+        text *= """
+        const PACKAGE_TUTORIALS = [
+            "Three towns" => "getting-started/three-towns.md",
+            "Delays and reporting" => [
+                "Renewal" => "getting-started/tutorials/renewal.md",
+                "Forward" => "getting-started/tutorials/forward.md",
+            ],
+        ]
+        const GETTING_STARTED_FAQ = "getting-started/faq.md"
+        """
+        write(cfg, text)
+        return dir
+    end
+
+    @testset "update keeps it building, moves nothing, says what to move" begin
+        mktempdir() do dir
+            _legacy_pkg(dir)
+            before = _snapshot(dir)
+            local res
+            @test_logs (:warn, r"#569") match_mode = :any begin
+                res = update(dir; ad = false, benchmarks = false)
+            end
+            # Nothing moved, deleted or rewritten, and no overview seeded.
+            @test _snapshot(dir) == before
+            # The nav uses the new groups with the pages at their old paths.
+            nav = Dict(include(_dest(dir, "docs/pages.jl")))
+            @test nav["Tutorials"] == Any[
+                "Overview" => "getting-started/index.md",
+                "Three towns" => "getting-started/three-towns.md",
+                "Delays and reporting" => Any[
+                    "Renewal" => "getting-started/tutorials/renewal.md",
+                    "Forward" => "getting-started/tutorials/forward.md",
+                ],
+            ]
+            @test nav["How-to guides"] == Any["FAQ" => "getting-started/faq.md"]
+            # Every page it names there exists, or is a registered
+            # tutorial's rendered page.
+            leaves = EpiAwarePackageTools._nav_leaves(
+                vcat(nav["Tutorials"], nav["How-to guides"])
+            )
+            rendered = "getting-started/tutorials/renewal.md"
+            @test all(
+                l -> l == rendered || isfile(_dest(dir, "docs/src/" * l)),
+                leaves
+            )
+            w = only(filter(m -> occursin("#569", m), res.warnings))
+            for move in (
+                    "docs/src/getting-started/index.md -> " *
+                        "docs/src/tutorials/index.md",
+                    "docs/src/getting-started/three-towns.md -> " *
+                        "docs/src/tutorials/getting-started/three-towns.md",
+                    "docs/src/getting-started/tutorials/renewal.jl -> " *
+                        "docs/src/tutorials/delays-and-reporting/renewal.jl",
+                    "docs/src/getting-started/tutorials/forward.md -> " *
+                        "docs/src/tutorials/delays-and-reporting/forward.md",
+                    "docs/src/getting-started/faq.md -> " *
+                        "docs/src/how-to/faq.md",
+                    "docs/src/getting-started/tutorials/case-study.jl -> " *
+                        "docs/src/tutorials/case-study.jl",
+                )
+                @test occursin(move, w)
+            end
+            @test occursin("const TUTORIALS_SUBDIR = \"tutorials\"", w)
+            @test occursin(
+                "\"Getting started\" => [\n" *
+                    "            \"Three towns\" => " *
+                    "\"getting-started/three-towns.md\",", w
+            )
+            @test occursin(
+                "\"Renewal\" => \"delays-and-reporting/renewal.md\"", w
+            )
+            @test occursin("\"FAQ\" => \"faq.md\"", w)
+            @test occursin(
+                "\"renewal.jl\" -> \"delays-and-reporting/renewal.jl\"", w
+            )
+            @test occursin(
+                "\"getting-started/tutorials/case-study.md\" -> " *
+                    "\"tutorials/case-study.md\"", w
+            )
+            @test occursin(
+                "move \"How it works\" from PACKAGE_SECTIONS into Explanation",
+                w
+            )
+            @test occursin("\"Operators\" => \"operators.md\"", w)
+            # A re-run says the same and still moves nothing.
+            res2 = update(dir; ad = false, benchmarks = false)
+            @test res2.pages == :unchanged
+            @test only(filter(m -> occursin("#569", m), res2.warnings)) == w
+            @test _snapshot(dir) == before
+        end
+    end
+
+    @testset "scaffold does not seed an overview beside the old one" begin
+        mktempdir() do dir
+            _legacy_pkg(dir)
+            scaffold(dir; ad = false, benchmarks = false)
+            @test !isfile(_dest(dir, "docs/src/tutorials/index.md"))
+            @test read(
+                _dest(dir, "docs/src/getting-started/index.md"), String
+            ) == "# Start\n"
+        end
+    end
+
+    @testset "after the moves the warning stops and the check passes" begin
+        mktempdir() do dir
+            _legacy_pkg(dir)
+            mv_src(a, b) = (
+                mkpath(dirname(_dest(dir, "docs/src/" * b)));
+                mv(_dest(dir, "docs/src/" * a), _dest(dir, "docs/src/" * b))
+            )
+            mv_src("getting-started/index.md", "tutorials/index.md")
+            mv_src(
+                "getting-started/three-towns.md",
+                "tutorials/getting-started/three-towns.md"
+            )
+            old = "getting-started/tutorials"
+            topic = "tutorials/delays-and-reporting"
+            mv_src("$old/renewal.jl", "$topic/renewal.jl")
+            mv_src("$old/forward.md", "$topic/forward.md")
+            mv_src("$old/case-study.jl", "tutorials/case-study.jl")
+            mv_src("getting-started/faq.md", "how-to/faq.md")
+            # The Development skeleton's own pages, which this package writes.
+            for page in ("index", "contributing", "release-process", "faq")
+                _write(dir, "docs/src/developer/$page.md", "# $page\n")
+            end
+            cfg = _dest(dir, "docs/docs_config.jl")
+            text = read(cfg, String)
+            cut = first(findfirst("const PACKAGE_TUTORIALS", text))
+            text = text[1:(cut - 1)]
+            text = replace(
+                text,
+                "const TUTORIALS_SUBDIR = joinpath(\"getting-started\", " *
+                    "\"tutorials\")" => "const TUTORIALS_SUBDIR = \"tutorials\"",
+                "[\"renewal.jl\", \"case-study.jl\"]" =>
+                    "[\"delays-and-reporting/renewal.jl\", \"case-study.jl\"]",
+                "[\"renewal.md\" => \"# Renewal\"]" =>
+                    "[\"delays-and-reporting/renewal.md\" => \"# Renewal\"]",
+                r"(?m)^const PACKAGE_SECTIONS = .*$" =>
+                    "const PACKAGE_SECTIONS = Pair{String, Any}[]",
+                r"(?m)^const EXPLANATION = .*$" => "",
+                "\"getting-started/tutorials/case-study.md\"" =>
+                    "\"tutorials/case-study.md\"",
+            )
+            text *= """
+            const TUTORIALS = [
+                "Getting started" => [
+                    "Three towns" => "getting-started/three-towns.md",
+                ],
+                "Delays and reporting" => [
+                    "Renewal" => "delays-and-reporting/renewal.md",
+                    "Forward" => "delays-and-reporting/forward.md",
+                ],
+            ]
+            const HOW_TO_GUIDES = ["FAQ" => "faq.md"]
+            const EXPLANATION = ["Operators" => "operators.md"]
+            """
+            write(cfg, text)
+            res = update(dir; ad = false, benchmarks = false)
+            @test !any(w -> occursin("#569", w), res.warnings)
+            @test _docs_layout_migration(dir) === nothing
+            nav = Dict(include(_dest(dir, "docs/pages.jl")))
+            @test nav["Tutorials"][1] == ("Overview" => "tutorials/index.md")
+            @test nav["Tutorials"][3] == (
+                "Delays and reporting" => Any[
+                    "Renewal" => "tutorials/delays-and-reporting/renewal.md",
+                    "Forward" => "tutorials/delays-and-reporting/forward.md",
+                ]
+            )
+            @test nav["Development"][3] ==
+                ("Case study" => "tutorials/case-study.md")
+            # The generated pages are ignored by their own paths; the
+            # authored page beside them stays tracked.
+            gi = read(_dest(dir, ".gitignore"), String)
+            @test occursin(
+                "\ndocs/src/tutorials/delays-and-reporting/renewal.md\n", gi
+            )
+            @test occursin("\ndocs/src/tutorials/case-study.md\n", gi)
+            @test !occursin("forward.md", gi)
+            @test !occursin("docs/src/tutorials/index.md", gi)
+            @test !occursin("*.md", gi)
+            # The docs standards check agrees.
+            test_docs_layout(dir)
+        end
+    end
+end
+
+@testitem "test_docs_layout flags each docs gap (#569)" begin
+    using Test
+    using EpiAwarePackageTools
+    _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
+
+    # Tallies Fail/Error from the check's own nested testsets without letting
+    # them reach this suite; see the same helper in test/qa.jl.
+    mutable struct CountingTestSet <: Test.AbstractTestSet
+        description::String
+        fails::Int
+    end
+    CountingTestSet(desc::String; kwargs...) = CountingTestSet(desc, 0)
+    function Test.record(ts::CountingTestSet, child::CountingTestSet)
+        ts.fails += child.fails
+        return child
+    end
+    function Test.record(ts::CountingTestSet, res::Test.Result)
+        (res isa Test.Fail || res isa Test.Error) && (ts.fails += 1)
+        return res
+    end
+    function Test.finish(ts::CountingTestSet)
+        if Test.get_testset_depth() > 0
+            Test.record(Test.get_testset(), ts)
+        end
+        return ts
+    end
+    function flags(f)
+        ts = @testset CountingTestSet "flags" begin
+            f()
+        end
+        return ts.fails > 0
+    end
+
+    function _write(dir, rel, text)
+        path = _dest(dir, rel)
+        mkpath(dirname(path))
+        write(path, text)
+        return path
+    end
+
+    # A fresh package, with `edits` applied to its docs_config.jl as
+    # `old => new` pairs and `update` re-run so pages.jl follows.
+    function _pkg(dir, edits...)
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = false, benchmarks = false)
+        cfg = _dest(dir, "docs/docs_config.jl")
+        isempty(edits) || write(cfg, replace(read(cfg, String), edits...))
+        EpiAwarePackageTools.update(dir; ad = false, benchmarks = false)
+        return dir
+    end
+
+    registered = "const LIGHT_TUTORIALS = String[]" =>
+        "const LIGHT_TUTORIALS = [\"transmission/renewal.jl\"]"
+    in_nav = "const TUTORIALS = Pair{String, Any}[]" =>
+        "const TUTORIALS = [\"Transmission\" => " *
+        "[\"Renewal\" => \"transmission/renewal.md\"]]"
+    source = "docs/src/tutorials/transmission/renewal.jl"
+
+    @testset "a fresh package and a registered sub-folder tutorial pass" begin
+        mktempdir() do dir
+            _pkg(dir)
+            @test !flags(() -> test_docs_layout(dir))
+        end
+        mktempdir() do dir
+            _pkg(dir, registered, in_nav)
+            _write(dir, source, "x = 1\n")
+            @test !flags(() -> test_docs_layout(dir))
+        end
+    end
+
+    @testset "an unregistered source, but not a helper in a data folder" begin
+        mktempdir() do dir
+            _pkg(dir)
+            # A helper in a data folder is skipped, as the docs build skips it.
+            _write(
+                dir, "docs/src/tutorials/transmission/data/load.jl", "x = 1\n"
+            )
+            @test !flags(() -> test_docs_layout(dir))
+            _write(dir, source, "x = 1\n")
+            @test flags(() -> test_docs_layout(dir))
+        end
+    end
+
+    @testset "a registration with no source at that relative path" begin
+        mktempdir() do dir
+            _pkg(dir, registered, in_nav)
+            # The source is at the top of the folder, not in the sub-folder
+            # its registration names.
+            _write(dir, "docs/src/tutorials/renewal.jl", "x = 1\n")
+            @test flags(() -> test_docs_layout(dir))
+        end
+    end
+
+    @testset "a registered tutorial missing from the nav" begin
+        mktempdir() do dir
+            _pkg(dir, registered)
+            _write(dir, source, "x = 1\n")
+            @test flags(() -> test_docs_layout(dir))
+        end
+    end
+
+    @testset "a nav page that is not on disk" begin
+        mktempdir() do dir
+            _pkg(
+                dir,
+                "const HOW_TO_GUIDES = Pair{String, Any}[]" =>
+                    "const HOW_TO_GUIDES = [\"FAQ\" => \"faq.md\"]"
+            )
+            @test flags(() -> test_docs_layout(dir))
+            _write(dir, "docs/src/how-to/faq.md", "# FAQ\n")
+            @test !flags(() -> test_docs_layout(dir))
+        end
+    end
+
+    @testset "stubs and force-stubs keyed by file name, not path" begin
+        mktempdir() do dir
+            _pkg(
+                dir, registered, in_nav,
+                "const TUTORIAL_STUBS = Pair{String, String}[]" =>
+                    "const TUTORIAL_STUBS = [\"renewal.md\" => \"# R\"]"
+            )
+            _write(dir, source, "x = 1\n")
+            @test flags(() -> test_docs_layout(dir))
+        end
+        mktempdir() do dir
+            _pkg(
+                dir, registered, in_nav,
+                "const FORCE_STUB_TUTORIALS = String[]" =>
+                    "const FORCE_STUB_TUTORIALS = [\"renewal.jl\"]"
+            )
+            _write(dir, source, "x = 1\n")
+            @test flags(() -> test_docs_layout(dir))
+        end
+    end
+
+    @testset "the pre-#569 layout, unless layout = false" begin
+        mktempdir() do dir
+            _pkg(dir)
+            rm(_dest(dir, "docs/src/tutorials"); recursive = true)
+            _write(dir, "docs/src/getting-started/index.md", "# Start\n")
+            EpiAwarePackageTools.update(dir; ad = false, benchmarks = false)
+            @test flags(() -> test_docs_layout(dir))
+            @test !flags(() -> test_docs_layout(dir; layout = false))
+        end
+    end
+end
+
+@testitem "the kit's own docs follow the skeleton (#569)" begin
+    using Test
+    using EpiAwarePackageTools
+    # The kit is its own first example: its docs pass the check it ships.
+    test_docs_layout(pkgdir(EpiAwarePackageTools))
 end
