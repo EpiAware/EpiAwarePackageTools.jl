@@ -7249,3 +7249,52 @@ end
     # failure names the file and the term.
     @test sort(hits) == String[]
 end
+
+# The managed callers must work on a repo whose default workflow permissions
+# are read-only, and the Taskfile must not mutate package-owned files.
+@testitem "workflow templates: permissions, coverage-ad, dependabot (#468 #458 #452)" begin
+    using Test
+    using EpiAwarePackageTools
+    _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
+    _proj() = "name = \"Wombat\"\n" *
+        "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+        "authors = [\"Ada Lovelace\"]\n"
+
+    mktempdir() do dir
+        write(joinpath(dir, "Project.toml"), _proj())
+        scaffold(dir)
+        # #468: the nested Documenter job asks for write scopes, so the
+        # caller job has to grant them.
+        doc = read(_dest(dir, ".github/workflows/document.yaml"), String)
+        @test occursin(
+            "    permissions:\n      contents: write\n" *
+                "      statuses: write\n      pull-requests: write\n", doc
+        )
+        # #458: the coverage-ad processing step runs in an isolated env.
+        tf = read(_dest(dir, "Taskfile.yml"), String)
+        ad_line = only(
+            filter(
+                l -> occursin("lcov-ad.info\", cov", l),
+                split(tf, '\n')
+            )
+        )
+        @test occursin("--project=@coverage", ad_line)
+        @test !occursin("--project=test ", ad_line)
+        # #452: no benchmark/ directory, so dependabot must not name it.
+        dep = read(_dest(dir, ".github/dependabot.yml"), String)
+        @test !occursin("\"/benchmark\"", dep)
+    end
+
+    mktempdir() do dir
+        write(joinpath(dir, "Project.toml"), _proj())
+        scaffold(dir; benchmarks = true)
+        dep = read(_dest(dir, ".github/dependabot.yml"), String)
+        @test occursin("      - \"/benchmark\"\n", dep)
+        # The comment must not claim the workspace covers benchmark/.
+        @test !occursin("and (when benchmarks are", dep)
+        # `update` keeps it, recovered from the committed benchmark/.
+        update(dir)
+        dep2 = read(_dest(dir, ".github/dependabot.yml"), String)
+        @test occursin("      - \"/benchmark\"\n", dep2)
+    end
+end
