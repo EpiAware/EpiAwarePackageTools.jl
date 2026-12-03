@@ -156,6 +156,9 @@ Two workflows keep a package aligned with the kit.
 - **Template sync** (`.github/workflows/template-sync.yaml`) re-runs `update`
   on a schedule and on Dependabot updates, opening or refreshing a pull
   request when infrastructure has drifted.
+  It calls the shared `EpiAware/.github` template-sync workflow, which runs
+  `update` from the latest registered kit release, the one the package's
+  docs resolve, not from the kit's `main`.
   A failed run opens a single `template-sync` issue instead, edited in place
   and closed by the next clean run.
   Fix a failure by re-applying the standard locally, or ask the kit for more
@@ -167,6 +170,22 @@ Two workflows keep a package aligned with the kit.
   forwards, and skips one it cannot resolve or that floats on a branch or tag.
   This is the only part of `update` that needs the network, so it is off by
   default and on only for the scheduled run's token.
+  A successful run that raises warnings opens a single `sync-warnings` issue
+  listing them, edited in place and closed by the next run without any.
+  To opt out of a warning the package has decided not to act on, add an entry
+  to the package-owned `.github/sync-warnings-ignore.toml`.
+  Each entry's `match` is a substring of the warning text and its `reason`
+  says why the package does not act on it.
+  An entry without a `reason` fails the sync.
+  While the issue is open it lists suppressed warnings too, collapsed, with
+  their reasons.
+  The kit never writes this file.
+
+  ```toml
+  [[ignore]]
+  match = "reversediff_compiled"
+  reason = "this package does not support compiled ReverseDiff"
+  ```
 - **Dependabot** (`.github/dependabot.yml`) keeps pinned workflow and action
   references current, daily, grouped into one pull request per ecosystem.
   Slow it down by setting the `julia` ecosystem to `weekly` in your own copy.
@@ -181,10 +200,10 @@ A fix made once in the kit reaches every adopting package on its next sync.
 
 A sync converges the managed files and nothing else.
 Your README and the authored pages under `docs/src/` are package-owned, so
-prose describing the standard as it used to be survives every sync.
-This is the common way an adopting package ends up documenting something it no
-longer does: the kit moved the formatter to Runic, and a contributing guide
-still telling readers to run JuliaFormatter kept telling them so.
+prose describing an older version of the standard survives every sync.
+This is the common way an adopting package ends up documenting something it
+does not do. A contributing guide can keep telling readers to run
+JuliaFormatter after the standard moved to Runic.
 
 `update` scans that prose for names the standard has retired (the entries in
 `RETIRED_PATHS`, plus tools the standard has moved away from) and reports each

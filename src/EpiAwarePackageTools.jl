@@ -19,9 +19,13 @@ Two groups are provided.
     [`test_linting`](@ref)). README structure and wording have their own set:
     [`test_readme_sections`](@ref) for the standard section structure, plus
     [`test_readme_placeholders`](@ref), [`test_readme_prose`](@ref), and
-    [`test_readme_bullets`](@ref), which are opt-in (a package calls them from
-    its own tests; the scaffolded quality testset does not), as is
-    [`test_docs_layout`](@ref) for the documentation skeleton.
+    [`test_readme_bullets`](@ref) for the wording. The scaffolded quality
+    testset runs all three by default, and a package switches one off with
+    `placeholders = false`, `prose = false` or `bullets = false` in the
+    `readme` field of its `qa_config.jl`. [`test_docs_layout`](@ref) for the
+    documentation skeleton remains opt-in. [`test_docs_pages_in_sync`](@ref)
+    checks the managed `docs/pages.jl` is current with `docs/docs_config.jl`
+    and runs by default.
   - An AD-gradient harness ([`check_broken`](@ref),
     [`test_working_backend`](@ref), [`test_partial_backend`](@ref)) checks a
     package's reverse/forward AD backends against a ForwardDiff reference. It
@@ -87,7 +91,7 @@ import Pkg
 # making it a hard dependency: a package only needs it in the environment
 # that actually runs the check (e.g. JET only in the test env). Shared by
 # every lazy-load site across the kit instead of repeating the
-# `Base.require(Base.PkgId(...))` boilerplate (#58).
+# `Base.require(Base.PkgId(...))` boilerplate.
 #
 # The loaded module's methods live in a world age newer than the caller, so
 # every call must go through `Base.invokelatest` — documented once here
@@ -117,15 +121,15 @@ export test_docstring_format, test_ext_ambiguities, test_doctest,
 export test_readme_sections, STANDARD_README_SECTIONS, MANAGED_README_SECTIONS
 export STALE_README_HEADINGS, BANNED_README_WORDS
 export test_readme_placeholders, test_readme_prose, test_readme_bullets
-export test_docs_layout
+export test_docs_layout, test_docs_pages_in_sync
 export on_surface_ambiguities, raw_ambiguity_count
 export test_option_validation
 export scaffold, scaffold_generate, scaffold_inputs, setup_checklist
 
-# `update` is `public`, not `export`ed (#294): a scaffolded `docs/make.jl`
+# `update` is `public`, not `export`ed: a scaffolded `docs/make.jl`
 # does `using EpiAwarePackageTools` alongside `using <ThePackage>`, so a
 # bare `export`ed `update` could collide with a package's own `update`
-# export and leave the name unbound in `Main` (#173). `public` avoids this
+# export and leave the name unbound in `Main`. `public` avoids this
 # — a `public`-not-`export`ed name is never brought into scope by a bare
 # `using`. `scaffold_update` remains a `public` alias
 # (`const scaffold_update = update` in scaffold.jl) for existing callers.
@@ -141,12 +145,12 @@ end
 export ADRegistry, check_broken, test_working_backend, test_partial_backend
 export ad_backend_support_table
 export run_selected
-export build_docs
+export build_docs, deploy_built_docs
 # Bound here as well as in `DocsBuild` because the scaffolded AD-comparison
 # page calls them directly, and that page says `import EpiAwarePackageTools`
 # and nothing deeper.
 export load_ad_benchmarks, ad_benchmark_note
 
-using .DocsBuild: build_docs, load_ad_benchmarks, ad_benchmark_note
+using .DocsBuild: build_docs, deploy_built_docs, load_ad_benchmarks, ad_benchmark_note
 
 end # module EpiAwarePackageTools

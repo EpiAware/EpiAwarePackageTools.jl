@@ -25,6 +25,6 @@
 # releases; the page degrades to a link when they cannot be fetched, so the
 # entry is always safe to keep. Every other entry must resolve to a page the
 # package writes or `make.jl` generates. Docs about the kit itself live on
-# the kit's own site (#194).
+# the kit's own site.
 
 pages = {{DOCS_NAV}}

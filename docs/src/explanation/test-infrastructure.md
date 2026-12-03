@@ -73,6 +73,9 @@ Each check is a `:quality`-tagged `@testitem`.
   conventions.
 - README sections ([`test_readme_sections`](@ref)) so the standard README
   structure stays intact.
+- Docs navigation ([`test_docs_pages_in_sync`](@ref)) so the managed
+  `docs/pages.jl` matches `docs/docs_config.jl`.
+  Switch it off with `docs_pages_in_sync = false` in `qa_config.jl`.
 - Doctests ([`test_doctest`](@ref)) so the examples in docstrings still run.
 - Formatting ([`test_formatting`](@ref)) so the source matches the pinned
   formatter.
@@ -89,14 +92,26 @@ paths, per-check Aqua relaxations, ExplicitImports ignore lists, docstring
 cross-reference ignores, the README requirements, and the list of extensions to
 ambiguity-check.
 
-## Opt-in README wording checks
+## README wording checks
 
-Three further README checks ship with the kit but are not part of the managed
-quality testset.
-They encode the overview-page design standard, which most adopting READMEs do
-not meet yet, so switching them on for every caller at once would red the whole
-ecosystem.
-A package opts in by calling them from its own tests.
+Three README checks encode the overview-page design standard.
+The managed quality testset runs all three by default.
+A package that cannot meet one yet switches it off in the `readme` field of its `qa_config.jl`.
+The flag is a visible, reviewable decision, so say why in a comment next to it.
+
+```julia
+readme = (;
+    path = joinpath(@__DIR__, "..", ".."),
+    # The Why section is a feature inventory pending a rewrite.
+    bullets = false,
+)
+```
+
+The flags are `placeholders`, `prose` and `bullets`, each `true` when omitted.
+An older `qa_config.jl` with no flags gets all three checks.
+A freshly scaffolded README fails the placeholders check until its placeholder text is filled in.
+That is intended.
+The seeded skeleton already passes the bullets and prose checks.
 
 - Placeholders ([`test_readme_placeholders`](@ref)) fails when a README still
   carries the scaffold's unfilled placeholder text.
@@ -111,15 +126,7 @@ A package opts in by calling them from its own tests.
   to use the package), on a bullet count outside 3-6, and on a bullet running to
   more than one sentence.
 
-```julia
-@testitem "README wording" tags=[:readme] begin
-    using EpiAwarePackageTools
-    root = pkgdir(MyPackage)
-    test_readme_placeholders(root)
-    test_readme_prose(root)
-    test_readme_bullets(root)
-end
-```
+A package can also call the checks from its own tests, for example to pass a non-default `banned` list.
 
 ## Eager option validation
 

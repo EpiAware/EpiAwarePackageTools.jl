@@ -17,15 +17,15 @@ concurrency:
 
 jobs:
   test:
-    uses: EpiAware/.github/.github/workflows/tests.yml@7fa15b7fee0889500d0f7070d01fc79700770fa8
+    uses: EpiAware/.github/.github/workflows/tests.yml@71983c1c783b3e7195a64ba2c34a6bb4c686c07f
     with:
       # The matrix this package tests on. Seeded, not managed: name your own
-      # value here and a resync keeps it (#73, #117). The lts leg runs
+      # value here and a resync keeps it. The lts leg runs
       # Pkg.test, which develops the package under test, so the [sources] pin
       # in test/Project.toml being a Pkg 1.11 feature costs it nothing; the
       # jet/ad/docs/benchmark environments that do need the pin are separate
       # jobs on the current release. A package pinning an unregistered
-      # dependency by git [sources] is seeded without lts instead (#410).
+      # dependency by git [sources] is seeded without lts instead.
       julia_versions: {{JULIA_TEST_VERSIONS}}
       # Collect coverage on the ubuntu leg that already runs the whole
       # suite and upload it, rather than running a second full suite just
@@ -34,5 +34,5 @@ jobs:
       # with silently missing coverage; that is org policy and is left at
       # the default rather than restated here.
       upload_coverage: true
-    secrets:
+{{TEST_TIMEOUT_LINE}}{{TEST_JULIA_THREADS_LINE}}    secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}{{DOWNGRADE_COMPAT_JOB}}

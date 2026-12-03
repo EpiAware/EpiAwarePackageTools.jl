@@ -64,18 +64,11 @@ top-level Benchmarks nav group.
 It reports what each backend costs on the package's own scenario set, and
 carries a short section on choosing between them.
 
-There used to be a second page, an `AD backends` tutorial under Getting started.
-It is retired.
-Its support table repeated the README's per-backend coverage badge row and the
-comparison page's own scenario coverage, and the rest was generic advice about
-using AD that belonged to no package in particular.
-
-Package pages across the org link to that page by its Documenter anchor,
-`@ref ad-backends`, so the anchor moved to the comparison page's
-`Choosing a backend` section rather than disappearing.
-A sync deletes the retired source, and warns when a package's own
-`docs/docs_config.jl` still registers it, because that file is package-owned and
-the sync cannot edit it.
+Package pages across the org link to that page by its Documenter anchor, `@ref ad-backends`.
+The anchor resolves to the comparison page's `Choosing a backend` section.
+The retired `AD backends` page no longer carries it.
+A sync deletes its source.
+It warns when a package's own `docs/docs_config.jl` still registers it, because that file is package-owned and the sync cannot edit it.
 
 ### [Where the page's numbers come from](@id ad-benchmark-numbers)
 
@@ -249,7 +242,18 @@ first whether the leg is genuinely slow or is hanging.
 ### Running the backends on another Julia version
 
 The backends run on Julia `1`.
-A package that supports an older Julia, such as the LTS, adds a second caller of its own beside the managed `ad.yaml`, which syncs leave alone.
+The `ad_julia_versions` input runs each backend on each listed version.
+
+```julia
+using EpiAwarePackageTools
+update("."; ad_julia_versions = ["1", "lts"])
+```
+
+The value is written as `julia_versions` in the caller's `with:` block and kept by later syncs that do not re-pass it.
+Coverage is uploaded from the first listed version only, so each per-backend flag still gets one report.
+When more than one version runs, each job name ends with the version, for example `ForwardDiff (Julia lts)`.
+
+A package can instead add a second caller of its own beside the managed `ad.yaml`, which syncs leave alone.
 It turns coverage off, so each per-backend flag still gets one report.
 
 ```yaml

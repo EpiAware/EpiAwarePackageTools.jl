@@ -81,3 +81,10 @@ It is opt-in, like the README prose checks: call it from the package's own tests
 ```julia
 test_docs_layout(pkgdir(MyPackage))
 ```
+
+[`test_docs_pages_in_sync`](@ref) checks that the managed `docs/pages.jl` matches what `update` would write from the current `docs/docs_config.jl`.
+A page added to the config between syncs is otherwise missing from the sidebar until the next sync.
+When the check fails, run `EpiAwarePackageTools.update(".")` and commit the regenerated `docs/pages.jl`.
+The managed quality testset runs it by default.
+A package switches it off with `docs_pages_in_sync = false` in its `qa_config.jl`.
+A package-owned `docs/pages.jl`, without the managed header, is skipped.

@@ -34,7 +34,7 @@ module Benchmarks
 import ..EpiAwarePackageTools: _require_pkg
 import Pkg
 
-export flatten_asv, asv_comment, compare_comment, run_suite
+export flatten_asv, asv_comment, compare_comment, run_suite, min_merge
 export fmt_time, fmt_ratio
 export git_sources, unregistered_sources, bootstrap_sources_registry
 
@@ -42,7 +42,7 @@ export git_sources, unregistered_sources, bootstrap_sources_registry
 
 # Resolve JSON3 / BenchmarkTools at call time so they are not hard
 # dependencies. Calls go through `invokelatest` (newer world age); shared
-# `_require_pkg` is defined once in the parent module (#58).
+# `_require_pkg` is defined once in the parent module.
 function _json3()
     return _require_pkg("0f8b85d8-7281-11e9-16c2-39a750bddbf1", "JSON3")
 end
@@ -575,16 +575,61 @@ function run_suite(
     return results
 end
 
+# ---- interleaved rounds ----------------------------------------------------
+
+# Combine `a` and `b`, two result nodes of the same shape, keeping the trial
+# with the smaller minimum time at every leaf. A leaf present in only one of
+# them is kept as it is.
+function _min_node(BT, a, b)
+    if a isa BT.BenchmarkGroup && b isa BT.BenchmarkGroup
+        out = BT.BenchmarkGroup(copy(a.tags), Dict{Any, Any}())
+        for k in union(keys(a.data), keys(b.data))
+            out.data[k] = if haskey(a.data, k) && haskey(b.data, k)
+                _min_node(BT, a.data[k], b.data[k])
+            else
+                get(a.data, k, get(b.data, k, nothing))
+            end
+        end
+        return out
+    end
+    ta = Base.invokelatest(BT.time, Base.invokelatest(minimum, a))
+    tb = Base.invokelatest(BT.time, Base.invokelatest(minimum, b))
+    return tb < ta ? b : a
+end
+
+"""
+    min_merge(out_file, in_files)
+
+Merge the BenchmarkTools result files `in_files`, one per round, into
+`out_file`, keeping at each benchmark the trial with the smallest minimum time.
+
+The interleaved benchmark workflow (`benchmark_interleaved = true`) runs the
+base and the pull request revision alternately on one runner for several
+rounds, then merges the rounds of each revision with this function. The
+minimum is the estimator [`compare_comment`] already uses, so a round disturbed
+by a noisy neighbour does not move the result. `BenchmarkTools` must be
+available.
+"""
+function min_merge(
+        out_file::AbstractString, in_files::AbstractVector{<:AbstractString}
+    )
+    isempty(in_files) && error("min_merge needs at least one results file")
+    BT = _benchmarktools()
+    groups = [Base.invokelatest(BT.load, f)[1] for f in in_files]
+    merged = reduce((a, b) -> _min_node(BT, a, b), groups)
+    Base.invokelatest(BT.save, out_file, merged)
+    return out_file
+end
+
 # ---- unregistered `[sources]` bootstrap ------------------------------------
 
 # benchpkg installs the benchmarked package into its own temp project, and
 # Pkg only honours `[sources]` of the *active* project — so a git-pinned,
 # unregistered dependency fails there with "<Dep> has no known versions!"
-# (#216). Registries are depot-level (visible everywhere), so the fix is a
+# Registries are depot-level (visible everywhere), so the fix is a
 # throwaway registry of the pinned revisions, built by
 # [`bootstrap_sources_registry`] via `LocalRegistry` (lazily loaded). Path
-# sources resolve relative to the environment or are staged in place
-# (#125), and are not registered. No-op when `[sources]` has only those.
+# sources resolve relative to the environment or are staged in place, and are not registered. No-op when `[sources]` has only those.
 
 """
 The scratch registry the benchmark CI bootstraps into the runner's depot.
@@ -681,7 +726,7 @@ Each pin is cloned at its `rev` and registered with `LocalRegistry` (loaded
 at call time) into `<depot>/registries/<registry_name>`, without pushing
 anywhere. Registries are depot-level, so the dependency then resolves *by
 name* in every environment on that machine, including the temp project
-`benchpkg` builds (#216).
+`benchpkg` builds.
 
 Any existing `<registry_name>` registry in `depot` is removed first, every
 call: a scratch registry restored from a CI cache is stale by construction
@@ -709,14 +754,14 @@ function bootstrap_sources_registry(
     # (not real absence) is what keeps a stale entry from masking a moved
     # pin as already registered.
     sources = unregistered_sources(project; ignore_registry = registry_name)
-    # A pin a real registry already knows can't be honoured (#216); warn
+    # A pin a real registry already knows can't be honoured; warn
     # rather than silently pretend it took effect.
     for s in git_sources(project)
         any(u -> u.name == s.name, sources) && continue
         @warn "the [sources] pin on $(s.name) (a registered package) is " *
             "ignored by the benchmark environment, which resolves the " *
             "registered version rather than the pinned revision " *
-            "\"$(s.rev)\" at $(s.url) (#216)"
+            "\"$(s.rev)\" at $(s.url)"
     end
     # Unconditional, before the early return: see docstring for why.
     rm(registry; recursive = true, force = true)

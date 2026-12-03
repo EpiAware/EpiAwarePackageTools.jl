@@ -12,6 +12,7 @@ using EpiAwarePackageTools.Benchmarks: compare_comment
 const BACKEND_ORDER = [
     "ForwardDiff", "ReverseDiff (tape)", "Mooncake reverse",
     "Mooncake forward", "Enzyme reverse", "Enzyme forward",
+    "Enzyme reverse (runtime)", "Enzyme forward (runtime)", "Reactant",
 ]
 
 pr_file, base_file, out_file = ARGS[1], ARGS[2], ARGS[3]

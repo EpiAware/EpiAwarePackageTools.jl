@@ -14,3 +14,11 @@
 #
 # Or write your own predicate. Leaving this file with no `JET_REPORT_FILTER`
 # keeps the strict default (fail on any report).
+
+# On Julia 1.12 the `@testset` expansion in the kit's own check functions makes
+# JET report `copy!(::Random.TaskLocalRNG, ::Nothing)` from the Test stdlib.
+# The `Nothing` branch of `tls_seed` is never taken there, so the report is
+# not about this package's code. Julia 1.10 and 1.13 do not report it.
+const JET_REPORT_FILTER = r -> !occursin(
+    "copy!(::Random.TaskLocalRNG, ::Nothing)", sprint(show, r)
+)

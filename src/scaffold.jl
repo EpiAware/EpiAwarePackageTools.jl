@@ -57,12 +57,12 @@ const SCAFFOLD_TEMPLATES = Template[
     Template(".gitattributes", ".gitattributes", true, false),
     # Scopes TestItemRunner's discovery to the package's own `test/` tree, so
     # a nested worktree checked out under the root cannot inject test items or
-    # shadow a same-named `@testsnippet` (#191).
+    # shadow a same-named `@testsnippet`.
     Template("JuliaTestItems.toml", "JuliaTestItems.toml", true, false),
     # NOTE: `.gitignore` is not in this list. It is managed between markers
     # (see `_apply_gitignore`) so a package's own ignore-rule additions below
     # the managed block survive `update`, rather than being copied verbatim
-    # and clobbered on the next sync (#65).
+    # and clobbered on the next sync.
     Template(".secrets.baseline", ".secrets.baseline", true, false),
     Template("codecov.yml", "codecov.yml", true, true, :ad_only),
     Template("codecov.noad.yml", "codecov.yml", true, false, :noad_only),
@@ -207,7 +207,7 @@ const SCAFFOLD_TEMPLATES = Template[
         "test/ad/runtests.jl", "test/ad/runtests.jl", true, false,
         :ad_only
     ),
-    # A named-filter diagnostic runner, thin over `run_selected` (#384): fast
+    # A named-filter diagnostic runner, thin over `run_selected`: fast
     # iteration on one scenario/backend without the full per-backend suite.
     Template(
         "test/ad/run_selected.jl", "test/ad/run_selected.jl", true, true,
@@ -230,7 +230,7 @@ const SCAFFOLD_TEMPLATES = Template[
     # package extends it. `docs/pages.jl` is not in this list: like
     # `.gitignore`, it needs bespoke merge logic (`_apply_pages`) rather than
     # a plain overwrite-or-preserve template, since overwriting a bespoke nav
-    # would delete a package's real docs navigation (#170/#328/#354).
+    # would delete a package's real docs navigation.
     Template("docs/make.jl", "docs/make.jl", true, true),
     # The per-subprocess heavy-tutorial runner `make.jl` shells out to.
     Template(
@@ -311,7 +311,7 @@ const SCAFFOLD_TEMPLATES = Template[
     # `getting-started/index.md`, which `update` asks the package to move
     # here instead. Docs about the kit itself are not seeded here: they
     # describe the kit, not the adopting package, so they live on the kit's
-    # own site (#194).
+    # own site.
     Template(
         "docs/src/tutorials/index.md",
         "docs/src/tutorials/index.md", false, true
@@ -378,8 +378,9 @@ const SCAFFOLD_TEMPLATES = Template[
     ),
 ]
 
-# Managed paths the kit has retired (#185): `update` used to leave a dropped
-# template behind, so adopters kept dead infra no workflow invokes. Retiring is
+# Managed paths the kit has retired. Without this list `update` would leave a
+# dropped template behind, and adopters would keep dead infra no workflow
+# invokes. Retiring is
 # one-way — a path listed here is removed on sync and never written again, so
 # it must not be (or contain) a live template destination, which the scaffold
 # tests enforce. An entry may be a file or a directory.
@@ -407,7 +408,7 @@ const RETIRED_PATHS = String[
     ".github/workflows/claude-code-review.yml",
 ]
 
-# --- stale package-owned prose (#328) ---------------------------------------
+# --- stale package-owned prose ---------------------------------------
 #
 # A sync converges the managed files and says nothing about the package's own
 # docs, so prose describing the old standard survives every sync and nothing
@@ -514,7 +515,7 @@ function _stale_prose_gap(target_dir::AbstractString)
         "package-owned docs describe a standard this kit has retired: ",
         join(hits, "; "),
         ". A sync converges the managed files only, so this prose is yours ",
-        "to update (kit#328)."
+        "to update."
     )
 end
 
@@ -579,17 +580,15 @@ const WORKFLOWS_ORG = "EpiAware"
 # The single source of truth for the Runic bound, feeding the
 # `.pre-commit-config.yaml` hook `additional_dependencies` spec, the
 # `runic_version` input the `pre-commit.yaml` caller passes to
-# `runic-check.yml`, and the Runic compat entry of the test environment and
-# of the isolated `test/formatter` environment.
+# `runic-check.yml`, and the Runic compat entry of the isolated
+# `test/formatter` environment, the only environment that runs Runic.
 #
 # A floor, not an exact pin: the release whose style the managed trees carry.
 # Every environment resolves the newest Runic at or above it, so a Runic
-# release reaches every package without a lockstep bump of four files in
+# release reaches every package without a lockstep bump of three files in
 # every repo, and Dependabot has nothing to move in the formatter
-# environment. The downgrade job floors the test environment to exactly this
-# release, so the floor has to be one that formats the trees the way they
-# are committed. A Runic release that changes layout therefore moves the
-# floor here, alongside the reformat that goes with it.
+# environment. A Runic release that changes layout moves the floor here,
+# alongside the reformat that goes with it.
 #
 # The cost is that two environments built at different times around such a
 # release can hold different Runic versions, so one check disagrees with the
@@ -605,19 +604,17 @@ const _RUNIC_VERSION = "1.10"
 # itself, so tracked separately from `_RUNIC_VERSION`.
 const _RUNIC_PRE_COMMIT_REV = "v2.2.0"
 
-# --- the Julia floor (#246, #410) -------------------------------------------
+# --- the Julia floor -------------------------------------------
 #
 # `[sources]` is a Pkg 1.11 feature. On 1.10 it is silently ignored rather than
 # an error, so Pkg resolves whatever a registry carries instead of the pin, and
 # a job there exercises something other than what it claims to.
 #
-# That used to bind every adopter, because the managed test environment pinned
-# the then-unregistered kit to `main` by git `[sources]`. The kit is registered
-# in General now, so a managed environment depends on it through an ordinary
-# `[compat]` bound and nothing in the standard needs 1.11 (#361). Raising a
-# package's user-facing `[compat] julia` on that basis was raising it for a
-# reason internal to the kit's own release process, so the floor is no longer
-# enforced by default.
+# The kit is registered in General, so a managed environment depends on it through an ordinary
+# `[compat]` bound and nothing in the standard needs 1.11. Raising a
+# package's user-facing `[compat] julia` on that basis would be for a reason
+# internal to the kit's own release process, so the floor is not enforced by
+# default.
 #
 # It still binds a package with an unregistered `[sources]` pin of its own — an
 # ecosystem sibling awaiting registration — which is what the
@@ -637,7 +634,7 @@ const _JULIA_COMPAT_SOURCES = "1.11, 1.12"
 # The `julia_versions` matrix for the `tests.yml` caller: the reusable's own
 # default, `lts` included. The kit is registered and its `[compat] julia`
 # reaches 1.10, so the managed test environment resolves on lts like any other
-# leg, and the standard tests what the org supports (#410).
+# leg, and the standard tests what the org supports.
 #
 # The lts leg is a `Pkg.test` run (`julia-actions/julia-runtest`), which
 # develops the package under test itself, so the `[sources]` path pin in
@@ -647,7 +644,7 @@ const _JULIA_COMPAT_SOURCES = "1.11, 1.12"
 # this matrix.
 #
 # Seeded rather than managed (`_WITH_SEED_DEFAULT_KEYS`): which versions to
-# test is the package's call (#73, #117), so an adopter naming its own matrix
+# test is the package's call, so an adopter naming its own matrix
 # keeps it across a resync.
 const _JULIA_TEST_VERSIONS = "'[\"1\", \"lts\", \"pre\"]'"
 
@@ -666,10 +663,10 @@ function _julia_test_versions(unregistered_sources::Bool)
 end
 
 # The `julia_version` for the `downgrade.yml` caller, overriding its own
-# default `'1.10'` (#115).
+# default `'1.10'`.
 #
 # Not about what the kit supports — its compat reaches 1.10, and the `tests.yml`
-# matrix runs an lts leg (#410). This job is different in kind: it resolves
+# matrix runs an lts leg. This job is different in kind: it resolves
 # every dependency at the lowest version its `[compat]` admits, so the version
 # it runs on has to be one where that floor-resolved environment still loads.
 # JET publishes nothing for 1.11 beyond 0.9.19/0.9.20, which need JuliaSyntax
@@ -680,8 +677,8 @@ const _JULIA_DOWNGRADE_VERSION = "'1'"
 
 # The Julia versions a `test.yaml` caller names that sit below the floor: an
 # `lts` entry or an explicit `1.10`/older. A package may pick its own matrix
-# (#73), but under `unregistered_sources` such a leg silently ignores the pins
-# the package depends on, so it is never left unremarked (#246).
+#, but under `unregistered_sources` such a leg silently ignores the pins
+# the package depends on, so it is never left unremarked.
 function _julia_versions_below_floor(content::AbstractString)
     below = String[]
     for m in eachmatch(r"(?m)^[ \t]*julia_versions?:[ \t]*(\S.*?)[ \t]*$", content)
@@ -721,9 +718,9 @@ end
 # workflow file each managed caller wraps in `<org>/.github`. Every entry is
 # the newest commit that touched that file, not the `.github` repo head: a
 # repo-head seed pins a caller to a commit that changed some other workflow,
-# so the pin says nothing about the workflow it names (#425).
+# so the pin says nothing about the workflow it names.
 #
-# Seeding per workflow replaces the single shared seed of #186, which drifted
+# Seeding per workflow avoids a single shared seed, which would drift
 # behind on some callers and not others precisely because a workflow that
 # post-dated the shared seed had to carry its own newer ref anyway
 # (`registrability.yml`, `release-nudge.yml`, `runic-check.yml`).
@@ -741,34 +738,36 @@ end
 # here, so refresh both together.
 const _REUSABLE_SEED_REFS = Dict{String, String}(
     "ad.yml" =>
-        "24fcf1ef918d135df4a0675f57db15f6d572fd66",  # pragma: allowlist secret
+        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
     "cancel-on-close.yml" =>
-        "6d4e35e2515f947acbf7d2a683cbf02b341005c7",  # pragma: allowlist secret
+        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
     "docs-preview-cleanup.yml" =>
-        "42a0501ccacefbfc2f2eeca640714a19c50bfe58",  # pragma: allowlist secret
+        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
     "documentation.yml" =>
-        "a039a6060ed897a8dc4fc724ccb3c9fca2c49a2f",  # pragma: allowlist secret
+        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
     "downgrade.yml" =>
-        "6b91a6c050b9c8483f522e2b246a5f6ef517cda0",  # pragma: allowlist secret
+        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
     # `downstream.yaml` tracked `@main` from its first commit, alone among the
-    # callers and with nothing recording why (#425). Pinned here for the same
+    # callers and with nothing recording why. Pinned here for the same
     # reason as the rest: a floating ref means an org-side edit reaches every
     # adopter untested, and Dependabot cannot bump a branch ref, so it was the
     # one caller nothing kept current.
     "downstream.yml" =>
-        "9ce4fa12fcf98d2eb2e570739185f7f3e1c31bf0",  # pragma: allowlist secret
+        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
     "registrability.yml" =>
-        "24c8d984a679b1d46c1c04afc9ea5cdecaa1730d",  # pragma: allowlist secret
+        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
     "release-nudge.yml" =>
-        "a4e9e60c0ace848d21b6cf931d6a66414fc3bdd5",  # pragma: allowlist secret
+        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
     "runic-check.yml" =>
-        "0cd39d03a53c2561d36256f5cbbd4fd5ce31355b",  # pragma: allowlist secret
+        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
+    "template-sync.yml" =>
+        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
     "tagbot.yml" =>
-        "9692b37b9127099d9c1a51db5034a084edaeb56e",  # pragma: allowlist secret
+        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
     "tests.yml" =>
-        "7fa15b7fee0889500d0f7070d01fc79700770fa8",  # pragma: allowlist secret
+        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
     "version-pr-reaper.yml" =>
-        "a6d230a9b2338d2802d8876f9e8b5377489dcdb6",  # pragma: allowlist secret
+        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
 )
 
 # The seed ref for `workflow`, erroring rather than inventing one: a caller
@@ -789,7 +788,7 @@ const KIT_NAME = "EpiAwarePackageTools"
 const KIT_UUID = "7aaea248-0d11-4a0d-a7dc-86da30abb951"
 
 # The `[compat]` bound a managed environment carries on the kit, now that it is
-# registered in General (#361). Kept in step with the kit's own `version`: a
+# registered in General. Kept in step with the kit's own `version`: a
 # template binding introduced in this minor must not resolve against an earlier
 # release, and under 0.x semver a minor is a breaking bump. The test suite
 # asserts the two agree, so a release bump has to move this too.
@@ -811,7 +810,7 @@ const KIT_UUID = "7aaea248-0d11-4a0d-a7dc-86da30abb951"
 # That is the whole trade: a transient by-hand failure, against blocking the
 # ecosystem's migration on a release. Tighten to a single minor if a template
 # ever comes to depend on a new binding from a job that actually runs.
-const KIT_COMPAT = "0.3, 0.4"
+const KIT_COMPAT = "0.4, 0.5"
 
 # The SPDX licence identifiers a package may select, each backed by a bundled
 # `templates/LICENSE.<spdx>` file carrying `{{YEAR}}`/`{{HOLDER}}` placeholders.
@@ -855,7 +854,7 @@ end
 
 # Reject an unsupported `license` eagerly, naming the value and the valid set,
 # rather than letting it propagate into a substitution that fails later with no
-# reference back to the bad input (#310). The reference implementation
+# reference back to the bad input. The reference implementation
 # `test_option_validation` fuzzes against; extend a new option-accepting entry
 # point the same way.
 function _validate_license(license::AbstractString)
@@ -956,7 +955,7 @@ end
 
 Recover a persisted reviewer handle from an already-scaffolded repo so a
 resync (`update` with no `reviewer` kwarg) keeps it instead of reverting to
-the org placeholder (#72).
+the org placeholder.
 
 CODEOWNERS is managed and the scheduled template-sync never re-passes
 `reviewer`, so the handle is read back from the destination, as
@@ -983,7 +982,7 @@ end
 
 Recover the docs-hosting choice from an already-scaffolded repo so a resync
 (`update` with no `docs_subdomain` kwarg) keeps it instead of silently
-reverting a subdomain-hosted package to project-pages (#123).
+reverting a subdomain-hosted package to project-pages.
 
 The managed `docs/make.jl` carries the resolved `deploy_url` literal: a quoted
 host means the custom-subdomain path, a bare `nothing` means project-pages.
@@ -1030,9 +1029,9 @@ end
 # offline-tolerant: a checkout without a fetched gh-pages ref (a shallow
 # single-branch CI clone, say) yields `nothing`, so a repo with no custom
 # domain keeps the project-pages default — this never changes existing
-# behaviour there. For the recovery to fire in the scheduled template-sync,
-# that workflow must `git fetch origin gh-pages` first (see
-# `template-sync.yaml`); a maintainer's local checkout usually already has it.
+# behaviour there. The scheduled template-sync runs in a CI checkout, so the shared reusable
+# it calls must fetch `origin gh-pages` for the recovery to fire; a
+# maintainer's local checkout usually already has it.
 function _gh_pages_cname(target_dir::AbstractString)
     for ref in ("gh-pages", "origin/gh-pages")
         host = try
@@ -1050,7 +1049,7 @@ end
 
 Recover a persisted Zenodo DOI and badge id from an already-scaffolded
 repo so a resync (`update` with no `doi`/`zenodo_badge` kwargs) keeps an
-adopter's DOI badge instead of stripping it (#161).
+adopter's DOI badge instead of stripping it.
 
 The README "License & DOI" badge cell is fully managed and re-rendered
 on every sync, but `doi`/`zenodo_badge` default to `nothing` and the
@@ -1145,9 +1144,58 @@ function _package_and_repo(
     )
     pkg = package === nothing ?
         _project_string(joinpath(target_dir, "Project.toml"), "name") : package
-    rp = repo === nothing ?
-        (pkg === nothing ? nothing : string(org, "/", pkg, ".jl")) : repo
+    rp = repo
+    # With no `repo` passed, recover the committed slug so a package hosted
+    # outside `org` keeps its badges and links on a bare resync.
+    rp === nothing && (rp = _detect_repo(target_dir))
+    rp === nothing && pkg !== nothing && (rp = string(org, "/", pkg, ".jl"))
     return (pkg, rp)
+end
+
+# The `owner/name` slug a GitHub URL points at, or `nothing`.
+function _github_slug(url::AbstractString)
+    m = match(
+        r"github\.com[:/]+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#\s]|$)",
+        url
+    )
+    return m === nothing ? nothing : String(something(m.captures[1]))
+end
+
+"""
+    _detect_repo(target_dir)
+
+Recover the `owner/name` repository slug from an already-scaffolded repo, so a
+resync (`update` with no `repo` kwarg) does not rewrite every badge and link
+to `<org>/<Package>.jl` for a package hosted elsewhere.
+
+The managed README test badge is read first, since it names the upstream
+repository even in a fork clone. A repo with no badge falls back to the
+`origin` git remote. Returns `nothing` when neither names a GitHub
+repository.
+"""
+function _detect_repo(target_dir::AbstractString)
+    readme = joinpath(target_dir, "README.md")
+    if isfile(readme)
+        m = match(
+            r"https://github\.com/([^/\s)]+/[^/\s)]+)/actions/workflows/test\.ya?ml",
+            read(readme, String)
+        )
+        m === nothing || return String(something(m.captures[1]))
+    end
+    ispath(joinpath(target_dir, ".git")) || return nothing
+    url = try
+        strip(
+            readchomp(
+                pipeline(
+                    Cmd(`git remote get-url origin`; dir = target_dir);
+                    stderr = devnull
+                )
+            )
+        )
+    catch
+        ""
+    end
+    return _github_slug(url)
 end
 
 """
@@ -1196,7 +1244,7 @@ into a template:
   - `doi` / `zenodo_badge` — an optional Zenodo DOI and badge id; when both are
     given a DOI badge is added to the README "License & DOI" cell. Both default
     to `nothing`, in which case any DOI badge already committed to the README is
-    recovered and preserved (`#161`). Passing either supplies or overrides it.
+    recovered and preserved. Passing either supplies or overrides it.
   - `docs_timeout` — an optional docs-build job timeout in minutes for the
     managed `document.yaml` caller. Default `nothing`, which renders no `with:`
     block so the reusable's own default (45 min) applies. A package-owned
@@ -1209,6 +1257,71 @@ into a template:
     into the caller's `with:` block survives a later resync that does not
     re-pass it (see `_preserve_caller_with_inputs`). The reusable ref the
     caller is pinned to must declare a `timeout_minutes` input.
+  - `downgrade_timeout` — an optional job timeout in minutes for the opt-in
+    `downgrade-compat` job in `test.yaml`. Default `nothing` renders no
+    `timeout_minutes`, so the reusable's own default applies. Survives a resync
+    that does not re-pass it, as `ad_timeout` does.
+    The reusable ref the caller is pinned to must declare a `timeout_minutes`
+    input.
+  - `test_timeout` — an optional job timeout in minutes for each leg of the
+    `test` job in `test.yaml`. Default `nothing` renders no `timeout_minutes`,
+    so the reusable's own default applies. Survives a resync that does not
+    re-pass it, as `ad_timeout` does.
+    The reusable ref the caller is pinned to must declare a `timeout_minutes`
+    input.
+  - `test_julia_threads` / `ad_julia_threads` — an optional `julia_threads`
+    input for the `test.yaml` and `ad.yaml` callers. Default `nothing`
+    renders nothing, leaving the thread count unset. Survives a resync as above.
+    The reusable ref the caller is pinned to must declare a `julia_threads`
+    input.
+  - `ad_julia_versions` — an optional list of Julia versions for the managed
+    `ad.yaml` caller, as a vector of strings or a single string, for example
+    `["1", "lts"]`. Each backend then runs on each version, with coverage
+    from the first. Default `nothing` renders nothing, so the reusable's own
+    default (Julia `1`) applies. Survives a resync as above.
+    The reusable ref the caller is pinned to must declare a `julia_versions`
+    input.
+  - `benchmark_julia_version` — the Julia version the managed benchmark
+    workflows run on (`BENCHMARK_JULIA_VERSION`). Default `"1"`, or the value
+    committed in the workflow.
+  - `benchmark_threads` — `JULIA_NUM_THREADS` for the benchmark workflows.
+    Default `1`, or the value committed in the workflow.
+  - `benchmark_layout` — how the pull request comparison runs.
+    `"interleaved"` (default) runs base and pull request in one job, each in
+    a fresh process from its own checkout, alternating for several rounds and
+    keeping the minimum of each. `"separate"` runs each revision in its own
+    job, for suites too slow for one job. Recovered from the committed
+    `benchmark.yaml`.
+  - `benchmark_split` — how the interleaved layout spreads the suite over a
+    matrix. `"groups"` (default) gives each top-level benchmark group its own
+    runner, `"none"` runs the whole suite in one job. Recovered from the
+    committed `benchmark.yaml`.
+  - `benchmark_rounds` — the rounds of the interleaved comparison. Default
+    `2`, or the committed value. Unused with the `"separate"` layout.
+  - `benchmark_history_tags` — how many of the newest tags
+    `benchmark-history.yaml` benchmarks besides the pushed commit. Default `5`,
+    or the committed value.
+  - `ad_shards` — an optional `Dict` of backend key => shard count, rendered as
+    the caller's `shards:` input (a count above 1 splits that backend's job,
+    and the reusable sets `AD_SHARD=k/n` on each part, which `run_selected`
+    and `test_working_backend` honour). Default empty, which renders nothing.
+    The committed value is recovered on a bare resync. To remove sharding,
+    delete the `shards:` line from `ad.yaml`. The reusable ref must declare a
+    `shards` input.
+  - `ad_backends` — the AD backends to turn on, a vector of keys (or a
+    comma-separated string) from the kit's catalogue: `forwarddiff`,
+    `reversediff`, `reversediff_compiled`, `enzyme_forward`, `enzyme_reverse`,
+    `enzyme_forward_runtime`, `enzyme_reverse_runtime`, `mooncake_reverse`,
+    `mooncake_forward` and `reactant` (which
+    DifferentiationInterface cannot differentiate yet, so its job fails and
+    a warning says so). It drives the README coverage table, the
+    `codecov.yml` flags, the `ad.yaml` jobs and the seeded `ADFixtures`. The
+    default for a never-scaffolded package is every backend except `reactant`
+    and the two `*_runtime` Enzyme variants. With none passed, the set committed
+    in `ad.yaml` is kept, so a bare `update` never changes it, and a backend
+    added to the catalogue later stays off until the package lists it. plain
+    `enzyme_*` uses `Enzyme.Forward`/`Enzyme.Reverse`; the `*_runtime` keys use
+    `Enzyme.set_runtime_activity`. Unknown keys and an empty list error.
 
 Returns a `NamedTuple` of `placeholder => value` pairs (plus `LICENSE`, the
 resolved SPDX identifier).
@@ -1227,7 +1340,29 @@ function scaffold_inputs(
         doi::Union{Nothing, AbstractString} = nothing,
         zenodo_badge::Union{Nothing, AbstractString} = nothing,
         docs_timeout::Union{Nothing, Integer} = nothing,
-        ad_timeout::Union{Nothing, Integer} = nothing
+        ad_timeout::Union{Nothing, Integer} = nothing,
+        downgrade_timeout::Union{Nothing, Integer} = nothing,
+        test_timeout::Union{Nothing, Integer} = nothing,
+        test_julia_threads::Union{Nothing, Integer, AbstractString} = nothing,
+        ad_julia_threads::Union{Nothing, Integer, AbstractString} = nothing,
+        ad_julia_versions::Union{
+            Nothing, AbstractString, AbstractVector{<:AbstractString},
+        } = nothing,
+        benchmark_julia_version::Union{Nothing, AbstractString} = nothing,
+        benchmark_threads::Union{Nothing, Integer} = nothing,
+        benchmark_layout::Union{Nothing, AbstractString} = nothing,
+        benchmark_split::Union{Nothing, AbstractString} = nothing,
+        benchmark_rounds::Union{Nothing, Integer} = nothing,
+        benchmark_history_tags::Union{Nothing, Integer} = nothing,
+        ad_backends::Union{Nothing, AbstractString, AbstractVector} = nothing,
+        ad_shards::Union{Nothing, AbstractDict} = nothing
+    )
+    # The AD backends the package turns on. With none passed, the
+    # committed set is recovered from `ad.yaml` so a bare sync is idempotent;
+    # a never-scaffolded target gets the default set.
+    ad_bs = _ad_select_backends(
+        ad_backends !== nothing ? ad_backends :
+            something(_detect_ad_backends(target_dir), _ad_default_backend_keys())
     )
     # Keep whatever licence the repo declares, so a bare sync cannot reset a
     # non-MIT adopter's badge to the default.
@@ -1247,7 +1382,7 @@ function scaffold_inputs(
     # org, so with no handle those owners are left empty rather than producing
     # PRs that error with "can't assign <org> as a reviewer". With no
     # `reviewer` passed, any handle persisted in the destination is recovered
-    # so a scheduled resync stays idempotent (#72); `reviewer = ""` still omits.
+    # so a scheduled resync stays idempotent; `reviewer = ""` still omits.
     resolved_reviewer = reviewer === nothing ? _detect_reviewer(target_dir) :
         reviewer
     has_reviewer = resolved_reviewer !== nothing && !isempty(resolved_reviewer)
@@ -1266,7 +1401,7 @@ function scaffold_inputs(
             "\"\n"
         ) : ""
     # A user/bot handle or empty, never the bare org: assigning an org fails
-    # the update-existing-PR path with `replaceActorsForAssignable` (#122). So
+    # the update-existing-PR path with `replaceActorsForAssignable`. So
     # not `{{REVIEWER}}`, which is the org placeholder when none was given.
     assignee_default = has_reviewer ? resolved_reviewer : ""
     yr = year === nothing ? Dates.year(Dates.now()) : year
@@ -1283,7 +1418,7 @@ function scaffold_inputs(
     #
     # With no explicit value the committed choice is recovered so a resync
     # never reverts a subdomain-hosted package and serves a CSS-less site
-    # (#123). Only a never-scaffolded target falls back to the default: the kit
+    #. Only a never-scaffolded target falls back to the default: the kit
     # dogfoods its own subdomain, every other package gets project-pages.
     ds = if docs_subdomain !== nothing
         docs_subdomain
@@ -1295,7 +1430,7 @@ function scaffold_inputs(
     docs_deploy_url = _docs_deploy_url(docs_sub)
     docs_url = _docs_url(rp, docs_sub)
     # Recover any DOI persisted in the README badge block so a scheduled
-    # resync keeps it instead of stripping it (#161).
+    # resync keeps it instead of stripping it.
     resolved_doi, resolved_zenodo = if doi === nothing && zenodo_badge === nothing
         _detect_doi(target_dir)
     else
@@ -1307,7 +1442,7 @@ function scaffold_inputs(
     is_kit = pkg == KIT_NAME
     kit_dep = is_kit ? "" : string(KIT_NAME, " = \"", KIT_UUID, "\"\n")
     # The kit is registered in General, so a managed environment bounds it in
-    # `[compat]` rather than pinning it by git `[sources]` (#361).
+    # `[compat]` rather than pinning it by git `[sources]`.
     kit_compat = is_kit ? "" : string(KIT_NAME, " = \"", KIT_COMPAT, "\"\n")
     # `test/ad/Project.toml` has no `[compat]` table of its own, so there the
     # bound brings its own section header. Written as a tail on the preceding
@@ -1316,53 +1451,66 @@ function scaffold_inputs(
     # way this renders.
     kit_compat_section = is_kit ? "" :
         string("\n\n[compat]\n", KIT_NAME, " = \"", KIT_COMPAT, "\"")
-    # How the scheduled template-sync loads the kit before `update(".")`: the
-    # kit syncs from its own checked-out project, every other package pulls the
-    # kit's newest `main` into a throwaway env. Deliberately `main` rather than
-    # the released version even though the kit is registered (#361): a
-    # scheduled sync should apply the newest standard, not the last tag. This
-    # is a throwaway env in a workflow, not a declared dependency, so it is not
-    # the git pin #361 is about. Here rather than in the template because it
-    # shares the `is_kit` split above.
-    sync_install = is_kit ?
-        "Pkg.activate(\".\"); Pkg.instantiate()" :
-        string(
-            "Pkg.activate(; temp = true); Pkg.add(url = ",
-            "\"https://github.com/", WORKFLOWS_ORG, "/", KIT_NAME,
-            ".jl\", rev = \"main\")"
-        )
+    bench_opts = _benchmark_options(
+        target_dir, benchmark_julia_version, benchmark_threads,
+        benchmark_layout, benchmark_split, benchmark_rounds,
+        benchmark_history_tags
+    )
     # The managed `.gitignore` tracks the package's tutorial subdir, and the
     # ad=true `codecov.yml` gate holds the status notification until all flag
     # uploads (unit + one per AD backend) are in.
     tutorials_subdir = _tutorials_subdir(target_dir)
-    ad_build_count = string(length(_AD_BACKENDS) + 1)
+    # Codecov counts one upload per shard, plus the unit upload.
+    ad_shard_map = _ad_resolve_shards(
+        ad_shards === nothing ? _detect_ad_shards(target_dir) : ad_shards,
+        ad_bs; explicit = ad_shards !== nothing
+    )
+    ad_build_count = string(
+        1 + sum(get(ad_shard_map, b.tag, 1) for b in ad_bs)
+    )
     return (
         PACKAGE = pkg, UUID = uuid, ADFIXTURES_UUID = adfix_uuid,
         AUTHORS = auth, HOLDER = hold, ORG = org, REPO = rp,
         REVIEWER = rev, YEAR = string(yr), LICENSE = license,
         DOCS_DEPLOY_URL = docs_deploy_url, DOCS_URL = docs_url,
-        DOCS_TIMEOUT_WITH = _docs_timeout_with(docs_timeout),
+        DOCS_TIMEOUT_WITH = _docs_timeout_with(
+            docs_timeout; split_deploy = _docs_split_deploy(target_dir)
+        ),
         AD_TIMEOUT_LINE = _ad_timeout_line(ad_timeout),
+        DOWNGRADE_TIMEOUT_LINE = _downgrade_timeout_line(downgrade_timeout),
+        TEST_TIMEOUT_LINE = _test_timeout_line(test_timeout),
+        TEST_JULIA_THREADS_LINE = _julia_threads_line(test_julia_threads),
+        AD_JULIA_THREADS_LINE = _julia_threads_line(ad_julia_threads),
+        AD_JULIA_VERSIONS_LINE = _ad_julia_versions_line(ad_julia_versions),
+        AD_SHARDS_LINE = _ad_shards_line(ad_shard_map),
         DOI = resolved_doi, ZENODO_BADGE = resolved_zenodo,
         TUTORIALS_SUBDIR = tutorials_subdir, AD_BUILD_COUNT = ad_build_count,
-        AD_CODECOV_FLAGS = _ad_codecov_flags(target_dir),
-        AD_BACKENDS_JSON = _ad_backends_json(),
-        AD_BACKEND_PACKAGES = _ad_backend_packages(),
-        AD_BACKEND_ENTRIES = _ad_backend_entries(),
-        AD_SCENARIO_TESTITEMS = _ad_scenario_testitems(),
+        AD_CODECOV_FLAGS = _ad_codecov_flags(target_dir, ad_bs),
+        AD_BACKENDS_JSON = _ad_backends_json(ad_bs),
+        AD_BACKEND_PACKAGES = _ad_backend_packages(ad_bs),
+        AD_BACKEND_DEPS = _ad_backend_deps(ad_bs),
+        AD_ADTYPES_IMPORTS = _ad_adtypes_imports(ad_bs),
+        AD_BACKEND_ENTRIES = _ad_backend_entries(ad_bs),
+        AD_SCENARIO_TESTITEMS = _ad_scenario_testitems(ad_bs),
+        AD_BACKEND_TAGS = join((b.tag for b in ad_bs), _AD_BACKEND_KEYS_SEP),
         CODEOWNERS_LINE = codeowners_line,
         DEPENDABOT_REVIEWERS = dependabot_reviewers,
         ASSIGNEE_DEFAULT = assignee_default,
         KIT_DEP_LINE = kit_dep, KIT_COMPAT_LINE = kit_compat,
         KIT_COMPAT_SECTION = kit_compat_section,
-        SYNC_INSTALL = sync_install,
         RUNIC_VERSION = _RUNIC_VERSION,
         RUNIC_PRE_COMMIT_REV = _RUNIC_PRE_COMMIT_REV,
         # The `tests.yml` caller's Julia matrix, the reusable's own default.
         # `_apply` narrows it for an `unregistered_sources` target, which this
-        # function does not know about (#410).
+        # function does not know about.
         JULIA_TEST_VERSIONS = _JULIA_TEST_VERSIONS,
         LOGO_INITIAL = _logo_initial(pkg),
+        BENCHMARK_JULIA_VERSION = bench_opts.julia_version,
+        BENCHMARK_THREADS = string(bench_opts.threads),
+        BENCHMARK_LAYOUT = bench_opts.layout,
+        BENCHMARK_SPLIT = bench_opts.split,
+        BENCHMARK_ROUNDS = string(bench_opts.rounds),
+        BENCHMARK_HISTORY_TAGS = string(bench_opts.history_tags),
     )
 end
 
@@ -1389,7 +1537,7 @@ end
 # Dependabot bumps in each adopting repo. See `_preserve_reusable_refs`.
 const _REUSABLE_USES = r"(uses:\s*\S+/\.github/\.github/workflows/([^@\s]+)@)(\S+)"
 
-# --- freshening reusable-workflow refs (#425) -------------------------------
+# --- freshening reusable-workflow refs -------------------------------
 #
 # Preserving a committed ref keeps a repo from ever going backwards, but on
 # its own it also keeps it from ever moving: a package whose Dependabot is
@@ -1458,7 +1606,6 @@ end
 
 function _freshen_warn!(f::_RefFreshener, msg::AbstractString)
     push!(f.warnings, msg)
-    @warn msg
     return nothing
 end
 
@@ -1626,7 +1773,7 @@ managed workflow.
 Dependabot owns the github-actions pins in every adopting repo, so a template
 that hard-pins `actions/checkout@v7` would revert a Dependabot bump on every
 resync — and when template-sync re-applies on a branch it did not open, that
-revert rides silently into the merge (#215). The destination's pin wins and
+revert rides silently into the merge. The destination's pin wins and
 only the rest of the workflow is re-applied. Mirrors
 `_preserve_reusable_refs`, which owns the org reusable-caller lines.
 """
@@ -1662,12 +1809,12 @@ end
 # only via the `\4` backreference, requiring input lines to be indented deeper
 # than `with:` so the match does not swallow the sibling `secrets:` line. The
 # lazy leading comment/blank run lets a documented override survive when a
-# rationale comment sits between `uses:` and `with:` (#117). See
+# rationale comment sits between `uses:` and `with:`. See
 # `_preserve_caller_with_inputs`.
 const _CALLER_JOB = r"(uses:[ \t]*\S+/\.github/\.github/workflows/([^@\s]+)@\S+\r?\n)((?:[ \t]*(?:#[^\r\n]*)?\r?\n)*?(?:([ \t]+)with:\r?\n(?:\4[ \t]+\S.*\r?\n?)*)?)([ \t]*secrets:|(?m:(?=^[ ]{2}[\w-]+:|^\S|\z)))"
 
 # A `uses:` line repointed at a repo-local reusable *workflow* rather than the
-# org's shared `.github` reusable (#325). The `.github/workflows/` segment is
+# org's shared `.github` reusable. The `.github/workflows/` segment is
 # load-bearing: several bundled templates call a repo-local *composite action*
 # (`uses: ./.github/actions/<name>`) with its own `with:` block, a routine
 # shape that must not be mistaken for the caller-job override this warns about.
@@ -1682,14 +1829,14 @@ const _CALLER_JOB = r"(uses:[ \t]*\S+/\.github/\.github/workflows/([^@\s]+)@\S+\
 const _LOCAL_CALLER_JOB = r"(uses:[ \t]*\.{1,2}/\.github/workflows/[^@\s]+\.ya?ml\r?\n)((?:[ \t]*(?:#[^\r\n]*)?\r?\n)*?(?:([ \t]+)with:\r?\n(?:\3[ \t]+\S.*\r?\n?)*)?)"
 
 # A non-empty `with:` block, telling a local caller that carries package-owned
-# inputs (about to be lost, #325) from one a resync would drop nothing from.
+# inputs (about to be lost) from one a resync would drop nothing from.
 const _LOCAL_CALLER_HAS_INPUTS = r"with:\r?\n[ \t]+\S"
 
 # A job's name: a bare `^  <name>:` line. Used to recover which job a
 # `_LOCAL_CALLER_JOB` match belongs to by searching backward from the match.
 const _JOB_NAME_LINE = r"(?m)^  ([\w-]+):[ \t]*\r?$"
 
-# Keeping a package-owned `with:` block across `update()` (#73). A package can
+# Keeping a package-owned `with:` block across `update()`. A package can
 # override a reusable's defaults by adding a `with:` block to a managed caller;
 # the template carries none for those jobs, so re-emitting it verbatim would
 # drop the override. As in `_preserve_reusable_refs` the destination wins, and
@@ -1697,7 +1844,7 @@ const _JOB_NAME_LINE = r"(?m)^  ([\w-]+):[ \t]*\r?$"
 #
 # Where the template does render its own `with:` block (e.g. `ad.yaml`'s
 # `backends:` passthrough from `_AD_BACKENDS`) those are managed values, so the
-# blocks are merged per key (#183): the template wins on a key it renders, and
+# blocks are merged per key: the template wins on a key it renders, and
 # a key only the package carries is kept.
 
 # The lines of a caller's preserved region, split into leading blank/comment
@@ -1708,7 +1855,7 @@ const _JOB_NAME_LINE = r"(?m)^  ([\w-]+):[ \t]*\r?$"
 # convention that a rationale comment documents the key below it; `trailing`
 # catches any left dangling at the end. Attaching to the preceding key instead
 # dropped the comment when that key was seeded and duplicated it onto the next
-# template key (#212).
+# template key.
 function _parse_with_block(chunk::AbstractString)
     head = String[]
     inputs = Pair{String, Vector{String}}[]
@@ -1757,9 +1904,9 @@ function _render_with_block(
 end
 
 # Inputs the template *seeds* rather than manages: the kit supplies a default
-# and a destination naming the key keeps its own value (#246). Every other
-# template-rendered key is managed and wins on merge (#183). The Julia matrix
-# differs in kind: which versions to test is a package's call (#73/#117), and
+# and a destination naming the key keeps its own value. Every other
+# template-rendered key is managed and wins on merge. The Julia matrix
+# differs in kind: which versions to test is a package's call, and
 # the kit's stake is only that an `unregistered_sources` package does not test
 # below the floor its pins need. So it seeds `_julia_test_versions` and
 # `_julia_versions_below_floor` warns when such a package's override reaches
@@ -1777,6 +1924,11 @@ function _seed_default_keys(workflow::AbstractString)
     return get(_WITH_SEED_DEFAULT_KEYS, workflow, Set{String}())
 end
 
+# Caller inputs the kit renders only when set and recovers itself on a bare
+# resync, keyed by reusable workflow. `ad.yml`'s `shards` comes from
+# `_detect_ad_shards`, which drops shards for a backend that is turned off.
+const _KIT_OPTIONAL_WITH_KEYS = Dict("ad.yml" => ("shards",))
+
 # Merge the template's `with:` block (`seed`) with the destination's, keeping
 # every key the template manages, letting the destination win on a seed-default
 # key it names (scoped to `workflow`, the reusable being called), and appending
@@ -1790,7 +1942,7 @@ function _merge_with_blocks(
     e.indent === nothing && return seed
     # The template renders no `with:` for this job, so the whole block is a
     # package override: the destination's region stands, rationale comments
-    # included (#73, #117).
+    # included.
     s.indent === nothing && return existing
     seeded = Set(first(p) for p in s.inputs)
     named = Dict(first(p) => p for p in e.inputs)
@@ -1803,13 +1955,18 @@ function _merge_with_blocks(
         key = first(p)
         push!(merged, key in overridden ? named[key] : p)
     end
-    extra = [p for p in e.inputs if !(first(p) in seeded)]
+    # A key the kit renders only when set is the kit's even when absent:
+    # keeping the committed one would revive a value the kit dropped.
+    kit_only = get(_KIT_OPTIONAL_WITH_KEYS, workflow, ())
+    extra = [
+        p for p in e.inputs if !(first(p) in seeded) && !(first(p) in kit_only)
+    ]
     # A genuinely dangling comment in the destination (no key follows it) is
     # package-owned unmatched content, exactly like an extra key — keep it
     # alongside the seed's own trailing lines (if any) rather than dropping it.
     trailing = isempty(e.trailing) ? s.trailing : vcat(s.trailing, e.trailing)
     # The destination's leading comments are its rationale for an override
-    # (#117): a key only the package carries, or a seed-default key it names.
+    #: a key only the package carries, or a seed-default key it names.
     # They are kept only when the block holds one. A block of managed keys
     # alone has nothing of the package's to explain, so its head is the
     # template's to re-render, and a comment the template has since reworded
@@ -1839,14 +1996,14 @@ Keep the destination's reverse-dependency list when re-emitting the managed
 
 Which packages depend on this one is a fact about the adopting package, not a
 standard the kit sets, but re-applying the template's `downstreams: '[]'` seed
-reset an adopter's list on every sync (#234). So the committed value wins, as
+reset an adopter's list on every sync. So the committed value wins, as
 in `_preserve_reusable_refs`. Preferable to marking the whole file
 package-owned, which would stop it tracking the standard for one line.
 
 A bespoke pass rather than a `_preserve_caller_with_inputs` case: that keys
 off the `uses:`→`with:`→`secrets:` shape, which this caller does not have (it
 puts `secrets:` first), and the template renders the key itself so
-`_merge_with_blocks` would let the seed win (#183).
+`_merge_with_blocks` would let the seed win.
 """
 function _preserve_downstreams(content::AbstractString, dest::AbstractString)
     occursin(_DOWNSTREAMS_INPUT, content) || return content
@@ -1900,8 +2057,7 @@ end
 Warn when the committed `to` (the managed workflow at relative path `dest`)
 carries a caller job repointed at a repo-local reusable workflow with its own
 `with:` inputs — a shape `_preserve_caller_with_inputs` cannot see, so the
-resync silently drops those inputs and reverts the job to the shared reusable
-(#325).
+resync silently drops those inputs and reverts the job to the shared reusable.
 
 `_CALLER_JOB` matches only `uses: <org>/.github/.github/workflows/<file>@<ref>`.
 A package needing an input the shared reusable does not expose points the
@@ -1909,8 +2065,8 @@ caller at a local copy instead, which never matches, so `_emit` re-renders the
 job from the template and the inputs are gone with nothing to say so.
 
 This does not change what is emitted; it only makes the loss visible in
-`warnings` (and via `@warn`), one message per matching job, so it surfaces in
-the sync PR rather than as an unrelated-looking red check days later.
+`warnings` (logged by `_apply` unless suppressed), one message per matching
+job, so it surfaces in the sync PR rather than as an unrelated-looking red check days later.
 """
 function _warn_local_caller_override!(
         warnings::Vector{String},
@@ -1934,15 +2090,14 @@ function _warn_local_caller_override!(
             "repo-local reusable workflow with its own `with:` inputs. ",
             "`_CALLER_JOB` only keys the org's shared reusable, so this ",
             "job cannot be preserved — the next resync will silently drop ",
-            "those inputs and revert it to the shared reusable (#325)."
+            "those inputs and revert it to the shared reusable."
         )
         push!(warnings, msg)
-        @warn msg
     end
     return nothing
 end
 
-# Make an emitted file writable by its owner (#187). A `Pkg.add`ed kit ships
+# Make an emitted file writable by its owner. A `Pkg.add`ed kit ships
 # its templates in the read-only depot, so `cp` hands the destination mode 444
 # and the adopting repo cannot edit its own managed files.
 function _make_writable(path::AbstractString)
@@ -1973,7 +2128,7 @@ function _emit(
     )
     mkpath(dirname(to))
     # A previous sync from a read-only depot may have left `to` unwritable, so
-    # restore the write bit before rewriting it (#187).
+    # restore the write bit before rewriting it.
     _make_writable(to)
     if substitute
         content = _substitute(read(from, String), inputs, from)
@@ -1982,6 +2137,9 @@ function _emit(
         content = _preserve_caller_with_inputs(content, to)
         content = _preserve_downstreams(content, to)
         write(to, content)
+    elseif endswith(to, ".yaml") || endswith(to, ".yml")
+        # A verbatim workflow still keeps its Dependabot-bumped action pins.
+        write(to, _preserve_action_pins(read(from, String), to))
     else
         cp(from, to; force = true)
     end
@@ -2058,6 +2216,18 @@ const _AD_BACKENDS = [
         slug = "ad-enzyme-reverse", tag = "enzyme_reverse", pkg = "Enzyme",
     ),
     (
+        alt = "Enzyme forward (runtime)",
+        header = "Enzyme forward (runtime)",
+        slug = "ad-enzyme-forward-runtime", tag = "enzyme_forward_runtime",
+        pkg = "Enzyme", default = false,
+    ),
+    (
+        alt = "Enzyme reverse (runtime)",
+        header = "Enzyme reverse (runtime)",
+        slug = "ad-enzyme-reverse-runtime", tag = "enzyme_reverse_runtime",
+        pkg = "Enzyme", default = false,
+    ),
+    (
         alt = "Mooncake reverse", header = "Mooncake reverse",
         slug = "ad-mooncake-reverse", tag = "mooncake_reverse",
         pkg = "Mooncake",
@@ -2067,7 +2237,75 @@ const _AD_BACKENDS = [
         slug = "ad-mooncake-forward", tag = "mooncake_forward",
         pkg = "Mooncake",
     ),
+    (
+        alt = "Reactant", header = "Reactant",
+        slug = "ad-reactant", tag = "reactant", pkg = "Reactant",
+        default = false,
+    ),
 ]
+
+# Which backends a package turns on is its own choice (`ad_backends`).
+# `default = false` marks a core backend that a fresh scaffold leaves off
+# (Reactant, and the Enzyme runtime-activity variants), so adding it to the
+# catalogue never changes an existing package's CI on a bare sync. An entry
+# with no `default` field is on by default.
+const _AD_BACKEND_KEYS_SEP = ","
+
+_ad_default_on(b) = get(b, :default, true)::Bool
+
+_ad_default_backends() = [b for b in _AD_BACKENDS if _ad_default_on(b)]
+
+# The backend keys (`tag`s) a fresh scaffold turns on.
+_ad_default_backend_keys() = String[b.tag for b in _AD_BACKENDS if _ad_default_on(b)]
+
+# Normalise an `ad_backends` value (a vector of keys, or a comma-separated
+# string) to a vector of catalogue entries in catalogue order. Unknown keys and
+# an empty selection error with the list of valid keys.
+function _ad_select_backends(keys)
+    ks = keys isa AbstractString ?
+        String[strip(k) for k in split(keys, _AD_BACKEND_KEYS_SEP) if !isempty(strip(k))] :
+        String[string(k) for k in keys]
+    valid = String[b.tag for b in _AD_BACKENDS]
+    unknown = filter(k -> !(k in valid), ks)
+    isempty(unknown) || throw(
+        ArgumentError(
+            "unknown `ad_backends` key(s) " *
+                join(("\"$k\"" for k in unknown), ", ") *
+                "; valid keys are " * join(("\"$k\"" for k in valid), ", ")
+        )
+    )
+    isempty(ks) && throw(
+        ArgumentError(
+            "`ad_backends` is empty; pass at least one of " *
+                join(("\"$k\"" for k in valid), ", ") *
+                " or use `ad = false`"
+        )
+    )
+    return [b for b in _AD_BACKENDS if b.tag in ks]
+end
+
+"""
+    _detect_ad_backends(target_dir)
+
+The backend keys a package has committed, read from the `backends:` JSON of its
+`.github/workflows/ad.yaml`, so a bare `update` keeps the choice instead of
+resetting it to the default (the trap of a resync silently reverting an opt-in). `nothing` when there is no
+`ad.yaml` or it names no known backend, so a never-scaffolded target gets the
+default set.
+"""
+function _detect_ad_backends(target_dir::AbstractString)
+    f = joinpath(target_dir, ".github", "workflows", "ad.yaml")
+    isfile(f) || return nothing
+    valid = Set(b.tag for b in _AD_BACKENDS)
+    tags = String[]
+    for line in eachline(f)
+        occursin("backends:", line) || continue
+        for m in eachmatch(r"\"tag\"\s*:\s*\"([^\"]+)\"", line)
+            m.captures[1] in valid && push!(tags, String(something(m.captures[1])))
+        end
+    end
+    return isempty(tags) ? nothing : tags
+end
 
 # The managed `codecov.yml` `flags:` entries for every AD backend, generated
 # from `_AD_BACKENDS` so the list can never drift from `AD_BUILD_COUNT`.
@@ -2075,12 +2313,12 @@ const _AD_BACKENDS = [
 # `src` only, except for the Enzyme backends: most AD jobs run without the
 # package's weakdeps loaded, so no extension file executes under an `ad-*`
 # flag. Listing `ext` there made every AD upload report the extension at 0%,
-# redding codecov/patch even when the unit suite covered it fully (#180). But
+# redding codecov/patch even when the unit suite covered it fully. But
 # an Enzyme rule-file extension only ever loads under the two Enzyme AD jobs,
 # so those two flags must claim it, or that file is stuck at 0% forever.
 #
-# They claim that file, not the whole `ext/` directory (#416). A directory
-# claim reinstates #180 one level down: in a package with several extensions
+# They claim that file, not the whole `ext/` directory. A directory
+# claim would charge every extension to one flag, one level down: in a package with several extensions
 # the Enzyme jobs execute one of them and are charged for all of them, so
 # every non-Enzyme extension counts as uncovered under an Enzyme flag.
 # Measured on EpiAwareADTools (seven extensions) as `ad-enzyme-forward
@@ -2093,8 +2331,8 @@ const _AD_BACKENDS = [
 # package with no Enzyme-triggered extension claims `src` alone: there is
 # nothing under `ext/` those jobs can execute, so claiming any of it could
 # only deflate them.
-function _ad_codecov_flags(target_dir::AbstractString)
-    blocks = map(_AD_BACKENDS) do b
+function _ad_codecov_flags(target_dir::AbstractString, bs = _ad_default_backends())
+    blocks = map(bs) do b
         paths = ["      - src\n"]
         for ext in _backend_extension_files(target_dir, b.pkg)
             push!(paths, "      - ", ext, "\n")
@@ -2113,7 +2351,7 @@ end
 #
 # Only Enzyme has any, by construction: the other AD jobs install their
 # backend but the package's weakdeps are not loaded there, which is the whole
-# reason the flags claim `src` only (#180). Keyed on `pkg` rather than
+# reason the flags claim `src` only. Keyed on `pkg` rather than
 # hard-coded to Enzyme so that stays true by derivation if a backend's
 # environment ever changes.
 function _backend_extension_files(
@@ -2147,12 +2385,12 @@ end
 # pinning the CI matrix to the same source as the badges and codecov flags.
 # Emitted on one line and single-quoted by the template, so no block scalar
 # can be mis-indented by the substitution.
-function _ad_backends_json()
+function _ad_backends_json(bs = _ad_default_backends())
     entries = [
         string(
             "{\"name\":\"", b.header, "\",\"tag\":\"", b.tag, "\",\"flag\":\"",
             b.slug, "\"}"
-        ) for b in _AD_BACKENDS
+        ) for b in bs
     ]
     return "[" * join(entries, ",") * "]"
 end
@@ -2160,12 +2398,49 @@ end
 # The packages the scaffolded `test/ad/setup.jl` `using` line loads, derived
 # from `_AD_BACKENDS` (deduplicated, first-seen order) so `setup.jl` can never
 # over- or under-load relative to it.
-function _ad_backend_packages()
-    pkgs = String[]
-    for b in _AD_BACKENDS
+function _ad_backend_pkg_list(bs = _ad_default_backends())
+    # ForwardDiff is the seeded registry's reference backend, so it is always
+    # loaded whichever backends are on.
+    pkgs = String["ForwardDiff"]
+    for b in bs
         b.pkg in pkgs || push!(pkgs, b.pkg)
     end
-    return join(pkgs, ", ")
+    return pkgs
+end
+
+_ad_backend_packages(bs = _ad_default_backends()) = join(_ad_backend_pkg_list(bs), ", ")
+
+const _AD_PKG_UUIDS = Dict(
+    "ForwardDiff" => "f6369f11-7733-5829-9624-2563aa707210",
+    "ReverseDiff" => "37e2e3b7-166d-5795-8a7a-e32c996b4267",
+    "Enzyme" => "7da242da-08ed-463a-9acd-ee780be4f1d9",
+    "Mooncake" => "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6",
+    "Reactant" => "3c362404-f566-11ee-1572-e11a4b42c853",
+)
+
+# The `[deps]` lines (`Pkg = "uuid"`, one per line, no trailing newline) for the
+# selected backends' packages, for the `test/ad` and `ADFixtures` environments.
+function _ad_backend_deps(bs = _ad_default_backends())
+    pkgs = sort(_ad_backend_pkg_list(bs))
+    return join(
+        (
+            string(p, " = \"", get(_AD_PKG_UUIDS, p, "UNKNOWN-UUID-$p"), "\"")
+                for p in pkgs
+        ), "\n"
+    )
+end
+
+# The `using ADTypes: ...` list for the seeded `ADFixtures`: the constructor
+# types of the selected backends plus `AutoForwardDiff` (the reference).
+function _ad_adtypes_imports(bs = _ad_default_backends())
+    names = String["AutoForwardDiff"]
+    for b in bs
+        ctor = get(_AD_BACKEND_CTORS, b.tag, "")
+        m = match(r"^(Auto\w+)\(", ctor)
+        m === nothing && continue
+        m.captures[1] in names || push!(names, String(something(m.captures[1])))
+    end
+    return join(names, ", ")
 end
 
 # The `ADTypes` constructor call for each `_AD_BACKENDS` tag, matching what
@@ -2174,23 +2449,30 @@ const _AD_BACKEND_CTORS = Dict(
     "forwarddiff" => "AutoForwardDiff()",
     "reversediff" => "AutoReverseDiff(compile = false)",
     "reversediff_compiled" => "AutoReverseDiff(compile = true)",
-    "enzyme_forward" => "AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))",
-    "enzyme_reverse" => "AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))",
+    "enzyme_forward" => "AutoEnzyme(mode = Enzyme.Forward)",
+    "enzyme_reverse" => "AutoEnzyme(mode = Enzyme.Reverse)",
+    "enzyme_forward_runtime" => "AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))",
+    "enzyme_reverse_runtime" => "AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))",
     "mooncake_reverse" => "AutoMooncake(config = nothing)",
-    "mooncake_forward" => "AutoMooncakeForward()"
+    "mooncake_forward" => "AutoMooncakeForward()",
+    "reactant" => "AutoReactant()"
 )
 
 # The seeded `ADFixtures.backends()` body, one entry per `_AD_BACKENDS` entry,
 # so a fresh package's AD registry matches every backend
-# `test/ad/scenarios.jl` emits a testitem for (#217). A tag with no known
+# `test/ad/scenarios.jl` emits a testitem for. A tag with no known
 # constructor gets `nothing` with an inline TODO rather than erroring, so
 # `scaffold`/`update` still succeeds.
-function _ad_backend_entries()
-    entries = map(_AD_BACKENDS) do b
+function _ad_backend_entries(bs = _ad_default_backends())
+    entries = String[]
+    for b in bs
         ctor = get(_AD_BACKEND_CTORS, b.tag) do
             "nothing  # TODO: add the ADTypes constructor for \"$(b.header)\""
         end
-        string("        (name = \"", b.header, "\", backend = ", ctor, ")")
+        push!(
+            entries,
+            string("        (name = \"", b.header, "\", backend = ", ctor, ")")
+        )
     end
     return join(entries, ",\n") * ","
 end
@@ -2221,8 +2503,8 @@ end
 
 # The scaffolded `test/ad/scenarios.jl` starter `@testitem` blocks, one per
 # `_AD_BACKENDS` entry, so the seed never falls behind as backends are added.
-function _ad_scenario_testitems()
-    blocks = map(_AD_BACKENDS) do b
+function _ad_scenario_testitems(bs = _ad_default_backends())
+    blocks = map(bs) do b
         string(
             "@testitem \"", b.header, " gradients (marginal)\" tags = ",
             _ad_scenario_tags(b), " setup = [ADHelpers] begin\n",
@@ -2236,16 +2518,16 @@ end
 # The per-backend coverage-flag markdown table (header, separator, badge
 # lines) from `_AD_BACKENDS`. Rendered into the README badge block, the
 # one place the kit reports per-backend coverage.
-function _ad_cov_flag_table(repo::AbstractString)
+function _ad_cov_flag_table(repo::AbstractString, bs = _ad_default_backends())
     cov = "https://codecov.io/gh/" * repo
-    headers = "| " * join((b.header for b in _AD_BACKENDS), " | ") * " |"
-    sep = "|" * join((":---:" for _ in _AD_BACKENDS), "|") * "|"
+    headers = "| " * join((b.header for b in bs), " | ") * " |"
+    sep = "|" * join((":---:" for _ in bs), "|") * "|"
     badges = "| " *
         join(
         [
             "[![cov $(b.alt)]($cov/graph/badge.svg?flag=$(b.slug))]" *
                 "(https://app.codecov.io/gh/$repo?flags%5B0%5D=" *
-                "$(b.slug))" for b in _AD_BACKENDS
+                "$(b.slug))" for b in bs
         ],
         " | "
     ) * " |"
@@ -2269,7 +2551,7 @@ end
 # The `HEAVY_BENCHMARKS` entry for `ad-comparison.jl` -- it executes DIT
 # benchmarks over every registry backend plus CairoMakie plotting, exactly
 # the workload the heavy (one fresh subprocess per page) pipeline exists
-# for. Rendered under `docs/src/benchmarks/`, not `TUTORIALS_SUBDIR` (#305).
+# for. Rendered under `docs/src/benchmarks/`, not `TUTORIALS_SUBDIR`.
 function _ad_heavy_benchmarks(ad::Bool)
     ad || return ""
     return "\n    \"ad-comparison.jl\",\n"
@@ -2287,16 +2569,197 @@ function _ad_benchmark_stubs(ad::Bool)
         "ad-backends)\",\n"
 end
 
+
+# --- AlgebraOfGraphics plotting with a CairoMakie fallback ------------------
+#
+# The AD-comparison page draws with AlgebraOfGraphics. `docs/Project.toml` is
+# package-owned and write-once while the page is managed, so a docs env that
+# predates AlgebraOfGraphics being seeded cannot load it. For those the page
+# keeps the same figures hand-built in plain CairoMakie, and `update` warns
+# that AlgebraOfGraphics is missing.
+
+const _AD_PLOT_RELATIVE_CAIRO = raw"""
+## Facet order: time then allocations. Plain CairoMakie, because this
+## package's docs/Project.toml does not list AlgebraOfGraphics. Add it there
+## (the managed page then switches to it).
+metric_order = ["Relative time", "Relative allocations"]
+
+## With nothing measured the axes are left off entirely and the figure carries
+## the reason instead: an empty log-scale box plot has no boxes to draw and
+## would read as a rendering fault rather than as missing numbers.
+fig_relative = Figure(size = (1200, 500))
+if have_data
+    for (col, metric) in enumerate(metric_order)
+        sub = @rsubset plot_df :metric == metric
+        backend_order = sort(unique(sub.backend))
+        ax = Axis(
+            fig_relative[1, col];
+            title = metric,
+            ylabel = col == 1 ? "Cost relative to $baseline" : "",
+            yscale = log10,
+            xticks = (1:length(backend_order), backend_order),
+            xticklabelrotation = pi / 4
+        )
+        xs = [findfirst(==(b), backend_order) for b in sub.backend]
+        boxplot!(ax, xs, sub.value)
+    end
+else
+    Label(fig_relative[1, 1], no_data_text; tellwidth = false)
+end;
+"""
+
+const _AD_PLOT_SCENARIOS_CAIRO = raw"""
+palette = Makie.wong_colors()
+marker_shapes = [:circle, :utriangle, :rect, :diamond, :star5]
+
+## As above, the axes are skipped entirely when nothing was measured -- here a
+## `Legend` built from an axis carrying no series would fail outright.
+fig_scenarios = Figure(size = (1600, 800))
+if have_data
+    families = sort(unique(plot_df.family))
+    modes = sort(unique(plot_df.mode))
+    ## Axes built up front (one assignment per binding, not mutated in the
+    ## loop below) so a top-level `@example` block -- which runs each
+    ## statement in global scope -- can't hit Julia's soft-scope "ambiguous
+    ## assignment in a for loop" trap.
+    scenario_orders = [
+        sort(unique((@rsubset plot_df :metric == m).scenario))
+            for m in metric_order
+    ]
+    axes_scenarios = [
+        Axis(
+            fig_scenarios[1, col];
+            title = metric_order[col],
+            ylabel = col == 1 ? "Cost relative to $baseline" : "",
+            yscale = log10,
+            xticks = (
+                1:length(scenario_orders[col]),
+                scenario_orders[col],
+            ),
+            xticklabelrotation = pi / 4
+        )
+            for col in eachindex(metric_order)
+    ]
+    for (col, metric) in enumerate(metric_order)
+        sub = @rsubset plot_df :metric == metric
+        scenario_order = scenario_orders[col]
+        ax = axes_scenarios[col]
+        for (fi, fam) in enumerate(families), (mi, mode) in enumerate(modes)
+            grp = @rsubset sub :family == fam && :mode == mode
+            isempty(grp) && continue
+            xs = [findfirst(==(s), scenario_order) for s in grp.scenario]
+            scatter!(
+                ax, xs, grp.value;
+                color = palette[mod1(fi, length(palette))],
+                marker = marker_shapes[mod1(mi, length(marker_shapes))],
+                markersize = 11,
+                label = "$fam ($mode)"
+            )
+        end
+    end
+    Legend(
+        fig_scenarios[1, length(metric_order) + 1], axes_scenarios[1];
+        merge = true, unique = true, title = "Backend family / Mode"
+    )
+else
+    Label(fig_scenarios[1, 1], no_data_text; tellwidth = false)
+end;
+"""
+
+const _AD_PLOT_RELATIVE_AOG = raw"""
+## Facet order: time then allocations. AlgebraOfGraphics draws the facets.
+metric_order = ["Relative time", "Relative allocations"]
+
+## With nothing measured the axes are left off entirely and the figure carries
+## the reason instead: an empty log-scale box plot has no boxes to draw and
+## would read as a rendering fault rather than as missing numbers.
+fig_relative = if have_data
+    draw(
+        data(plot_df) *
+            mapping(
+            :backend => "",
+            :value => "Cost relative to $baseline",
+            col = :metric => sorter(metric_order)
+        ) *
+            visual(BoxPlot);
+        figure = (size = (1200, 500),),
+        axis = (yscale = log10, xticklabelrotation = pi / 4),
+        facet = (; linkyaxes = :none)
+    )
+else
+    fig = Figure(size = (1200, 500))
+    Label(fig[1, 1], no_data_text; tellwidth = false)
+    fig
+end;
+"""
+
+const _AD_PLOT_SCENARIOS_AOG = raw"""
+## As above, the axes are skipped entirely when nothing was measured.
+fig_scenarios = if have_data
+    draw(
+        data(plot_df) *
+            mapping(
+            :scenario => "",
+            :value => "Cost relative to $baseline",
+            color = :family => "Backend family",
+            marker = :mode => "Mode",
+            col = :metric => sorter(metric_order)
+        ) *
+            visual(Scatter, markersize = 11);
+        figure = (size = (1600, 800),),
+        axis = (yscale = log10, xticklabelrotation = pi / 4),
+        facet = (; linkyaxes = :none)
+    )
+else
+    fig = Figure(size = (1600, 800))
+    Label(fig[1, 1], no_data_text; tellwidth = false)
+    fig
+end;
+"""
+
+# Whether the page falls back to plain CairoMakie: only when an existing
+# `docs/Project.toml` does not list AlgebraOfGraphics. A fresh scaffold seeds
+# it, so it always gets AlgebraOfGraphics.
+function _ad_plot_cairo(target_dir::AbstractString)
+    proj = joinpath(target_dir, "docs", "Project.toml")
+    isfile(proj) || return false
+    return !occursin("AlgebraOfGraphics", read(proj, String))
+end
+
+# The three placeholders in `ad-comparison.jl`: the extra `using`, and the two
+# figure-building blocks.
+function _ad_plot_fragments(ad::Bool, cairo::Bool)
+    ad || return (
+        AD_PLOT_USING = "", AD_PLOT_RELATIVE = "", AD_PLOT_SCENARIOS = "",
+    )
+    return if cairo
+        (
+            AD_PLOT_USING = "",
+            AD_PLOT_RELATIVE = chomp(_AD_PLOT_RELATIVE_CAIRO),
+            AD_PLOT_SCENARIOS = chomp(_AD_PLOT_SCENARIOS_CAIRO),
+        )
+    else
+        (
+            AD_PLOT_USING = "using AlgebraOfGraphics\n",
+            AD_PLOT_RELATIVE = chomp(_AD_PLOT_RELATIVE_AOG),
+            AD_PLOT_SCENARIOS = chomp(_AD_PLOT_SCENARIOS_AOG),
+        )
+    end
+end
+
 # The docs-env `[deps]` block the page executes against: the seeded
 # `ADFixtures` registry (same fresh UUID as the AD test env, path-sourced
 # below), DifferentiationInterfaceTest (the benchmark driver), Chairmarks
 # (DIT 0.11+ needs it loaded explicitly for `benchmark_differentiation`),
 # the DataFrames/plotting stack, and `Statistics`, the one stdlib the
 # page loads.
-function _ad_docs_deps(ad::Bool, adfix_uuid::AbstractString)
+function _ad_docs_deps(
+        ad::Bool, adfix_uuid::AbstractString
+    )
     ad || return ""
     return string(
         "ADFixtures = \"", adfix_uuid, "\"\n",
+        "AlgebraOfGraphics = \"cbdf2221-f076-402e-a563-3d30da359d67\"\n",
         "CairoMakie = \"13f3f980-e62b-5c42-98c6-ff1f3baf88f0\"\n",
         "Chairmarks = \"0ca39b1e-fe0b-4e98-acfc-b1656634c4de\"\n",
         "DataFramesMeta = \"1313f7d8-7da2-5740-9ea0-a2ca25f37964\"\n",
@@ -2370,7 +2833,11 @@ function _ad_bench_suite(ad::Bool)
             broken = Set(ADFixtures.broken_scenario_names())
             per_backend = ADFixtures.backend_broken_scenarios()
             skipped = ADFixtures.backend_skip_scenarios()
+            # The benchmark workflows give each backend its own runner and
+            # name it here, so the other backends are never prepared.
+            only = get(ENV, "BENCHMARK_AD_BACKEND", "")
             for entry in ADFixtures.backends()
+                isempty(only) || entry.name == only || continue
                 excluded = union(
                     broken,
                     get(per_backend, entry.name, Set{String}()),
@@ -2407,7 +2874,7 @@ end
 # `docs/src/extensions/`. The nav block is rendered into `docs/pages.jl` on
 # every `scaffold`/`update` (`_apply_pages`), and
 # `DocsBuild._strip_extensions_nav` keeps the built site honest when a page
-# named there no longer exists (#319).
+# named there no longer exists.
 #
 # Detected from the target's Project.toml, not gated by a kwarg: an extension
 # is a fact about the package, unlike the benchmark and AD opt-ins.
@@ -2519,7 +2986,7 @@ end
 # outside the `try` that `warnonly = [:autodocs_block]` catches. An HTML
 # comment cannot do this job: Documenter parses with the `Markdown` stdlib,
 # which has no HTML-block handling, so a fence inside `<!-- -->` is still live
-# (the quirk behind #301/#304).
+# (Documenter's `Markdown` quirk).
 function _render_extension_page(page::ExtensionPage, package::AbstractString)
     return string(
         "# [", page.title, " extension](@id extension-", page.slug, ")\n",
@@ -2534,10 +3001,8 @@ function _render_extension_page(page::ExtensionPage, package::AbstractString)
         "\n",
         "## Public API\n",
         "\n",
-        "Add ", page.title, " to `docs/Project.toml` and the extension ",
-        "module to\n",
-        "`EXTRA_MODULES` in `docs/docs_config.jl`, then replace this block ",
-        "with the\n",
+        "Add ", page.title, " to `docs/Project.toml`, then replace this ",
+        "block with the\n",
         "one inside it, and the extension's docstrings render here.\n",
         "\n",
         "````markdown\n",
@@ -2546,6 +3011,42 @@ function _render_extension_page(page::ExtensionPage, package::AbstractString)
         "```\n",
         "````\n"
     )
+end
+
+# Whether the package opted into one `docs/src/extensions.md` page rather than
+# one page per extension, via `const EXTENSIONS_SINGLE_PAGE = true` in the
+# package-owned `docs/docs_config.jl`. `cfg` is the evaluated config.
+_extensions_single_page(cfg) =
+    _docs_cfg(cfg, :EXTENSIONS_SINGLE_PAGE, false) === true
+
+# The single-page shape: one page, a section per extension, seeded with the
+# same inert `@autodocs` fence as the per-extension pages.
+function _render_extensions_page(
+        pages::Vector{ExtensionPage}, package::AbstractString
+    )
+    io = IOBuffer()
+    print(
+        io, "# [Extensions](@id extensions)\n\n",
+        package, " loads these extensions automatically when their trigger ",
+        "packages are available alongside it.\n"
+    )
+    for page in pages
+        print(
+            io, "\n## ", page.title, "\n\n",
+            "`", page.name, "` is loaded when ", page.title,
+            " is available.\n\n",
+            "Describe what this extension adds. To render its docstrings, ",
+            "add ", page.title, " to `docs/Project.toml` and replace this ",
+            "block with the one inside it.\n\n",
+            "````markdown\n",
+            "```@autodocs\n",
+            "Modules = [Base.get_extension(", package, ", :", page.name,
+            ")]\n",
+            "```\n",
+            "````\n"
+        )
+    end
+    return String(take!(io))
 end
 
 # Seed the package-owned extension pages under `docs/src/extensions`, one per
@@ -2560,6 +3061,20 @@ function _apply_extension_pages(
     preserved = String[]
     pkg = inputs.PACKAGE
     pkg === nothing && return (created, preserved)
+    if _extensions_single_page(_read_docs_config(target_dir))
+        pages = _package_extensions(target_dir)
+        isempty(pages) && return (created, preserved)
+        dest = _dest_path(target_dir, "docs/src/extensions.md")
+        if isfile(dest) && !force
+            push!(preserved, dest)
+        else
+            mkpath(dirname(dest))
+            _make_writable(dest)
+            write(dest, _render_extensions_page(pages, String(pkg)))
+            push!(created, dest)
+        end
+        return (created, preserved)
+    end
     for page in _package_extensions(target_dir)
         dest = _dest_path(
             target_dir,
@@ -2581,11 +3096,11 @@ end
 #
 # A managed `docs/pages.jl` (`_apply_pages` already ran by the time this is
 # called) always reflects the current `[extensions]` table, so this only ever
-# fires for a bespoke, preserved `pages.jl` (#170/#328/#354): package-owned
+# fires for a bespoke, preserved `pages.jl`: package-owned
 # and write-once like before this redesign, so a package declaring an
 # extension after forking it gets the page seeded but no nav entry, and
 # nothing links to it. Name it, with the entry to add, rather than leaving it
-# to be noticed on a published site (#319). Returns a message, or `nothing`
+# to be noticed on a published site. Returns a message, or `nothing`
 # when all are reachable.
 #
 # Only pages on disk count: `update` never seeds them, so warning there would
@@ -2597,6 +3112,18 @@ function _extension_pages_unlinked(target_dir::AbstractString)
     nav = _dest_path(target_dir, "docs/pages.jl")
     isfile(nav) || return nothing
     text = read(nav, String)
+    if _extensions_single_page(_read_docs_config(target_dir))
+        isfile(_dest_path(target_dir, "docs/src/extensions.md")) ||
+            return nothing
+        occursin("extensions.md", text) && return nothing
+        return string(
+            "docs/pages.jl has no nav entry for extensions.md, so it is ",
+            "built but unreachable. This pages.jl carries no ",
+            _MANAGED_PAGES_MARKER, " header, so the sync preserves it: add ",
+            "\"Extensions\" => \"extensions.md\" to its Reference group by ",
+            "hand, or adopt the managed base."
+        )
+    end
     missing_pages = [
         p
             for p in pages
@@ -2629,7 +3156,7 @@ function _extension_pages_unlinked(target_dir::AbstractString)
         _MANAGED_PAGES_MARKER, " header, so the sync preserves it instead ",
         "of regenerating its Extensions group: add ", entries,
         " to the \"Extensions\" group by hand, or adopt the managed base ",
-        "(#319)."
+        "."
     )
 end
 
@@ -2644,6 +3171,8 @@ end
 function _ad_docs_compat(ad::Bool)
     ad || return ""
     return string(
+        # 0.13.2 is the first release that resolves alongside FlexiChains.
+        "AlgebraOfGraphics = \"0.13.2\"\n",
         "CairoMakie = \"0.15\"\n",
         "Chairmarks = \"1\"\n",
         "DataFramesMeta = \"0.15\"\n",
@@ -2656,7 +3185,7 @@ end
 # `ad-comparison.jl` Literate registration nor drop the retired
 # `ad-backends.jl` one from an existing `ad = true` adopter's file: the
 # `AD_HEAVY_BENCHMARKS`/`AD_BENCHMARK_STUBS` fragments above only reach a
-# package-owned file on first scaffold (#299/#305). Two gaps follow, both
+# package-owned file on first scaffold. Two gaps follow, both
 # detected the same way as the diverged `test/ad/setup.jl` case -- scan the
 # destination and warn rather than leaving a page silently unbuilt.
 #
@@ -2700,26 +3229,13 @@ function _ad_benchmarks_config_gap(target_dir::AbstractString, ad::Bool)
                 "\"ad-comparison.md\" => \"# [AD backend comparison](@id ",
                 "ad-comparison)\\n\\n## [Choosing a backend](@id ",
                 "ad-backends)\" to BENCHMARK_STUBS (a docs_config.jl that ",
-                "predates #305 has neither const yet -- add both)."
+                "predates the AD comparison page has neither const yet -- add both)."
             )
         )
     end
     isempty(msgs) && return nothing
     return join(msgs, " ")
 end
-
-# `docs/Project.toml` is package-owned and write-once, so dropping a dep from
-# `_ad_docs_deps`/`_ad_docs_compat` only takes effect on a fresh scaffold
-# (#299/#305). `AlgebraOfGraphics` is the case that matters: the AD-comparison
-# page's plots were rewritten in plain CairoMakie precisely because AoG's
-# `mapping`/`visual` calls pull `DimensionalData` in via Makie, which
-# conflicts with FlexiChains' compat range in any package that hard-deps both
-# (kit#283). An existing adopter keeps AoG in `[deps]`/`[compat]` after this
-# sync, so they keep the exact resolver conflict the removal exists to fix,
-# now with nothing in the docs build using it. Warn like the two other
-# write-once gaps rather than leaving it to be found as an unrelated-looking
-# resolver failure.
-const _STALE_AD_DOCS_DEPS = ("AlgebraOfGraphics",)
 
 # The dependency names a rendered `[deps]` fragment declares, read back from
 # the fragment itself so the required set cannot drift from what is seeded.
@@ -2740,17 +3256,6 @@ function _ad_docs_deps_gap(
     isfile(proj) || return nothing
     txt = read(proj, String)
     notes = String[]
-    stale = filter(d -> occursin(d, txt), collect(_STALE_AD_DOCS_DEPS))
-    isempty(stale) || push!(
-        notes,
-        string(
-            "docs/Project.toml still lists ", join(stale, ", "),
-            ": the AD-comparison page no longer uses it, and it pulls ",
-            "DimensionalData in via Makie, which conflicts with FlexiChains ",
-            "in a package that hard-deps both. Remove it from [deps] and ",
-            "[compat] in docs/Project.toml."
-        )
-    )
     # The other direction, and the one an adopter actually hits: a dep the
     # kit seeds for the AD docs pages is missing, because `docs/Project.toml`
     # is package-owned and write-once, so a dep added to the kit after this
@@ -2778,15 +3283,17 @@ end
 # reaches an existing adopter's CI, badges and coverage flags on the next
 # sync, and reaches none of the files that make it test anything: the new job
 # runs zero tests, reports green, and uploads an empty coverage flag behind a
-# public badge (kit#415, seen as `ad-reversediff-compiled` on
-# EpiAwareADTools#69). `update` cannot write the test item itself, so scan for
+# public badge (seen as `ad-reversediff-compiled` on
+# EpiAwareADTools). `update` cannot write the test item itself, so scan for
 # each managed tag and name the ones with nothing behind them.
 #
 # Detection is textual because the AD items live in their own environment with
 # the heavy backends as deps, which `update` must not have to load. A tag is
 # matched with a trailing word boundary so `:reversediff` is not satisfied by
 # `:reversediff_compiled`.
-function _ad_backend_tag_gap(target_dir::AbstractString, ad::Bool)
+function _ad_backend_tag_gap(
+        target_dir::AbstractString, ad::Bool, bs = _ad_default_backends()
+    )
     ad || return nothing
     dir = joinpath(target_dir, "test", "ad")
     isdir(dir) || return nothing
@@ -2806,7 +3313,7 @@ function _ad_backend_tag_gap(target_dir::AbstractString, ad::Bool)
     # No items at all means the package has not seeded its AD suite yet,
     # which is the scaffold's own starting state rather than drift.
     occursin("@testitem", text) || return nothing
-    gaps = filter(b -> !occursin(Regex(":$(b.tag)\\b"), text), _AD_BACKENDS)
+    gaps = filter(b -> !occursin(Regex(":$(b.tag)\\b"), text), bs)
     isempty(gaps) && return nothing
     example = first(gaps)
     return string(
@@ -2815,7 +3322,7 @@ function _ad_backend_tag_gap(target_dir::AbstractString, ad::Bool)
         ", but the managed ad.yaml runs a job per backend: each of those ",
         "jobs runs zero tests, reports green, and uploads an empty ",
         join(("$(b.slug)" for b in gaps), ", "),
-        " coverage flag behind a public README badge (kit#415). ",
+        " coverage flag behind a public README badge. ",
         "test/ad/scenarios.jl and test/ADFixtures are package-owned seeds ",
         "that update cannot extend. Add a test item per backend, e.g. ",
         "`@testitem \"", example.header, " gradients\" tags = ",
@@ -2824,6 +3331,52 @@ function _ad_backend_tag_gap(target_dir::AbstractString, ad::Bool)
         "matching (; name, backend) entry to ADFixtures.backends()."
     )
 end
+
+# `test/ad/Project.toml` and `test/ADFixtures/Project.toml` are package-owned
+# seeds, but the managed `test/ad/setup.jl` and `run_selected.jl` load every
+# selected backend's package. Enabling a backend on an existing package
+# therefore breaks every AD job unless its package is in both environments, so
+# name the exact line to add for each package that is missing.
+function _ad_backend_deps_gap(
+        target_dir::AbstractString, ad::Bool, bs
+    )
+    ad || return nothing
+    notes = String[]
+    for rel in ("test/ad/Project.toml", "test/ADFixtures/Project.toml")
+        f = joinpath(target_dir, rel)
+        isfile(f) || continue
+        deps = try
+            get(Pkg.TOML.parsefile(f), "deps", Dict{String, Any}())
+        catch
+            continue
+        end
+        missing_pkgs = filter(
+            p -> !haskey(deps, p), _ad_backend_pkg_list(bs)
+        )
+        isempty(missing_pkgs) && continue
+        lines = join(
+            (
+                "$p = \"$(get(_AD_PKG_UUIDS, p, "<uuid>"))\""
+                    for p in missing_pkgs
+            ), "; "
+        )
+        push!(
+            notes,
+            "$rel has no [deps] entry for $(join(missing_pkgs, ", ")), but " *
+                "the managed test/ad/setup.jl loads it for the selected " *
+                "`ad_backends`, so every AD job will fail. Add to [deps]: " *
+                lines
+        )
+    end
+    isempty(notes) && return nothing
+    return join(notes, " ")
+end
+
+# `reactant` is in the catalogue, but DifferentiationInterface has no Reactant
+# extension yet, so `AutoReactant()` cannot differentiate through it.
+const _AD_REACTANT_WARNING = "`ad_backends` includes \"reactant\", but " *
+    "DifferentiationInterface has no Reactant backend yet (checked up to " *
+    "0.7.22), so the Reactant AD job will fail until it does."
 
 # The docs-env `[deps]` fragment the benchmark page's trend plot needs
 # (`DocsBuild._write_overall_trend_plot`). Without it the plot degrades to an
@@ -2836,12 +3389,12 @@ end
 # The `[compat]` bound for the benchmark-only docs dep.
 function _bench_docs_compat(benchmarks::Bool)
     benchmarks || return ""
-    return "Plots = \"1\"\n"
+    return "Plots = \"1.41\"\n"
 end
 
-# The top-level "Benchmarks" nav entry (#299/#305): its own group, a
+# The top-level "Benchmarks" nav entry: its own group, a
 # sibling of "Getting started"/"API reference"/"Extensions", never nested
-# inside Tutorials -- the shape EpiAwareADTools#28 asked for ("Benchmarks:
+# inside Tutorials -- the shape EpiAwareADTools asked for ("Benchmarks:
 # Performance over time, AD comparison"), rather than five one-off per-repo
 # nav edits. "Performance over time" appears with `benchmarks = true`, "AD
 # comparison" with `ad = true`, both under `docs/src/benchmarks/`. Either
@@ -2853,13 +3406,13 @@ end
 
 # A managed `docs/pages.jl` carries a current "Benchmarks" group on every
 # `_apply_pages` run, so this only ever fires for a bespoke, preserved
-# `pages.jl` (#170/#328/#354): package-owned and write-once like
+# `pages.jl`: package-owned and write-once like
 # `docs/docs_config.jl` (see `_ad_benchmarks_config_gap` above), so `update`
-# cannot add the entry a fresh scaffold seeds to a forked file (#299/#305).
+# cannot add the entry a fresh scaffold seeds to a forked file.
 # Two ways an existing adopter's `pages.jl` can now be stale: an `ad = true`
 # adopter who synced before the AD-comparison split has no nav entry pointing at
 # `benchmarks/ad-comparison.md` at all, and ANY `benchmarks = true` adopter
-# (regardless of `ad`) who synced before #305 still has the pre-#305 flat
+# (regardless of `ad`) who synced before the AD-comparison split still has the flat
 # `"Benchmarks" => "benchmarks.md"` entry, which now points at a path the
 # build no longer writes (the performance-history page moved to
 # `benchmarks/over-time.md`). Either gap leaves a page that still builds but
@@ -2887,7 +3440,7 @@ function _benchmarks_nav_gap(
     entry = lstrip(_benchmarks_nav(benchmarks, ad), [',', '\n', ' '])
     return string(
         "docs/pages.jl has no \"Benchmarks\" nav entry for ",
-        join(missing, " or "), " -- a pages.jl that predates #305 may ",
+        join(missing, " or "), " -- a pages.jl that predates the AD-comparison split may ",
         "still carry a stale flat \"Benchmarks\" => \"benchmarks.md\" ",
         "entry pointing at a path the build no longer writes. Replace any ",
         "existing \"Benchmarks\" entry in the pages array in ",
@@ -2896,15 +3449,14 @@ function _benchmarks_nav_gap(
 end
 
 # --- the managed docs/pages.jl base + package extension points --------------
-# (#170/#328/#354)
 #
-# `docs/pages.jl` used to be a package-owned skeleton, forked once at
-# scaffold time and never touched again -- the direct cause of the drift a
-# survey of every adopter turned up: three orphaned AD-backends tutorials, a
-# Benchmarks nav stale in every adopter since #305 (`_benchmarks_nav_gap`
+#
+# A package-owned skeleton forked once at scaffold time and never touched
+# again would drift, as a survey of every adopter showed: three orphaned AD-backends
+# tutorials, a Benchmarks nav stale since the AD-comparison split (`_benchmarks_nav_gap`
 # above can only warn about it, because the file is write-once), and label
 # drift ("Modules" for "API reference", "Developer" for "Development")
-# nothing could self-heal. It is now a MANAGED template like any other:
+# nothing could self-heal. It is a MANAGED template like any other:
 # `scaffold`/`update` regenerate it in full on every run (`_docs_nav`,
 # below). A package extends it through optional constants in the
 # package-owned
@@ -3130,11 +3682,15 @@ function _benchmarks_nav(benchmarks::Bool, ad::Bool)
 end
 
 # One entry per extension the package declares, each pointing at its page
-# under `docs/src/extensions/`.
-function _extensions_nav_entries(target_dir::AbstractString)
+# under `docs/src/extensions/`; with `EXTENSIONS_SINGLE_PAGE` set, the single
+# `extensions.md` leaf instead. Empty when there are no extensions.
+function _extensions_nav_entries(target_dir::AbstractString, cfg = nothing)
+    pages = _package_extensions(target_dir)
+    if _extensions_single_page(cfg)
+        return isempty(pages) ? Pair{String, String}[] : "extensions.md"
+    end
     return Pair{String, String}[
-        p.title => string("extensions/", p.slug, ".md")
-            for p in _package_extensions(target_dir)
+        p.title => string("extensions/", p.slug, ".md") for p in pages
     ]
 end
 
@@ -3188,7 +3744,7 @@ function _docs_nav(target_dir::AbstractString, cfg; benchmarks::Bool, ad::Bool)
     reference = Any[
         "Public API" => "lib/public.md", "Internal API" => "lib/internals.md",
     ]
-    extensions = _extensions_nav_entries(target_dir)
+    extensions = _extensions_nav_entries(target_dir, cfg)
     isempty(extensions) || push!(reference, "Extensions" => extensions)
     append!(reference, group[:REFERENCE])
     _push_group!(nav, "Reference", reference)
@@ -3398,8 +3954,8 @@ function _docs_layout_migration(
     print(
         io,
         "docs: docs/pages.jl now uses the top-level groups Home, Tutorials, ",
-        "How-to guides, Explanation, Reference, Benchmarks and Development ",
-        "(#569). This package's pages are still in the old layout, so ",
+        "How-to guides, Explanation, Reference, Benchmarks and Development. ",
+        "This package's pages are still in the old layout, so ",
         "pages.jl names them at their current paths and the site builds ",
         "as before. Nothing was moved. To adopt the layout:"
     )
@@ -3517,6 +4073,18 @@ function _pages_groups_at_risk(
     )
 end
 
+# The managed `docs/pages.jl` text for `target_dir`, as `_apply_pages` would
+# write it, without writing anything: the bundled template with the nav tree
+# from `_docs_nav`, built from `docs/docs_config.jl` read fresh from disk.
+# Shared by `_apply_pages` and `test_docs_pages_in_sync`.
+function _render_pages(target_dir::AbstractString; benchmarks::Bool, ad::Bool)
+    cfg = _read_docs_config(target_dir)
+    nav = _docs_nav(target_dir, cfg; benchmarks = benchmarks, ad = ad)
+    from = joinpath(_templates_dir(), "docs", "pages.jl")
+    isfile(from) || error("missing bundled template docs/pages.jl at $from")
+    return _render(from, true, (DOCS_NAV = _render_nav_value(nav, ""),))
+end
+
 """
     _apply_pages(target_dir, inputs)
 
@@ -3538,16 +4106,11 @@ present, content already current) or `:preserved` (no marker); `warning` is
 the migration message from `_pages_groups_at_risk`, or `nothing`.
 """
 function _apply_pages(target_dir::AbstractString, inputs::NamedTuple)
-    cfg = _read_docs_config(target_dir)
-    nav = _docs_nav(
-        target_dir, cfg;
+    rendered = _render_pages(
+        target_dir;
         benchmarks = get(inputs, :BENCHMARKS, "false") == "true",
         ad = get(inputs, :AD, "false") == "true"
     )
-    page_inputs = merge(inputs, (DOCS_NAV = _render_nav_value(nav, ""),))
-    from = joinpath(_templates_dir(), "docs", "pages.jl")
-    isfile(from) || error("missing bundled template docs/pages.jl at $from")
-    rendered = _render(from, true, page_inputs)
     to = _dest_path(target_dir, "docs/pages.jl")
     if !isfile(to)
         mkpath(dirname(to))
@@ -3624,16 +4187,85 @@ function _docs_url(repo::AbstractString, sub)
 end
 
 # The optional `with: timeout_minutes:` override on the managed `document.yaml`
-# caller (#154). Empty by default, so the reusable applies its own 45 min. A
+# caller. Empty by default, so the reusable applies its own 45 min. A
 # package can equally hand-add the block, which `_preserve_caller_with_inputs`
-# keeps across `update()` (#73).
-function _docs_timeout_with(docs_timeout::Union{Nothing, Integer})
-    docs_timeout === nothing && return ""
+# keeps across `update()`.
+# Whether the documentation caller passes `split_deploy: true`. A new package
+# gets it. An existing caller gets it only when pinned at the kit's seed ref,
+# because an older pinned reusable does not declare the input and would
+# reject it. Once committed, the caller-input pass keeps it on later syncs.
+function _docs_split_deploy(target_dir::AbstractString)
+    f = joinpath(target_dir, ".github", "workflows", "document.yaml")
+    isfile(f) || return true
+    m = match(_REUSABLE_USES, read(f, String))
+    m === nothing && return true
+    return String(something(m.captures[3])) == _seed_ref("documentation.yml")
+end
+
+function _docs_timeout_with(
+        docs_timeout::Union{Nothing, Integer}; split_deploy::Bool = false
+    )
+    # Build and deploy run as separate jobs, so a cancelled pull request
+    # build never interrupts a gh-pages push.
+    split = split_deploy ? "      split_deploy: true\n" : ""
+    head = "    with:\n" * split
+    docs_timeout === nothing && return isempty(split) ? "" : head
     docs_timeout > 0 || error(
         "docs_timeout must be a positive integer (minutes), got " *
             repr(docs_timeout)
     )
-    return string("    with:\n      timeout_minutes: ", docs_timeout, "\n")
+    return string(head, "      timeout_minutes: ", docs_timeout, "\n")
+end
+
+# The backend => shard-count map committed in `ad.yaml`'s `shards:` input, or
+# `nothing`. Read back so a bare `update` keeps a package's sharding.
+function _detect_ad_shards(target_dir::AbstractString)
+    f = joinpath(target_dir, ".github", "workflows", "ad.yaml")
+    isfile(f) || return nothing
+    shards = Dict{String, Int}()
+    for line in eachline(f)
+        occursin(r"^\s*shards:", line) || continue
+        for m in eachmatch(r"\"([^\"]+)\"\s*:\s*(\d+)", line)
+            shards[String(something(m.captures[1]))] = parse(Int, something(m.captures[2]))
+        end
+    end
+    return isempty(shards) ? nothing : shards
+end
+
+# The backend tag => shard count map to render, with counts of 1 dropped.
+# An explicit `ad_shards` naming a backend that is not enabled errors. Shards
+# recovered from `ad.yaml` (`explicit = false`) silently drop keys for
+# backends that `ad_backends` has since turned off.
+function _ad_resolve_shards(shards, bs; explicit::Bool)
+    out = Dict{String, Int}()
+    shards === nothing && return out
+    tags = Set(b.tag for b in bs)
+    for (k, n) in shards
+        key = string(k)
+        if !(key in tags)
+            explicit || continue
+            throw(
+                ArgumentError(
+                    "`ad_shards` names \"$key\", which is not an enabled " *
+                        "backend; enabled: " * join(sort!(collect(tags)), ", ")
+                )
+            )
+        end
+        n isa Integer && n >= 1 || throw(
+            ArgumentError("`ad_shards` count for \"$key\" must be an integer >= 1")
+        )
+        n > 1 && (out[key] = Int(n))
+    end
+    return out
+end
+
+# The optional `shards:` input on the managed `ad.yaml` caller: a JSON object
+# mapping backend tag to the number of shards its job is split into (the
+# reusable sets `AD_SHARD=k/n` on each). Empty when there is nothing to shard.
+function _ad_shards_line(resolved::AbstractDict)
+    isempty(resolved) && return ""
+    entries = [string("\"", k, "\":", resolved[k]) for k in sort!(collect(keys(resolved)))]
+    return string("      shards: '{", join(entries, ","), "}'\n")
 end
 
 # The optional `timeout_minutes:` input on the managed `ad.yaml` caller. Empty
@@ -3699,7 +4331,8 @@ function _render_badges(
         license::AbstractString = DEFAULT_LICENSE,
         docs_url::Union{Nothing, AbstractString} = nothing,
         doi::Union{Nothing, AbstractString} = nothing,
-        zenodo_badge::Union{Nothing, AbstractString} = nothing
+        zenodo_badge::Union{Nothing, AbstractString} = nothing,
+        ad_backends = _ad_default_backends()
     )
     gh = "https://github.com/" * repo
     cov = "https://codecov.io/gh/" * repo
@@ -3742,7 +4375,7 @@ function _render_badges(
     if ad
         # Coverage flags only: per-backend *status* URLs would 404, since only
         # the aggregate `ad.yaml` exists.
-        header_line, sep, cov_line = _ad_cov_flag_table(repo)
+        header_line, sep, cov_line = _ad_cov_flag_table(repo, ad_backends)
         push!(lines, "")
         push!(lines, header_line)
         push!(lines, sep)
@@ -3760,7 +4393,9 @@ end
 # Every italic `_..._` span is a placeholder `test_readme_placeholders` derives
 # its patterns from, so an unfilled skeleton is reported rather than published.
 # Add a placeholder in that form. Only a heading and a placeholder are seeded
-# for Related packages, whose bullets are package-specific (#292).
+# for Related packages, whose bullets are package-specific. The Why
+# section seeds three bullets, the minimum `test_readme_bullets` accepts, so a
+# fresh skeleton fails only the placeholder check until it is filled in.
 function _seed_readme_body(
         repo::AbstractString, pkg::AbstractString,
         docs_url::Union{Nothing, AbstractString}
@@ -3772,7 +4407,9 @@ function _seed_readme_body(
     return string(
         "_One-line description of $pkg._\n\n",
         "## Why $pkg?\n\n",
-        "- _List the package's key features here._\n\n",
+        "- _List the package's key features here._\n",
+        "- _Say which problem $pkg removes for its users._\n",
+        "- _Say what a user gains over writing it by hand._\n\n",
         "## Getting started\n\n",
         "See $docs_link for a full walkthrough.\n\n",
         "```julia\nusing $pkg\n```\n\n",
@@ -3794,11 +4431,13 @@ function _apply_badges(
         license::AbstractString = DEFAULT_LICENSE,
         docs_url::Union{Nothing, AbstractString} = nothing,
         doi::Union{Nothing, AbstractString} = nothing,
-        zenodo_badge::Union{Nothing, AbstractString} = nothing
+        zenodo_badge::Union{Nothing, AbstractString} = nothing,
+        ad_backends = _ad_default_backends()
     )
     badges = _render_badges(
         repo, pkg; ad = ad, license = license,
-        docs_url = docs_url, doi = doi, zenodo_badge = zenodo_badge
+        docs_url = docs_url, doi = doi, zenodo_badge = zenodo_badge,
+        ad_backends = ad_backends
     )
     block = BADGES_START * "\n" * badges * "\n" * BADGES_END
     if !isfile(readme)
@@ -3873,9 +4512,9 @@ end
 # wording stays consistent and updates centrally: Contributing, How to cite,
 # and Code of conduct. They live between the markers below and are re-rendered
 # on every sync, like the badge block. The citation content stays package-owned
-# in `CITATION.cff`; the managed section only points at it (#67).
+# in `CITATION.cff`; the managed section only points at it.
 
-# --- opt-in EpiAware org branding (#242) ------------------------------------
+# --- opt-in EpiAware org branding ------------------------------------
 #
 # An EpiAware package can advertise that it is part of the org's ecosystem: a
 # line in the managed README standard sections, and a logo + org links in the
@@ -3900,7 +4539,7 @@ const _ORG_LOGO_REL = join(_ORG_LOGO_SEGMENTS, "/")
     _detect_org_branding(target_dir)
 
 Whether the package opted in to EpiAware org branding, via
-`const ORG_BRANDING = true` in the package-owned `docs/docs_config.jl` (#242).
+`const ORG_BRANDING = true` in the package-owned `docs/docs_config.jl`.
 
 Read from the destination rather than passed as a kwarg, the same
 detect-from-the-file idempotency as `_detect_benchmarks`, so an `update` (or
@@ -3964,7 +4603,7 @@ end
     _apply_org_branding(target_dir, org_branding)
 
 Write (or remove) the bundled EpiAware org logo asset, following the package's
-`ORG_BRANDING` opt-in (#242).
+`ORG_BRANDING` opt-in.
 
 Not a `SCAFFOLD_TEMPLATES` entry, like the `LICENSE` variants: the table is
 emitted wholesale, and a third-party adopter must not be handed an EpiAware
@@ -3989,7 +4628,7 @@ function _apply_org_branding(target_dir::AbstractString, org_branding::Bool)
             @warn "$(_ORG_LOGO_REL) is not the logo this kit ships, so it is " *
                 "the package's, not the kit's to delete — leaving it in " *
                 "place though ORG_BRANDING is off. Remove it by hand if it " *
-                "is a leftover (#242)."
+                "is a leftover."
             return :skipped
         end
         rm(dest; force = true)
@@ -4036,7 +4675,7 @@ function _render_standard_sections(
             "[https://doi.org/", doi, "](https://doi.org/", doi, ").\n"
         )
     # Absent entirely when the package did not opt in, so a third-party
-    # adopter's README is untouched (#242).
+    # adopter's README is untouched.
     branding = org_branding ? _org_branding_section(pkg) * "\n" : ""
     return string(
         branding,
@@ -4079,7 +4718,7 @@ Returns `(action, changed)` where action is `:refreshed` (markers present),
 `:injected` (appended to a README carrying none of these sections yet), or
 `:skipped` (no README, missing inputs, or a marker-less README that already has
 bespoke prose for one of them — migrating that is a deliberate per-repo wording
-change, #67). As in `_apply_badges`, only the marked region is rewritten.
+change). As in `_apply_badges`, only the marked region is rewritten.
 """
 function _apply_standard_sections(
         target_dir::AbstractString, inputs::NamedTuple;
@@ -4108,7 +4747,7 @@ function _apply_standard_sections(
         return (:refreshed, true)
     end
     # No markers: append only to a README with none of these sections yet.
-    # Bespoke prose is left untouched (#67).
+    # Bespoke prose is left untouched.
     _has_managed_section_heading(text) && return (:skipped, false)
     endswith(text, "\n") || (text *= "\n")
     write(readme, text * "\n" * block * "\n")
@@ -4120,8 +4759,8 @@ end
 # A Citation File Format (https://citation-file-format.github.io) seed so
 # GitHub renders a "Cite this repository" widget and the managed "How to cite"
 # section has a file to point at. Package-owned and write-once, so a package's
-# real author list, DOI and version are preserved (#67). Unlike `LICENSE`, both
-# `scaffold` and `update` seed it when absent (#322): the section pointing at
+# real author list, DOI and version are preserved. Unlike `LICENSE`, both
+# `scaffold` and `update` seed it when absent: the section pointing at
 # it is re-rendered by `update` regardless, so an unseeded file would leave a
 # pre-CITATION adopter with a dangling link.
 
@@ -4204,9 +4843,8 @@ end
 
 # --- managed .gitignore block (package additions preserved) -----------------
 #
-# `.gitignore` was once fully managed: `update` copied it verbatim, dropping a
-# package's own ignore-rule additions on the next sync (#65). It now follows
-# the managed-block pattern of the README badges. Anything outside the markers
+# `.gitignore` follows the managed-block pattern of the README badges, so a
+# package's own ignore-rule additions survive a sync. Anything outside the markers
 # is left untouched, including a legacy marker-less file, which is kept as a
 # package-owned tail below the freshly-inserted block.
 
@@ -4285,7 +4923,7 @@ function _apply_gitignore(target_dir::AbstractString, inputs::NamedTuple)
         write(path, new)
         return (:refreshed, true)
     end
-    # No markers yet (a pre-#65 copy, or hand-written): insert the block at the
+    # No markers yet (a copy without markers, or hand-written): insert the block at the
     # top and keep what was there as the package-owned tail.
     new = block * "\n\n" * text
     write(path, new)
@@ -4440,10 +5078,10 @@ end
 
 Whether a repo already has benchmarks enabled, so a resync (`update` with no
 `benchmarks` kwarg) preserves an adopter's opt-in instead of stripping their
-benchmark CI/suite/page (the #72 trap).
+benchmark CI/suite/page (a resync must not revert an opt-in).
 
-The scheduled template-sync bakes `benchmarks = {{BENCHMARKS}}` into its
-`update` call, but a repo scaffolded before the flag re-passes nothing, so the
+The scheduled template-sync caller passes `benchmarks` to the shared reusable
+as an input, but a repo scaffolded before the flag passes nothing, so the
 state must also be recoverable from the destination. The managed benchmark CI
 workflows are the marker. A never-scaffolded target has neither and so
 defaults to opt-out.
@@ -4459,22 +5097,22 @@ end
 
 Whether a repo keeps the opt-in `downgrade-compat` CI job, so a resync
 (`update` with no `downgrade_compat` kwarg) does not reintroduce a job the
-package deliberately removed (#121).
+package deliberately removed.
 
 A package pinned to a Julia floor, or one adopting an unregistered
 `[sources]`-pinned dependency, can never resolve `julia-downgrade-compat`, so
 it disables the job in its `test.yaml`; regenerating it on every sync would
-reintroduce a permanently-red job. The committed `downgrade.yml` caller is the
-marker. A target with no `test.yaml` defaults to keeping the job.
+reintroduce a permanently-red job. The committed `downgrade-compat` job is the
+marker, whatever workflow it calls. A target with no `test.yaml` defaults to keeping the job.
 """
 function _detect_downgrade_compat(target_dir::AbstractString)
     tf = joinpath(target_dir, ".github", "workflows", "test.yaml")
     isfile(tf) || return true
-    return occursin("downgrade.yml", read(tf, String))
+    return occursin(r"(?m)^  downgrade-compat:", read(tf, String))
 end
 
 # The managed AD-harness driver (`test/ad/setup.jl`) and the opt-out marker a
-# package writes into its own copy to keep a package-owned driver (#162).
+# package writes into its own copy to keep a package-owned driver.
 const _AD_SETUP_DEST = "test/ad/setup.jl"
 const _AD_SETUP_OWNED_MARKER = "EPIAWARE_AD_SETUP_OWNED"
 
@@ -4482,7 +5120,7 @@ const _AD_SETUP_OWNED_MARKER = "EPIAWARE_AD_SETUP_OWNED"
     _detect_ad_setup_owned(target_dir)
 
 Whether a package has opted its AD-harness driver (`test/ad/setup.jl`) out
-of kit management by marking it package-owned (#162).
+of kit management by marking it package-owned.
 
 `test/ad/setup.jl` is force-managed: `update()` overwrites it with the generic
 driver, which assumes the package's `ADFixtures` registry satisfies the current
@@ -4499,15 +5137,14 @@ function _detect_ad_setup_owned(target_dir::AbstractString)
 end
 
 # The generic ownership marker any managed file may carry to opt out of kit
-# management (#224), generalising `test/ad/setup.jl`'s file-specific marker.
+# management, generalising `test/ad/setup.jl`'s file-specific marker.
 const _MANAGED_OVERRIDE_MARKER = "EPIAWARE_MANAGED_OVERRIDE"
 
 """
     _detect_managed_override(target_dir, dest, rendered)
 
 Whether the template-emitted managed file at `dest` has been marked
-package-owned, so `update()` preserves it rather than resyncing it
-(#224).
+package-owned, so `update()` preserves it rather than resyncing it.
 
 Managed files always resync, which is what keeps an adopter on the current
 standard. A package that must keep its own version of one says so in the file,
@@ -4526,7 +5163,7 @@ managing its own file everywhere. So a render carrying the marker keeps the
 file managed, and the test suite asserts no bundled template renders it.
 
 `test/ad/setup.jl` also still honours its original marker
-`$(_AD_SETUP_OWNED_MARKER)` (#162); either opts that file out.
+`$(_AD_SETUP_OWNED_MARKER)`; either opts that file out.
 
 `scaffold`/`scaffold_generate` (`force = true`) ignore the marker, so a new
 package always starts managed. The marker opts a file out of resyncing, not of
@@ -4543,13 +5180,68 @@ function _detect_managed_override(
     return dest == _AD_SETUP_DEST && _detect_ad_setup_owned(target_dir)
 end
 
+# The optional `timeout_minutes:` input of the `downgrade-compat` caller job.
+# Empty unless set, so the reusable's own default applies.
+function _downgrade_timeout_line(timeout::Union{Nothing, Integer})
+    timeout === nothing && return ""
+    timeout > 0 || error(
+        "downgrade_timeout must be a positive integer (minutes), got " *
+            repr(timeout)
+    )
+    return string("\n      timeout_minutes: ", timeout)
+end
+
+# The optional `timeout_minutes:` input on the `test.yaml` `test` caller.
+# Empty unless set.
+function _test_timeout_line(timeout::Union{Nothing, Integer})
+    timeout === nothing && return ""
+    timeout > 0 || error(
+        "test_timeout must be a positive integer (minutes), got " *
+            repr(timeout)
+    )
+    return string("      timeout_minutes: ", timeout, "\n")
+end
+
+# The optional `julia_threads:` input on the `test.yaml` / `ad.yaml` callers,
+# a string in the reusables. Empty unless set.
+function _julia_threads_line(threads::Union{Nothing, Integer, AbstractString})
+    threads === nothing && return ""
+    str = string(threads)
+    occursin(r"^(auto|[1-9][0-9]*(,[0-9]+)?)$", str) || error(
+        "julia_threads must be a positive integer or `auto`, got " * repr(str)
+    )
+    return string("      julia_threads: '", str, "'\n")
+end
+
+# The optional `julia_versions:` input on the managed `ad.yaml` caller, a JSON
+# list of version strings in the reusable. Empty unless set, so the reusable's
+# own default applies. A single string is one version.
+function _ad_julia_versions_line(
+        versions::Union{
+            Nothing, AbstractString, AbstractVector{<:AbstractString},
+        }
+    )
+    versions === nothing && return ""
+    list = versions isa AbstractString ? [versions] : collect(versions)
+    stripped = String[strip(v) for v in list]
+    ok = !isempty(stripped) && all(!isempty, stripped) &&
+        all(v -> occursin(r"^[\w.+-]+$", v), stripped) &&
+        allunique(stripped)
+    ok || error(
+        "ad_julia_versions must be a non-empty list of distinct Julia " *
+            "version strings such as [\"1\", \"lts\"], got " * repr(versions)
+    )
+    json = join((string("\"", v, "\"") for v in stripped), ",")
+    return string("      julia_versions: '[", json, "]'\n")
+end
+
 # The opt-in `downgrade-compat` caller job spliced into `test.yaml` after the
-# `test` job's `secrets:` line (#121), empty when a package opts out. Carries
+# `test` job's `secrets:` line, empty when a package opts out. Carries
 # no trailing newline of its own — the template file keeps the single one the
 # pre-commit end-of-file-fixer requires. Built with the seed ref, which
 # `_preserve_reusable_refs` overwrites with the destination's
 # Dependabot-bumped ref on every `update`.
-function _downgrade_compat_job(keep::Bool)
+function _downgrade_compat_job(keep::Bool, timeout_line::AbstractString = "")
     keep || return ""
     return string(
         "\n\n  downgrade-compat:\n",
@@ -4558,15 +5250,15 @@ function _downgrade_compat_job(keep::Bool)
         _seed_ref("downgrade.yml"), "\n",
         "    with:\n",
         # The reusable defaults to '1.10'; see `_JULIA_DOWNGRADE_VERSION` for
-        # why this job runs on the current release instead (#246, #115).
-        "      julia_version: ", _JULIA_DOWNGRADE_VERSION, "\n",
+        # why this job runs on the current release instead.
+        "      julia_version: ", _JULIA_DOWNGRADE_VERSION, timeout_line, "\n",
         "    secrets: inherit  # pragma: allowlist secret"
     )
 end
 
 # The environment `Project.toml`s a managed package carries, scanned for
 # `[sources]` pins. A fixed list rather than a walk of the tree: a vendored or
-# nested environment (a worktree checked out under the repo, #191) is not this
+# nested environment (a worktree checked out under the repo) is not this
 # package's declared infrastructure and must not decide its Julia floor.
 const _SOURCES_ENVS = (
     "Project.toml", "test/Project.toml", "test/jet/Project.toml",
@@ -4602,7 +5294,7 @@ end
 
 Whether a repo pins an unregistered dependency by git `[sources]`, so a resync
 (`update` with no `unregistered_sources` kwarg) preserves the Julia 1.11 floor
-that pin genuinely needs (#410).
+that pin genuinely needs.
 
 `[sources]` is silently ignored before 1.11, so a package pinning an ecosystem
 sibling that is not yet registered really cannot support 1.10: an LTS job would
@@ -4611,7 +5303,7 @@ keeps the floor. Every other package does not, because the standard itself no
 longer pins anything by git.
 
 The kit's own name is skipped: a leftover git pin on `EpiAwarePackageTools` is
-the thing `_kit_git_pin_gap` asks the package to remove (#361), not a reason to
+the thing `_kit_git_pin_gap` asks the package to remove, not a reason to
 hold it at the floor.
 """
 function _detect_unregistered_sources(target_dir::AbstractString)
@@ -4627,7 +5319,7 @@ end
     _kit_git_pin_gap(target_dir)
 
 The warning for a package still pinning EpiAwarePackageTools by git
-`[sources]`, or `nothing` when none does (#361).
+`[sources]`, or `nothing` when none does.
 
 The kit is registered in General, so a managed environment depends on the
 released version through `[compat]`. A leftover git pin resolves an unreleased
@@ -4654,8 +5346,104 @@ function _kit_git_pin_gap(target_dir::AbstractString)
         "entry and depend on the release instead, adding `", KIT_NAME,
         " = \"", KIT_COMPAT, "\"` under `[compat]`. A git pin resolves an ",
         "unreleased `main`, needs Julia 1.11 (where `[sources]` starts being ",
-        "honoured), and blocks this package's own registration (#361)."
+        "honoured), and blocks this package's own registration."
     )
+end
+
+# --- benchmark workflow options ---------------------------
+#
+# Each option is written into the managed benchmark workflows as a top-level
+# `env:` value, so a resync recovers it from the committed file the way
+# `_detect_benchmark_history_parked` recovers the parked triggers. An explicit
+# keyword wins; with none, the committed value; with no file, the default.
+
+const _BENCH_DEFAULT_JULIA = "1"
+const _BENCH_DEFAULT_THREADS = 1
+const _BENCH_DEFAULT_ROUNDS = 2
+const _BENCH_DEFAULT_HISTORY_TAGS = 5
+
+# The first capture of `rx` in the managed benchmark workflows, or `nothing`.
+function _detect_bench_setting(target_dir::AbstractString, rx::Regex)
+    for name in ("benchmark.yaml", "benchmark-history.yaml")
+        f = joinpath(target_dir, ".github", "workflows", name)
+        isfile(f) || continue
+        m = match(rx, read(f, String))
+        m === nothing || return String(something(m.captures[1]))
+    end
+    return nothing
+end
+
+# The layout of the committed `benchmark.yaml`. Only the separate-jobs layout
+# is marked (`BENCHMARK_LAYOUT: separate`), so a file from before the option
+# existed, and a missing file, both get the default interleaved layout.
+function _detect_benchmark_layout(target_dir::AbstractString)
+    f = joinpath(target_dir, ".github", "workflows", "benchmark.yaml")
+    isfile(f) || return "interleaved"
+    return occursin(r"(?m)^  BENCHMARK_LAYOUT: separate\b", read(f, String)) ?
+        "separate" : "interleaved"
+end
+
+function _benchmark_options(
+        target_dir::AbstractString, julia_version, threads, layout, split,
+        rounds, history_tags
+    )
+    ver = something(
+        julia_version,
+        _detect_bench_setting(
+            target_dir, r"(?m)^  BENCHMARK_JULIA_VERSION: '([^'\n]+)'"
+        ),
+        _BENCH_DEFAULT_JULIA
+    )
+    # Written inside single quotes in YAML, so keep it to a version spec.
+    occursin(r"^[0-9A-Za-z.+~^<>=-]+$", ver) || error(
+        "benchmark_julia_version $(repr(ver)) is not a Julia version spec"
+    )
+    intopt(x, rx, default) = x !== nothing ? Int(x) : something(
+            let d = _detect_bench_setting(target_dir, rx)
+                d === nothing ? nothing : parse(Int, d)
+        end, default
+        )
+    nthreads = intopt(
+        threads, r"(?m)^  JULIA_NUM_THREADS: '(\d+)'", _BENCH_DEFAULT_THREADS
+    )
+    nrounds = intopt(
+        rounds, r"(?m)^  BENCHMARK_ROUNDS: (\d+)", _BENCH_DEFAULT_ROUNDS
+    )
+    ntags = intopt(
+        history_tags, r"(?m)^  BENCHMARK_HISTORY_TAGS: (\d+)",
+        _BENCH_DEFAULT_HISTORY_TAGS
+    )
+    layout = layout === nothing ? _detect_benchmark_layout(target_dir) : layout
+    layout in ("interleaved", "separate") || error(
+        "benchmark_layout must be \"interleaved\" or \"separate\", got ",
+        repr(layout)
+    )
+    split = something(
+        split,
+        _detect_bench_setting(target_dir, r"(?m)^  BENCHMARK_SPLIT: (\w+)"),
+        "groups"
+    )
+    split in ("groups", "none") || error(
+        "benchmark_split must be \"groups\" or \"none\", got ", repr(split)
+    )
+    nthreads >= 1 || error("benchmark_threads must be at least 1")
+    nrounds >= 1 || error("benchmark_rounds must be at least 1")
+    ntags >= 0 || error("benchmark_history_tags must not be negative")
+    return (
+        julia_version = String(ver), threads = nthreads, rounds = nrounds,
+        history_tags = ntags,
+        layout = String(layout), split = String(split),
+    )
+end
+
+# The managed `benchmark.yaml` has a second, opt-out layout that runs each
+# revision in its own job. It is a separate template rendered to the same
+# destination.
+function _template_src(t::Template, inputs::NamedTuple)
+    t.dest == ".github/workflows/benchmark.yaml" &&
+        inputs.BENCHMARK_LAYOUT == "separate" &&
+        return ".github/workflows/benchmark-separate.yaml"
+    return t.src
 end
 
 """
@@ -4663,7 +5451,7 @@ end
 
 Whether a package has parked `benchmark-history.yaml`'s push/tag triggers, so
 a resync (`update`) preserves that state instead of re-enabling a permanently
-failing `history` run (#153).
+failing `history` run.
 
 benchpkg installs the package into a temp environment where a `[sources]` pin
 does not apply, so an unregistered `[sources]`-pinned dependency never resolves
@@ -4679,7 +5467,7 @@ function _detect_benchmark_history_parked(target_dir::AbstractString)
     return !occursin(r"(?m)^  push:", read(f, String))
 end
 
-# The `benchmark-history.yaml` `on:` trigger block (#153): the full
+# The `benchmark-history.yaml` `on:` trigger block: the full
 # push/tags/dispatch triggers by default, or a `workflow_dispatch`-only block
 # when the package has parked the workflow. Self-heals to the full triggers
 # once the park is removed.
@@ -4688,7 +5476,7 @@ function _benchmark_history_triggers(parked::Bool)
         "  # push/tags parked until this package is registered: an\n",
         "  # unregistered `[sources]`-pinned dependency never resolves in\n",
         "  # benchpkg's temp environment, so a push/tag `history` run always\n",
-        "  # fails (#153). Restore the push/tags triggers once registered.\n",
+        "  # fails. Restore the push/tags triggers once registered.\n",
         "  workflow_dispatch:"
     )
     return string(
@@ -4697,6 +5485,75 @@ function _benchmark_history_triggers(parked::Bool)
         "    tags: ['v*']\n",
         "  workflow_dispatch:"
     )
+end
+
+# The package-owned opt-out for `update` warnings. The kit reads it and never
+# writes it; see `update`.
+const _SYNC_WARNINGS_IGNORE = ".github/sync-warnings-ignore.toml"
+
+const _IgnoreEntry = @NamedTuple{match::String, reason::String}
+const _SuppressedWarning = @NamedTuple{warning::String, reason::String}
+
+# Non-empty after stripping whitespace.
+_filled(x) = x isa AbstractString && !isempty(strip(x))
+
+# The `[[ignore]]` entries of `target_dir`'s `_SYNC_WARNINGS_IGNORE`, each a
+# `(match, reason)` pair. A missing file suppresses nothing. A malformed file,
+# or an entry without a non-empty `match` and `reason`, is an error naming the
+# file: an unexplained suppression is indistinguishable from an oversight.
+function _read_sync_warnings_ignore(target_dir::AbstractString)
+    entries = _IgnoreEntry[]
+    path = _dest_path(target_dir, _SYNC_WARNINGS_IGNORE)
+    isfile(path) || return entries
+    data = try
+        Pkg.TOML.parsefile(path)
+    catch err
+        error(
+            "$(_SYNC_WARNINGS_IGNORE) is not valid TOML: ",
+            sprint(showerror, err)
+        )
+    end
+    raw = get(data, "ignore", Any[])
+    raw isa AbstractVector || error(
+        "$(_SYNC_WARNINGS_IGNORE): `ignore` must be an array of tables ",
+        "(`[[ignore]]`)."
+    )
+    for (i, e) in enumerate(raw)
+        e isa AbstractDict || error(
+            "$(_SYNC_WARNINGS_IGNORE): `ignore` entry $i is not a table."
+        )
+        m = get(e, "match", nothing)
+        r = get(e, "reason", nothing)
+        _filled(m) || error(
+            "$(_SYNC_WARNINGS_IGNORE): `ignore` entry $i has no non-empty ",
+            "`match`."
+        )
+        _filled(r) || error(
+            "$(_SYNC_WARNINGS_IGNORE): `ignore` entry $i (match = \"", m,
+            "\") has no non-empty `reason`. Record why this package does ",
+            "not act on the warning."
+        )
+        push!(entries, (match = String(m), reason = String(r)))
+    end
+    return entries
+end
+
+# Split `warnings` into those still raised and those an `ignore` entry
+# suppresses, the latter paired with the first matching entry's reason.
+function _partition_warnings(
+        warnings::Vector{String}, ignore::Vector{_IgnoreEntry}
+    )
+    kept = String[]
+    suppressed = _SuppressedWarning[]
+    for w in warnings
+        i = findfirst(e -> occursin(e.match, w), ignore)
+        if i === nothing
+            push!(kept, w)
+        else
+            push!(suppressed, (warning = w, reason = ignore[i].reason))
+        end
+    end
+    return kept, suppressed
 end
 
 """
@@ -4716,10 +5573,12 @@ pins an unregistered dependency by git `[sources]`, which holds it to the Julia
 reusable-workflow ref forwards (see `_RefFreshener`), with `ref_source` the
 injection point tests stub.
 
-Returns a `(created, updated, preserved, removed, warnings)` manifest of
-destination paths. `removed` holds the retired managed paths cleaned up (see
-`RETIRED_PATHS`); `warnings` the non-fatal issues raised while applying, e.g. a
-diverged-but-unmarked `test/ad/setup.jl` about to be overwritten.
+Returns a `(created, updated, preserved, removed, warnings, suppressed)`
+manifest of destination paths. `removed` holds the retired managed paths
+cleaned up (see `RETIRED_PATHS`); `warnings` the non-fatal issues raised while
+applying, e.g. a diverged-but-unmarked `test/ad/setup.jl` about to be
+overwritten; `suppressed` those the package opted out of in
+`$(_SYNC_WARNINGS_IGNORE)`, with their reasons (see [`update`](@ref)).
 """
 function _apply(
         target_dir::AbstractString; managed_only::Bool, force::Bool,
@@ -4728,7 +5587,10 @@ function _apply(
         freshen_reusable_refs::Bool = false, ref_source = nothing
     )
     isdir(target_dir) || error("target_dir $target_dir does not exist")
-    # The #242 opt-in, read once so every branding surface (README section,
+    # Read before anything is written, so a malformed opt-out file fails the
+    # run cleanly rather than after a partial sync.
+    ignore = _read_sync_warnings_ignore(target_dir)
+    # The org-branding opt-in, read once so every branding surface (README section,
     # docs footer, logo asset) agrees. It must be the value the config holds
     # when this run *finishes*: `docs/docs_config.jl` is package-owned, and
     # `force` re-lays it, resetting the flag to the template default. Reading
@@ -4741,7 +5603,8 @@ function _apply(
     # same choices the package adopted. `_apply_pages` reads `AD` and
     # `BENCHMARKS` back to write the "Benchmarks" nav group.
     # The `benchmark-history.yaml` `on:` triggers preserve a package's parked
-    # state across a resync (#153), detected from the committed workflow.
+    # state across a resync, detected from the committed workflow.
+    cairo = _ad_plot_cairo(target_dir)
     inputs = merge(
         inputs,
         (
@@ -4750,9 +5613,11 @@ function _apply(
             DOWNGRADE_COMPAT = string(downgrade_compat),
             UNREGISTERED_SOURCES = string(unregistered_sources),
             # `scaffold_inputs` seeds the full matrix; only here is it known
-            # whether this package's `[sources]` pins hold it above lts (#410).
+            # whether this package's `[sources]` pins hold it above lts.
             JULIA_TEST_VERSIONS = _julia_test_versions(unregistered_sources),
-            DOWNGRADE_COMPAT_JOB = _downgrade_compat_job(downgrade_compat),
+            DOWNGRADE_COMPAT_JOB = _downgrade_compat_job(
+                downgrade_compat, inputs.DOWNGRADE_TIMEOUT_LINE
+            ),
             BENCHMARK_HISTORY_TRIGGERS = _benchmark_history_triggers(
                 _detect_benchmark_history_parked(target_dir)
             ),
@@ -4771,10 +5636,17 @@ function _apply(
             AD_BENCH_SOURCES = _ad_bench_sources(ad),
             AD_BENCH_COMPAT = _ad_bench_compat(ad),
             AD_BENCH_SUITE = _ad_bench_suite(ad),
-            AD_DOCS_DEPS = _ad_docs_deps(ad, inputs.ADFIXTURES_UUID),
+            AD_DOCS_DEPS = _ad_docs_deps(
+                ad, inputs.ADFIXTURES_UUID
+            ),
             AD_DOCS_SOURCES = _ad_docs_sources(ad),
             AD_DOCS_COMPAT = _ad_docs_compat(ad),
+            _ad_plot_fragments(ad, cairo)...,
             BENCH_DOCS_DEPS = _bench_docs_deps(benchmarks),
+            # `benchmark/` is not a workspace member, so dependabot needs it
+            # named, but only when it exists (a missing path fails the run).
+            DEPENDABOT_BENCHMARK_DIR = benchmarks ?
+                "      - \"/benchmark\"\n" : "",
             BENCH_DOCS_COMPAT = _bench_docs_compat(benchmarks),
             ORG_FOOTER_MESSAGE = _org_footer_message(org_branding),
         )
@@ -4785,7 +5657,7 @@ function _apply(
     preserved = String[]
     warnings = String[]
     # One freshener per run, so its decision cache is shared across every
-    # caller and each reusable is resolved at most once (#425).
+    # caller and each reusable is resolved at most once.
     freshener = if freshen_reusable_refs
         _RefFreshener(
             ref_source === nothing ? _gh_ref_source() : ref_source, warnings
@@ -4797,12 +5669,12 @@ function _apply(
         managed_only && !t.managed && continue
         _ad_selected(t, ad) || continue
         _bench_selected(t, benchmarks) || continue
-        from = joinpath(src_dir, t.src)
+        from = joinpath(src_dir, _template_src(t, inputs))
         isfile(from) || error("missing bundled template $(t.src) at $from")
         to = _dest_path(target_dir, t.dest)
         exists = isfile(to)
         # A committed file carrying an ownership marker is preserved rather
-        # than overwritten (#224); `force` still re-lays it. The fresh render
+        # than overwritten; `force` still re-lays it. The fresh render
         # is passed in so a template that itself carried the marker literal
         # cannot hand every adopter a self-preserving file — see
         # `_detect_managed_override`.
@@ -4818,7 +5690,7 @@ function _apply(
         # managed file, but warns first: this is the one file where a clobber
         # is silently fatal (a `MethodError` in every AD CI job).
         #
-        # Deliberately not generalised (#224): divergence is the normal state
+        # Deliberately not generalised: divergence is the normal state
         # of a managed file on an adopter running an older kit, so a generic
         # check cannot tell "customised" from "behind" and would warn on every
         # file on every sync.
@@ -4833,7 +5705,6 @@ function _apply(
                     "\" to keep it across future update calls."
                 )
                 push!(warnings, msg)
-                @warn msg
             end
         end
         # A package still on the earlier layout keeps its overview where it
@@ -4850,7 +5721,7 @@ function _apply(
             continue
         end
         # `_emit` is about to drop the `with:` inputs of any caller job
-        # repointed at a repo-local reusable workflow (#325).
+        # repointed at a repo-local reusable workflow.
         exists && t.managed &&
             _warn_local_caller_override!(warnings, to, t.dest)
         _emit(from, to, t.substitute, inputs; freshener = freshener)
@@ -4864,13 +5735,11 @@ function _apply(
     pages_action, pages_warning = _apply_pages(target_dir, inputs)
     if pages_warning !== nothing
         push!(warnings, pages_warning)
-        @warn pages_warning
     end
     # A package on the earlier docs layout: what to move, never moved here.
     layout_gap = _docs_layout_migration(target_dir)
     if layout_gap !== nothing
         push!(warnings, layout_gap)
-        @warn layout_gap
     end
     # The README body is package-owned, but the badge block between the markers
     # is managed. Reported separately (`readme`) so the template manifest stays
@@ -4885,7 +5754,8 @@ function _apply(
             _apply_badges(
                 readme, repo, pkg; ad = ad, license = lic,
                 docs_url = inputs.DOCS_URL, doi = inputs.DOI,
-                zenodo_badge = inputs.ZENODO_BADGE
+                zenodo_badge = inputs.ZENODO_BADGE,
+                ad_backends = _ad_select_backends(inputs.AD_BACKEND_TAGS)
             )
         )
     end
@@ -4902,7 +5772,7 @@ function _apply(
     )
     # CITATION.cff is package-owned and write-once, so a package's real
     # citation metadata is preserved. Unlike LICENSE, `update` seeds it too
-    # (#322): the managed "How to cite" section links to it on every sync, so
+    #: the managed "How to cite" section links to it on every sync, so
     # an adopter predating citation seeding would otherwise carry a dangling
     # link no `update` could ever resolve.
     citation_action = _apply_citation_cff(target_dir, inputs)
@@ -4912,7 +5782,7 @@ function _apply(
     # `[extensions]` table on every sync, a package that declares one between
     # scaffolds gets the nav entry from `update` before the page exists; the
     # docs build's `_strip_extensions_nav` drops any such entry until the page
-    # is written, the same graceful handling any missing page gets (#319).
+    # is written, the same graceful handling any missing page gets.
     ext_created, ext_preserved = managed_only ? (String[], String[]) :
         _apply_extension_pages(
             target_dir, inputs; force = force
@@ -4925,7 +5795,7 @@ function _apply(
     # A Julia stdlib is not implicitly available in a test environment: it
     # needs declaring as a dep, or reaching transitively. A `using <stdlib>`
     # added without one makes the whole env fail to resolve with an opaque
-    # error, invisible until CI reds (#263). test/Project.toml is
+    # error, invisible until CI reds. test/Project.toml is
     # package-owned, so a warning naming the exact stdlib is the durable fix.
     stdlibs = _undeclared_test_stdlibs(target_dir)
     isempty(stdlibs) || push!(
@@ -4938,13 +5808,12 @@ function _apply(
             "stdlib must be an explicit dep to load in the test environment, ",
             "so the whole env fails to resolve on every platform with an ",
             "opaque error. Add ", length(stdlibs) == 1 ? "it" : "them",
-            " to test/Project.toml `[deps]` (#263)."
+            " to test/Project.toml `[deps]`."
         )
     )
     jet_gap = _test_env_jet_gap(target_dir)
     if jet_gap !== nothing
         push!(warnings, jet_gap)
-        @warn jet_gap
     end
     # Injected into the package-owned root Project.toml when absent, on both
     # scaffold and update, and preserved thereafter. Any manifest on disk was
@@ -4952,7 +5821,7 @@ function _apply(
     # call, so the stdlib scan above reads it under that same layout.
     workspace_action = _apply_workspace(target_dir)
     # A package's `[compat] julia` is package-owned, and the managed standard
-    # no longer needs 1.11 of its own accord (#410) — so this fires only for a
+    # no longer needs 1.11 of its own accord — so this fires only for a
     # package that declared `unregistered_sources`, where the pins it depends
     # on really are ignored below the floor. Better said here than discovered
     # as an LTS job quietly resolving a registry instead of the pin.
@@ -4971,13 +5840,13 @@ function _apply(
                         "so needs ", _JULIA_FLOOR, ": `[sources]` is silently ",
                         "ignored before 1.11, so those pins resolve from a ",
                         "registry instead. Set julia = \"",
-                        _JULIA_COMPAT_SOURCES, "\" (#246)."
+                        _JULIA_COMPAT_SOURCES, "\"."
                     )
                 )
             end
         end
     end
-    # A package may pick its own Julia matrix (#73) and the kit does not
+    # A package may pick its own Julia matrix and the kit does not
     # overwrite it, but under `unregistered_sources` a leg below the floor
     # ignores the pins the package depends on. Scanned across every managed
     # caller, not just `test.yaml`, so a future workflow naming its own
@@ -4995,27 +5864,25 @@ function _apply(
                     " this package's unregistered `[sources]` pins need: ",
                     "`[sources]` is ignored there, so that leg resolves them ",
                     "from a registry and tests something stale while ",
-                    "appearing to test this one. Drop it (#246)."
+                    "appearing to test this one. Drop it."
                 )
             )
         end
     end
     # A leftover git `[sources]` pin on the kit itself, now that the kit is
-    # registered (#361). The managed jet env is already fixed by the loop
+    # registered. The managed jet env is already fixed by the loop
     # above, so anything left is package-owned and only the package can drop it.
     kit_pin = _kit_git_pin_gap(target_dir)
     if kit_pin !== nothing
         push!(warnings, kit_pin)
-        @warn kit_pin
     end
     # An existing `ad = true` adopter's package-owned `docs/docs_config.jl`
-    # may predate the `ad-comparison.jl` split (#299/#305): `update` cannot
+    # may predate the `ad-comparison.jl` split: `update` cannot
     # add the missing HEAVY_BENCHMARKS/BENCHMARK_STUBS registration itself,
     # so surface the gap instead of leaving the new page silently unbuilt.
     gap = _ad_benchmarks_config_gap(target_dir, ad)
     if gap !== nothing
         push!(warnings, gap)
-        @warn gap
     end
     # A bespoke, preserved `docs/pages.jl` has the same gap for the
     # "Benchmarks" entry — see `_benchmarks_nav_gap`. A managed one
@@ -5023,24 +5890,33 @@ function _apply(
     nav_gap = _benchmarks_nav_gap(target_dir, benchmarks, ad)
     if nav_gap !== nothing
         push!(warnings, nav_gap)
-        @warn nav_gap
     end
     # `docs/Project.toml` is write-once too, so a dep this kit version drops
     # from `_ad_docs_deps` stays in an existing adopter's env — see
     # `_ad_docs_deps_gap`.
-    deps_gap = _ad_docs_deps_gap(target_dir, ad, inputs.ADFIXTURES_UUID)
+    deps_gap = _ad_docs_deps_gap(
+        target_dir, ad, inputs.ADFIXTURES_UUID
+    )
     if deps_gap !== nothing
         push!(warnings, deps_gap)
-        @warn deps_gap
     end
     # A backend added to `_AD_BACKENDS` since the package was scaffolded
     # reaches the managed ad.yaml matrix but not the package-owned test items,
     # so its CI job would report green on zero tests — see
     # `_ad_backend_tag_gap`.
-    tag_gap = _ad_backend_tag_gap(target_dir, ad)
+    tag_gap = _ad_backend_tag_gap(
+        target_dir, ad, _ad_select_backends(inputs.AD_BACKEND_TAGS)
+    )
     if tag_gap !== nothing
         push!(warnings, tag_gap)
-        @warn tag_gap
+    end
+    sel_bs = _ad_select_backends(inputs.AD_BACKEND_TAGS)
+    if ad && any(b -> b.tag == "reactant", sel_bs)
+        push!(warnings, _AD_REACTANT_WARNING)
+    end
+    deps_gap_ad = _ad_backend_deps_gap(target_dir, ad, sel_bs)
+    if deps_gap_ad !== nothing
+        push!(warnings, deps_gap_ad)
     end
     # The managed files converge on the current standard; the package's own
     # prose about that standard does not, and nothing else reports it — see
@@ -5048,17 +5924,15 @@ function _apply(
     prose_gap = _stale_prose_gap(target_dir)
     if prose_gap !== nothing
         push!(warnings, prose_gap)
-        @warn prose_gap
     end
     # A comment in the package-owned Project.toml reads fine until the next
     # Pkg-mediated rewrite silently drops it — see `_project_toml_comment_gap`.
     toml_comment_gap = _project_toml_comment_gap(target_dir)
     if toml_comment_gap !== nothing
         push!(warnings, toml_comment_gap)
-        @warn toml_comment_gap
     end
     # Managed between markers so package-owned additions below the block
-    # survive `update` (#65).
+    # survive `update`.
     gitignore_action = first(_apply_gitignore(target_dir, inputs))
     # Only the header is managed; the SHA list below it is package-owned, one
     # entry per repo's own Runic reformat commit.
@@ -5069,11 +5943,15 @@ function _apply(
     agents_action = first(_apply_agent_file(target_dir, "AGENTS.md", inputs))
     _apply_agent_file(target_dir, "CLAUDE.md", inputs)
     # Retired files are deleted, not just left unwritten, so a sync converges
-    # on the current standard rather than accreting dead infra (#185).
+    # on the current standard rather than accreting dead infra.
     removed = _remove_retired(target_dir)
     # Written when branding is on, removed when off, so a package that opts out
-    # carries no EpiAware asset (#242).
+    # carries no EpiAware asset.
     org_branding_action = _apply_org_branding(target_dir, org_branding)
+    # Logged once here rather than at each site, so a warning the package has
+    # opted out of stays out of the run log as well as out of `warnings`.
+    warnings, suppressed = _partition_warnings(warnings, ignore)
+    foreach(w -> @warn(w), warnings)
     return (
         created = created, updated = updated, preserved = preserved,
         removed = removed, readme = readme_action, license = license_action,
@@ -5083,7 +5961,7 @@ function _apply(
         logo = logo_action, standard_sections = sections_action,
         citation = citation_action, org_branding = org_branding_action,
         extension_pages = (created = ext_created, preserved = ext_preserved),
-        pages = pages_action, warnings = warnings,
+        pages = pages_action, warnings = warnings, suppressed = suppressed,
     )
 end
 
@@ -5239,7 +6117,7 @@ end
 
 # Standard libraries `using`d in a package's committed test sources but not
 # available in the resolved test environment. Sorted; empty when test/ is
-# absent. Drives the #263 scaffold/sync warning.
+# absent. Drives the scaffold/sync warning.
 #
 # Availability is judged against the resolved manifest, not the `[deps]` lines
 # alone: a stdlib pulled in transitively (e.g. LinearAlgebra via Aqua/JET) is
@@ -5357,7 +6235,7 @@ pinned to a Julia floor, or one depending on an unregistered
 it. It defaults to `nothing`, detecting the state from the committed
 `test.yaml` so a resync preserves the choice; a fresh package keeps the job.
 The `julia_versions` inputs are separately preserved as a package-owned
-`with:` override (#121, see `_preserve_caller_with_inputs`).
+`with:` override (see `_preserve_caller_with_inputs`).
 
 `unregistered_sources` declares that the package pins a dependency of its own
 by git `[sources]` — an ecosystem sibling awaiting registration — and so is
@@ -5369,7 +6247,7 @@ resetting it. On (or detected), a generated package is seeded at
 `julia = "$(_JULIA_COMPAT_SOURCES)"` and a `[compat]`/CI matrix reaching below
 the floor is warned about; off, neither happens and the package is free to
 support $(_JULIA_COMPAT). The kit itself no longer needs the floor: it is
-registered, so managed environments bound it in `[compat]` (#361, #410). The
+registered, so managed environments bound it in `[compat]`. The
 `tests.yml` matrix drops its `lts` leg either way — the managed test
 environment depends on the kit, whose own compat starts at $(_JULIA_FLOOR), so
 that leg cannot resolve regardless of what the package declares.
@@ -5413,7 +6291,7 @@ the conventional `<pkg>.epiaware.org`, or a host string for a bespoke domain,
 which also needs a DNS record and the repo's Pages custom domain set; until
 both exist the site will not resolve. With no explicit choice the hosting is
 recovered from the repo's existing `deploy_url`, so [`update`](@ref) preserves
-a subdomain-hosted package and self-heals a drifted one (#123). Only a
+a subdomain-hosted package and self-heals a drifted one. Only a
 never-scaffolded target falls back to the default, and the kit itself dogfoods
 the opt-in path.
 
@@ -5421,9 +6299,9 @@ The three managed README sections (Contributing, How to cite, Code of conduct)
 follow the same managed-block pattern between `$(STANDARD_SECTIONS_START)` /
 `$(STANDARD_SECTIONS_END)`: appended to a freshly seeded README and refreshed
 in place thereafter. A marker-less README that already carries bespoke prose
-for one of them is left untouched (#67). `CITATION.cff` is package-owned and
+for one of them is left untouched. `CITATION.cff` is package-owned and
 write-once, seeded when absent by both `scaffold` and [`update`](@ref) and
-never rewritten, so the real author list and DOI stand (#322).
+never rewritten, so the real author list and DOI stand.
 
 `docs/pages.jl` (the docs nav tree) is a MANAGED base, not a package-owned
 skeleton: it is regenerated in full on every `scaffold`/`update`, owning
@@ -5433,8 +6311,8 @@ Benchmarks, `PACKAGE_SECTIONS`, Development and Release notes, with a group
 that has no pages left out. A package names its pages in
 `docs/docs_config.jl` (`TUTORIALS`, `HOW_TO_GUIDES`, `EXPLANATION`,
 `REFERENCE`, `BENCHMARK_PAGES`, `PACKAGE_SECTIONS`,
-`DEVELOPMENT_EXTEND_PAGE`) rather than editing the generated file
-(#170/#328/#354). A package still on the earlier layout keeps its pages at
+`DEVELOPMENT_EXTEND_PAGE`) rather than editing the generated file.
+A package still on the earlier layout keeps its pages at
 their old paths under the new groups, and gets a warning listing the moves
 and config edits that finish the job; nothing is moved for it. The one exception in the
 whole kit: unlike every other managed file, this is never reset by
@@ -5460,15 +6338,16 @@ files later.
 
 Returns a `(created, updated, preserved, removed, readme, license, workspace,
 gitignore, git_blame_ignore, logo, standard_sections, citation, org_branding,
-extension_pages, pages, warnings)` named tuple: destination paths newly
+extension_pages, pages, warnings, suppressed)` named tuple: destination paths newly
 written, managed files overwritten, package-owned files left in place,
-retired managed paths deleted (`RETIRED_PATHS`, #185), then the action taken
+retired managed paths deleted (`RETIRED_PATHS`), then the action taken
 by each of the region appliers
 (`:created`/`:injected`/`:refreshed`/`:preserved`/`:skipped`, as each
 docstring records), the seeded per-extension docs pages as a
-`(created, preserved)` pair of path vectors (#319), the `docs/pages.jl`
-action (`:created`/`:refreshed`/`:unchanged`/`:preserved`, see above), and
-non-fatal `warnings`.
+`(created, preserved)` pair of path vectors, the `docs/pages.jl`
+action (`:created`/`:refreshed`/`:unchanged`/`:preserved`, see above), the
+non-fatal `warnings`, and the `suppressed` warnings as
+`(warning, reason)` pairs (see [`update`](@ref) for the opt-out).
 """
 function scaffold(
         target_dir::AbstractString; force::Bool = false,
@@ -5493,17 +6372,17 @@ function scaffold(
 end
 
 """
-    update(target_dir; ad = true, benchmarks = nothing,
+    update(target_dir; ad = nothing, benchmarks = nothing,
         downgrade_compat = nothing, unregistered_sources = nothing,
         freshen_reusable_refs = false, kwargs...)
 
 Re-apply only the managed standard files to an already-adopted package and
 report the drift.
 
-`update` is `public`, not `export`ed (#294): call it qualified
+`update` is `public`, not `export`ed: call it qualified
 (`EpiAwarePackageTools.update(...)`) or with an explicit
 `using EpiAwarePackageTools: update`. An `export`ed generic verb collides with
-a package's own same-named export (#173), and a `public`-not-`export`ed name is
+a package's own same-named export, and a `public`-not-`export`ed name is
 never brought into scope by a bare `using`, so it cannot. The old name is kept
 reachable as [`scaffold_update`](@ref).
 
@@ -5513,32 +6392,31 @@ files (unit tests, `qa_config.jl`, AD scenarios, `benchmarks.jl`, `LICENSE`)
 untouched, so a deliberate licence change is never reverted. `CITATION.cff` is
 the one exception: it is seeded when absent, because the managed "How to cite"
 section links to it on every sync and an adopter predating citation seeding
-would otherwise carry a link `update` could never make resolve (#322).
+would otherwise carry a link `update` could never make resolve.
 Placeholder inputs resolve exactly as in [`scaffold`](@ref); pass the same
 overrides to keep substitution stable across a sync. `org` is the one that
 cannot be left to its default by a package hosted elsewhere, so the managed
-`template-sync.yaml` writes the scaffolded value into its own `update` call
-and the scheduled sync re-passes it. Scaffold a package outside the EpiAware
+`template-sync.yaml` caller passes the scaffolded value as a `with:` input to
+the shared `EpiAware/.github` template-sync reusable, which re-passes it. Scaffold a package outside the EpiAware
 org with `org = "<owner>"` and every later sync keeps that owner.
 
-`ad` must match the value the package was scaffolded with (default `true`).
-`benchmarks`, `downgrade_compat` and `unregistered_sources` all default to
+`ad`, `benchmarks`, `downgrade_compat` and `unregistered_sources` all default to
 `nothing`, detecting the package's current state from the committed workflows
 and environments so a resync preserves an adopter's opt-in rather than
-stripping it, or reintroducing a job the package deliberately removed (#121).
+stripping it, or reintroducing a job the package deliberately removed.
 Pass `true`/`false` to force any of them. See [`scaffold`](@ref) for what
 `unregistered_sources` holds to the Julia $(_JULIA_FLOOR) floor and why the
-standard itself no longer does (#410).
+standard itself no longer does.
 
 A package whose environments still pin EpiAwarePackageTools by git `[sources]`
 is warned: the kit is registered, so a managed environment depends on the
-release through `[compat]` instead (#361). The managed `test/jet/Project.toml`
+release through `[compat]` instead. The managed `test/jet/Project.toml`
 is fixed by the sync itself; the package-owned environments (`test`, `test/ad`,
 `docs`, `benchmark`) `update` cannot rewrite, so it names them.
 
 `freshen_reusable_refs = true` additionally moves each managed CI caller's
 `EpiAware/.github` reusable-workflow ref forwards to the newest commit that
-touched the workflow it wraps, resolved over the GitHub API (#425). It is
+touched the workflow it wraps, resolved over the GitHub API. It is
 opt-in because it is the one thing `update` does that needs the network: the
 default keeps `update` hermetic, so a local run offline, the kit's own
 `self-drift` check and the test suite all behave identically whatever the API
@@ -5555,7 +6433,7 @@ The README badge block, the managed `.gitignore` block, the
 logo title are all refreshed as in [`scaffold`](@ref), without the
 package-owned parts of those files being touched.
 
-Every managed file written from a template has a package-owned opt-out (#224):
+Every managed file written from a template has a package-owned opt-out:
 `$(_MANAGED_OVERRIDE_MARKER)` in a comment tells `update()` to preserve it
 (reporting it in `preserved`) instead of resyncing. Remove the marker to hand
 management back. Use it sparingly — an overridden file no longer tracks the
@@ -5570,7 +6448,7 @@ standard, which is the point of the kit. Three deliberate limits:
     (`docs/package.json`, `.secrets.baseline`) cannot carry it. The match is
     case-sensitive.
 
-The AD-harness driver `test/ad/setup.jl` is where this began (#162) and still
+The AD-harness driver `test/ad/setup.jl` is where this began and still
 honours its original marker `$(_AD_SETUP_OWNED_MARKER)` as well; either
 preserves it. A committed driver that has diverged but carries no marker is
 still overwritten, with a message in `warnings`, rather than clobbered
@@ -5579,33 +6457,52 @@ fatal: divergence is the normal state of a managed file on an adopter running
 an older kit, so a generic check would fire on every sync and mean nothing.
 
 Managed files the kit has retired (`RETIRED_PATHS`) are deleted, so a sync
-converges on the current standard instead of leaving dead infra behind (#185).
+converges on the current standard instead of leaving dead infra behind.
 
 `docs/pages.jl` is regenerated here too, in full, from the same managed base
-plus the package's `docs/docs_config.jl` extension points as `scaffold`
-(#170/#328/#354) — the fix for docs nav that used to only ever apply at first
-scaffold (three orphaned AD-backends tutorials, a Benchmarks nav stale since
-#305, `_extensions_nav` unreachable after the fact). The migration-safety
+plus the package's `docs/docs_config.jl` extension points as `scaffold`,
+so docs nav changes reach an existing package and not only a fresh scaffold.
+The migration-safety
 rule applies here too, unweakened by anything `update` normally does more
 freely than `scaffold`: a committed `pages.jl` without `_MANAGED_PAGES_MARKER`
 in its header is preserved untouched and warned about rather than
 regenerated, exactly as under [`scaffold`](@ref).
 
 Returns the same named tuple as [`scaffold`](@ref). `license` is always
-`:skipped` here, `citation` is `:created` or `:preserved` (#322), and
+`:skipped` here, `citation` is `:created` or `:preserved`, and
 `extension_pages` is always empty: those pages are package-owned and only
-`scaffold` seeds them (#319). `pages` can still be `:created` here: a
+`scaffold` seeds them. `pages` can still be `:created` here: a
 missing `docs/pages.jl` (e.g. deleted by hand) is written fresh rather than
 left absent, self-healing rather than requiring a full `scaffold` re-run.
+
+`warnings` holds the non-fatal issues the sync found, each also logged with
+`@warn`. The scheduled template-sync workflow lists them in a single issue
+labelled `sync-warnings`, which it closes once a sync raises none.
+A package that has decided not to act on a warning opts out of it in the
+package-owned `$(_SYNC_WARNINGS_IGNORE)`, which the kit never writes:
+
+```toml
+[[ignore]]
+match = "reversediff_compiled"   # substring of the warning text
+reason = "why this package does not act on it"
+```
+
+A warning containing any entry's `match` moves from `warnings` into
+`suppressed`, a vector of `(warning, reason)` named tuples, and is not logged.
+Every entry needs a non-empty `reason`, so the decision stays explained.
+An entry without one, or a file that is not valid TOML, is an error naming the
+file.
+A missing file suppresses nothing.
 """
 function update(
-        target_dir::AbstractString; ad::Bool = true,
+        target_dir::AbstractString; ad::Union{Nothing, Bool} = nothing,
         benchmarks::Union{Nothing, Bool} = nothing,
         downgrade_compat::Union{Nothing, Bool} = nothing,
         unregistered_sources::Union{Nothing, Bool} = nothing,
         freshen_reusable_refs::Bool = false, ref_source = nothing, kwargs...
     )
     inputs = scaffold_inputs(target_dir; kwargs...)
+    ad = ad === nothing ? _detect_ad(target_dir) : ad
     bench = benchmarks === nothing ? _detect_benchmarks(target_dir) : benchmarks
     dg = downgrade_compat === nothing ?
         _detect_downgrade_compat(target_dir) : downgrade_compat
@@ -5619,11 +6516,16 @@ function update(
     )
 end
 
+# Whether the package runs the AD harness: its managed `ad.yaml` is committed.
+# A bare `update` keeps that choice rather than turning AD on.
+_detect_ad(target_dir::AbstractString) =
+    isfile(joinpath(target_dir, ".github", "workflows", "ad.yaml"))
+
 """
     scaffold_update
 
 Transitional alias for [`update`](@ref), which was called `scaffold_update`
-until #294, so an existing qualified caller keeps working across the rename.
+earlier, so an existing qualified caller keeps working across the rename.
 `public` like `update` itself, so neither can cause a `Main`-binding
 collision. New code should call `update`; this alias is removed in a future
 cleanup once adopters have moved off it.
@@ -5663,9 +6565,9 @@ function _emit_package_skeleton(
 
         A fresh EpiAware package. Replace this skeleton with the package's API.
 
-        # Example
+        # Examples
 
-        ```@example
+        ```julia
         using $package
         ```
         \"\"\"
@@ -5712,7 +6614,7 @@ source module, so it works from an empty or non-existent directory.
   - `unregistered_sources` — forwarded to [`scaffold`](@ref), and also seeds
     the new `Project.toml`'s `[compat] julia`: `julia = "$(_JULIA_COMPAT)"` by
     default, or `julia = "$(_JULIA_COMPAT_SOURCES)"` when `true`, because
-    `[sources]` is silently ignored below $(_JULIA_FLOOR) (#410). A fresh
+    `[sources]` is silently ignored below $(_JULIA_FLOOR). A fresh
     package has no environments to detect a pin from, so this defaults to
     `false` rather than `nothing`.
 

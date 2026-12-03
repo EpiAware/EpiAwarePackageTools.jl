@@ -42,7 +42,17 @@ const QA_CONFIG = (
     # section set, e.g.
     #   (; required = vcat(STANDARD_README_SECTIONS, [("Benchmarks",)]))
     # Empty `(;)` uses the standard structure in standard order.
+    #
+    # The README wording checks (`test_readme_placeholders`,
+    # `test_readme_prose`, `test_readme_bullets`) run by default. Switch one
+    # off deliberately, with a comment saying why, by adding
+    # `placeholders = false`, `prose = false` or `bullets = false` here.
     readme = (; path = joinpath(@__DIR__, "..", "..")),
+
+    # Whether to check the managed docs/pages.jl is current with
+    # docs/docs_config.jl (`test_docs_pages_in_sync`). On by default; set
+    # `false`, with a comment saying why, to switch it off.
+    docs_pages_in_sync = true,
 
     # Package extensions to ambiguity-check. Each entry:
     #   (; name = :MyPkgSomeTriggerExt,

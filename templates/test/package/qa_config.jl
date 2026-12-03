@@ -16,7 +16,7 @@ const QA_CONFIG = (
     # Path to the isolated formatter environment (see
     # test/formatter/Project.toml). Runs the formatting check in a subprocess
     # pinned to the exact Runic version, rather than whatever version the
-    # shared test environment resolves on the CI Julia in use (#321).
+    # shared test environment resolves on the CI Julia in use.
     formatter_env = joinpath(@__DIR__, "..", "formatter"),
 
     # Per-check Aqua relaxations, e.g. (; ambiguities = false). Empty = all on.
@@ -24,7 +24,7 @@ const QA_CONFIG = (
 
     # ExplicitImports `ignore`: symbols the main module legitimately imports
     # non-publicly. Tuple of Symbols, e.g. (:_internal_helper,). Package
-    # extensions are handled automatically (#189), so their import lists do not
+    # extensions are handled automatically, so their import lists do not
     # need listing here.
     ei_ignore = (),
 
@@ -41,7 +41,17 @@ const QA_CONFIG = (
     # section set, e.g.
     #   (; required = vcat(STANDARD_README_SECTIONS, [("Benchmarks",)]))
     # Empty `(;)` uses the standard structure in standard order.
+    #
+    # The README wording checks (`test_readme_placeholders`,
+    # `test_readme_prose`, `test_readme_bullets`) run by default. Switch one
+    # off deliberately, with a comment saying why, by adding
+    # `placeholders = false`, `prose = false` or `bullets = false` here.
     readme = (; path = joinpath(@__DIR__, "..", "..")),
+
+    # Whether to check the managed docs/pages.jl is current with
+    # docs/docs_config.jl (`test_docs_pages_in_sync`). On by default; set
+    # `false`, with a comment saying why, to switch it off.
+    docs_pages_in_sync = true,
 
     # Package extensions to ambiguity-check. Each entry:
     #   (; name = :MyPkgSomeTriggerExt,

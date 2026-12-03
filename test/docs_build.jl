@@ -1484,7 +1484,10 @@
             # Light still renders for real; force-stubbed heavy never runs.
             @test occursin("x = 1 + 1", light_out)
             @test occursin("# A heavy tutorial", heavy_out)
-            @test occursin("fast documentation", heavy_out)
+            # A deployed page must not mention build modes or `task`.
+            @test !occursin("fast documentation", heavy_out)
+            @test !occursin("task docs", heavy_out)
+            @test occursin("not yet available", heavy_out)
         end
     end
 
@@ -2530,6 +2533,58 @@ end
     end
 end
 
+@testitem "_strip_extensions_nav handles the single Extensions page (#560)" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    mktempdir() do src_dir
+        pages = [
+            "Home" => "index.md",
+            "Reference" => [
+                "Public API" => "lib/public.md",
+                "Extensions" => "extensions.md",
+            ],
+        ]
+        # No page yet: the leaf goes, the rest of the group stays.
+        out = DB._strip_extensions_nav(pages, src_dir)
+        ref = only(e.second for e in out if e.first == "Reference")
+        @test ref == ["Public API" => "lib/public.md"]
+        # Page present: kept.
+        write(joinpath(src_dir, "extensions.md"), "# Extensions\n")
+        @test DB._strip_extensions_nav(pages, src_dir) == pages
+    end
+end
+
+@testitem "extension trigger packages are loaded for the docs build (#381)" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "\n[weakdeps]\n" *
+                "Random = \"9a3f8284-a2c9-5f9e-8ec3-ae3acd1f3a1c\"\n" *
+                "AbsentTrigger = \"11111111-1111-1111-1111-111111111111\"\n" *
+                "\n[extensions]\n" *
+                "WombatRandomExt = \"Random\"\n" *
+                "WombatBothExt = [\"Random\", \"AbsentTrigger\"]\n"
+        )
+        res = @test_logs (:warn, r"AbsentTrigger") DB._load_extension_triggers(dir)
+        @test res.loaded == ["Random"]
+        @test res.skipped == ["AbsentTrigger"]
+        # The extension module is only present once its trigger loaded; a
+        # package without it yields no module rather than an error.
+        @test DB._extension_modules(EpiAwarePackageTools) == Module[]
+        # No Project.toml, or no `[extensions]`: nothing to do, no warning.
+        @test @test_logs DB._load_extension_triggers(joinpath(dir, "none")) ==
+            (loaded = String[], skipped = String[])
+    end
+end
+
 @testitem "build_docs: benchmarks pipeline + shipped nav (#305)" begin
     using Test
     using EpiAwarePackageTools
@@ -2933,7 +2988,8 @@ end
             )
             out = read(joinpath(tutorials_dir, "heavy.md"), String)
             @test occursin("# A heavy tutorial", out)
-            @test occursin("fast documentation", out)
+            @test occursin("not yet available", out)
+            @test !occursin("fast documentation", out)
         end
     end
 end
@@ -3376,7 +3432,8 @@ end
             parked = read(
                 joinpath(tutorials_dir, "places", "parked.md"), String
             )
-            @test occursin("fast documentation", parked)
+            @test occursin("not yet available", parked)
+            @test !occursin("fast documentation", parked)
         end
     end
 
@@ -3404,5 +3461,42 @@ end
         @test_throws ErrorException DB._reject_light_tutorial_envs(
             ["transmission/heavy.jl"], map
         )
+    end
+end
+
+@testitem "DOCS_SKIP_DEPLOY and deploy_built_docs contract (#522)" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    withenv("DOCS_SKIP_DEPLOY" => nothing) do
+        @test !DB._skip_deploy()
+    end
+    withenv("DOCS_SKIP_DEPLOY" => "true") do
+        @test DB._skip_deploy()
+    end
+    withenv("DOCS_SKIP_DEPLOY" => "false") do
+        @test !DB._skip_deploy()
+    end
+    # No repo given and none in the environment: a clear error, not a
+    # deploy to a malformed target.
+    withenv("GITHUB_REPOSITORY" => nothing) do
+        @test_throws ErrorException deploy_built_docs()
+    end
+end
+
+@testitem "deploy_built_docs resolves the directory holding build/ (#522)" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    mktempdir() do dir
+        # Run from inside `docs/`, or with no build at all: the directory.
+        @test DB._default_deploy_root(dir) == dir
+        mkpath(joinpath(dir, "build"))
+        @test DB._default_deploy_root(dir) == dir
+        # Run from the repository root: `docs/`.
+        mkpath(joinpath(dir, "docs", "build"))
+        @test DB._default_deploy_root(dir) == joinpath(dir, "docs")
     end
 end
