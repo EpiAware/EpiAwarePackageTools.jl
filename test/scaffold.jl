@@ -7571,7 +7571,8 @@ end
         doc = read(_dest(dir, ".github/workflows/document.yaml"), String)
         @test occursin(
             "    permissions:\n      contents: write\n" *
-                "      statuses: write\n      pull-requests: write\n", doc
+                "      statuses: write\n      pull-requests: write\n" *
+                "      issues: write\n", doc
         )
         # #458: the coverage-ad processing step runs in an isolated env.
         tf = read(_dest(dir, "Taskfile.yml"), String)
