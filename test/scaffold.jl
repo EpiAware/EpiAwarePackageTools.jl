@@ -3021,17 +3021,18 @@
             end
         end
 
-        @testset "scaffold_generate's module docstring includes an @example (#217)" begin
+        @testset "scaffold_generate's module docstring includes an example (#217)" begin
             mktempdir() do base
                 dir = joinpath(base, "FreshDocPkg")
                 scaffold_generate(dir, "FreshDocPkg"; authors = ["Ada Lovelace"])
                 src = read(_dest(dir, "src/FreshDocPkg.jl"), String)
                 # `test_docstring_format` treats the module's own exported
-                # symbol like any other and requires an `@example` block on
-                # it (`exported_only_examples = true` is the default) — the
-                # bare skeleton docstring had none, so a fresh scaffold
-                # failed its own docstring-format QA out of the box (#217).
-                @test occursin("@example", src)
+                # symbol like any other and requires an Examples section with
+                # a julia or jldoctest block (`@example` never expands in a
+                # docstring, so it is not used).
+                @test occursin("# Examples", src)
+                @test occursin("```julia", src)
+                @test !occursin("@example", src)
             end
         end
 

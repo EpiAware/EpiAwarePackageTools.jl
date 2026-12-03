@@ -54,8 +54,8 @@
     end
 
     # A synthetic conforming module: its exported symbols follow the docstring
-    # conventions (Arguments / Keyword Arguments sections, an @example, fields named
-    # in the struct docstring, a resolving @ref). Defined at top level so its
+    # conventions (Arguments / Keyword Arguments sections, an Examples section with
+    # a jldoctest block, fields named in the struct docstring, a resolving @ref). Defined at top level so its
     # docstrings register before the testset runs.
     module _Conforming
 
@@ -86,13 +86,130 @@
     # Keyword Arguments
       - `scale`: a multiplier.
 
-    ```@example
-    build(2; scale = 3)
+    # Examples
+
+    ```jldoctest
+    julia> build(2; scale = 3)
+    6
     ```
     """
     build(n; scale = 1) = n * scale
 
     end # module _Conforming
+
+    # Exported functions whose Examples are a plain julia fence (accepted), a
+    # Documenter `@example` fence (never expanded in a docstring, so flagged),
+    # a fence outside an Examples section, and no example at all.
+    module _ExPlain
+    export f
+    """
+        f(x)
+
+    Do a thing to `x`.
+
+    # Arguments
+      - `x`: the input.
+
+    # Examples
+
+    ```julia
+    f(1)
+    ```
+    """
+    f(x) = x
+    end # module _ExPlain
+
+    module _ExAtExample
+    export f
+    """
+        f(x)
+
+    Do a thing to `x`.
+
+    # Arguments
+      - `x`: the input.
+
+    # Examples
+
+    ```@example
+    f(1)
+    ```
+    """
+    f(x) = x
+    end # module _ExAtExample
+
+    module _ExNoSection
+    export f
+    """
+        f(x)
+
+    Do a thing to `x`.
+
+    # Arguments
+      - `x`: the input.
+
+    ```julia
+    f(1)
+    ```
+    """
+    f(x) = x
+    end # module _ExNoSection
+
+    # Docstring doctests: one that passes and one whose output is wrong.
+    module _DocOK
+    export g
+    """
+        g(x)
+
+    Double `x`.
+
+    # Examples
+
+    ```jldoctest
+    julia> using Main._DocOK
+
+    julia> g(2)
+    4
+    ```
+    """
+    g(x) = 2x
+    end # module _DocOK
+
+    module _DocSetup
+    export g
+    """
+        g(x)
+
+    Double `x`, with no `using` in the doctest (the kit supplies the setup).
+
+    # Examples
+
+    ```jldoctest
+    julia> g(2)
+    4
+    ```
+    """
+    g(x) = 2x
+    end # module _DocSetup
+
+    module _DocBad
+    export g
+    """
+        g(x)
+
+    Double `x`.
+
+    # Examples
+
+    ```jldoctest
+    julia> using Main._DocBad
+
+    julia> g(2)
+    5
+    ```
+    """
+    g(x) = 2x
+    end # module _DocBad
 
     # A synthetic non-conforming module: the function takes arguments and keyword
     # arguments but documents neither section, and the struct omits its field.
@@ -177,6 +294,23 @@
             # The check runs as its own top-level testset and throws on failure;
             # assert it flagged at least one problem (missing sections/fields).
             @test check_flags(() -> test_docstring_format(_NonConforming))
+        end
+
+        @testset "test_docstring_format example rule" begin
+            # A plain julia fence in an Examples section counts.
+            test_docstring_format(_ExPlain)
+            # `@example` never expands in a docstring, so it is flagged.
+            @test check_flags(() -> test_docstring_format(_ExAtExample))
+            # A fence outside an Examples section does not count.
+            @test check_flags(() -> test_docstring_format(_ExNoSection))
+            # Dropping the requirement drops the flag too.
+            test_docstring_format(_ExAtExample; require_examples = false)
+        end
+
+        @testset "test_doctest runs docstring jldoctests" begin
+            @test !check_flags(() -> test_doctest(_DocOK))
+            @test !check_flags(() -> test_doctest(_DocSetup))
+            @test check_flags(() -> test_doctest(_DocBad))
         end
 
         @testset "_docstring_content skips @template directives" begin
