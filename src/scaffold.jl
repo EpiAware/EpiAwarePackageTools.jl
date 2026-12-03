@@ -738,36 +738,36 @@ end
 # here, so refresh both together.
 const _REUSABLE_SEED_REFS = Dict{String, String}(
     "ad.yml" =>
-        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
+        "751981e0fc03e85b6b60a6b44b95db74e367f989",  # pragma: allowlist secret
     "cancel-on-close.yml" =>
-        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
+        "751981e0fc03e85b6b60a6b44b95db74e367f989",  # pragma: allowlist secret
     "docs-preview-cleanup.yml" =>
-        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
+        "751981e0fc03e85b6b60a6b44b95db74e367f989",  # pragma: allowlist secret
     "documentation.yml" =>
-        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
+        "751981e0fc03e85b6b60a6b44b95db74e367f989",  # pragma: allowlist secret
     "downgrade.yml" =>
-        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
+        "751981e0fc03e85b6b60a6b44b95db74e367f989",  # pragma: allowlist secret
     # `downstream.yaml` tracked `@main` from its first commit, alone among the
     # callers and with nothing recording why. Pinned here for the same
     # reason as the rest: a floating ref means an org-side edit reaches every
     # adopter untested, and Dependabot cannot bump a branch ref, so it was the
     # one caller nothing kept current.
     "downstream.yml" =>
-        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
+        "751981e0fc03e85b6b60a6b44b95db74e367f989",  # pragma: allowlist secret
     "registrability.yml" =>
-        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
+        "751981e0fc03e85b6b60a6b44b95db74e367f989",  # pragma: allowlist secret
     "release-nudge.yml" =>
-        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
+        "751981e0fc03e85b6b60a6b44b95db74e367f989",  # pragma: allowlist secret
     "runic-check.yml" =>
-        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
+        "751981e0fc03e85b6b60a6b44b95db74e367f989",  # pragma: allowlist secret
     "template-sync.yml" =>
-        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
+        "751981e0fc03e85b6b60a6b44b95db74e367f989",  # pragma: allowlist secret
     "tagbot.yml" =>
-        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
+        "751981e0fc03e85b6b60a6b44b95db74e367f989",  # pragma: allowlist secret
     "tests.yml" =>
-        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
+        "751981e0fc03e85b6b60a6b44b95db74e367f989",  # pragma: allowlist secret
     "version-pr-reaper.yml" =>
-        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
+        "751981e0fc03e85b6b60a6b44b95db74e367f989",  # pragma: allowlist secret
 )
 
 # The seed ref for `workflow`, erroring rather than inventing one: a caller
