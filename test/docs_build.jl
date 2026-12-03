@@ -3394,8 +3394,10 @@ end
     @testset "environments are keyed by relative path" begin
         envs = ["transmission/heavy.jl" => "environments/heavy"]
         map = DB._tutorial_env_map("docs", envs)
-        @test map["transmission/heavy.jl"] ==
-            joinpath("docs", "environments", "heavy")
+        # The directory is joined as written, so compare normalised paths
+        # (`/` and `\` both appear on Windows).
+        @test normpath(map["transmission/heavy.jl"]) ==
+            normpath(joinpath("docs", "environments", "heavy"))
         # A bare file name does not reach a tutorial in a sub-folder.
         @test !haskey(map, "heavy.jl")
         # A light tutorial named by its relative path is still refused.
