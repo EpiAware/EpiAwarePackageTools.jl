@@ -1316,17 +1316,6 @@ function scaffold_inputs(
     # way this renders.
     kit_compat_section = is_kit ? "" :
         string("\n\n[compat]\n", KIT_NAME, " = \"", KIT_COMPAT, "\"")
-    # How the scheduled template-sync loads the kit before `update(".")`: the
-    # kit syncs from its own checked-out project, every other package installs
-    # the latest registered kit into a throwaway env. Registered rather than
-    # `main` because the adopter's docs resolve the registered kit, so a sync
-    # from `main` can emit code the release cannot run (#541). Here rather than
-    # in the template because it shares the `is_kit` split above.
-    sync_install = is_kit ?
-        "Pkg.activate(\".\"); Pkg.instantiate()" :
-        string(
-            "Pkg.activate(; temp = true); Pkg.add(\"", KIT_NAME, "\")"
-        )
     # The managed `.gitignore` tracks the package's tutorial subdir, and the
     # ad=true `codecov.yml` gate holds the status notification until all flag
     # uploads (unit + one per AD backend) are in.
@@ -1351,7 +1340,6 @@ function scaffold_inputs(
         ASSIGNEE_DEFAULT = assignee_default,
         KIT_DEP_LINE = kit_dep, KIT_COMPAT_LINE = kit_compat,
         KIT_COMPAT_SECTION = kit_compat_section,
-        SYNC_INSTALL = sync_install,
         RUNIC_VERSION = _RUNIC_VERSION,
         RUNIC_PRE_COMMIT_REV = _RUNIC_PRE_COMMIT_REV,
         # The `tests.yml` caller's Julia matrix, the reusable's own default.

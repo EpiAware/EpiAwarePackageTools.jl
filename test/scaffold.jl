@@ -4597,32 +4597,34 @@
                     )
                     @test !ispath(joinpath(dir, f))
                 end
-                # The sync workflow re-applies the standard with the package's
-                # own `org` + `ad` + `benchmarks` + `downgrade_compat` values
-                # and is fully substituted (fresh package keeps
-                # downgrade-compat).
+                # The sync workflow is a thin caller of the shared reusable
+                # workflow, pinned to a commit, passing the package's own
+                # `org` + `ad` + `benchmarks` + `downgrade_compat` values and
+                # fully substituted (fresh package keeps downgrade-compat).
                 sync = read(
                     _dest(dir, ".github/workflows/template-sync.yaml"),
                     String
                 )
                 @test occursin(
-                    "update(\".\"; org = \"EpiAware\", ad = false, " *
-                        "benchmarks = false, " *
-                        "downgrade_compat = true, " *
-                        "unregistered_sources = false, " *
-                        "freshen_reusable_refs = true)", sync
+                    r"uses: EpiAware/\.github/\.github/workflows/" *
+                        r"template-sync\.yml@[0-9a-f]{40}\n",
+                    sync
                 )
-                # The kit placeholders are resolved (GitHub Actions `${{ }}`
-                # expressions legitimately remain).
-                @test !occursin("{{ORG}}", sync)
-                @test !occursin("{{AD}}", sync)
-                @test !occursin("{{BENCHMARKS}}", sync)
-                @test !occursin("{{DOWNGRADE_COMPAT}}", sync)
-                @test !occursin("{{SYNC_INSTALL}}", sync)
-                # An adopter syncs from the registered kit release, which is
-                # what its docs resolve, not from the kit's `main` (#541).
-                @test occursin("Pkg.add(\"EpiAwarePackageTools\")", sync)
+                @test occursin("      org: 'EpiAware'\n", sync)
+                @test occursin("      ad: false\n", sync)
+                @test occursin("      benchmarks: 'false'\n", sync)
+                @test occursin("      downgrade_compat: 'true'\n", sync)
+                @test occursin("      unregistered_sources: 'false'\n", sync)
+                @test !occursin(r"\{\{[A-Z_]+\}\}", sync)
+                # Where the kit comes from is the reusable's concern, which
+                # uses the registered release for an adopter and its own
+                # checkout for the kit, never `main` (#541).
                 @test !occursin("rev = \"main\"", sync)
+                @test !occursin("Pkg.add", sync)
+                # No App token is minted: workflow drift is reported as an
+                # issue by the reusable instead (#364, #454).
+                @test !occursin("create-github-app-token", sync)
+                @test !occursin("TEMPLATE_SYNC", sync)
                 # It is managed: an update re-applies it.
                 res = update(dir; ad = false)
                 @test _dest(dir, ".github/workflows/template-sync.yaml") in
@@ -4630,7 +4632,7 @@
             end
         end
 
-        @testset "the kit syncs from its own checkout (#541)" begin
+        @testset "the kit's own sync is the same thin caller (#541)" begin
             mktempdir() do dir
                 _fake_pkg(dir; name = "EpiAwarePackageTools")
                 scaffold(dir; ad = false)
@@ -4638,8 +4640,8 @@
                     _dest(dir, ".github/workflows/template-sync.yaml"),
                     String
                 )
-                @test occursin("Pkg.activate(\".\"); Pkg.instantiate()", sync)
-                @test !occursin("Pkg.add(\"EpiAwarePackageTools\")", sync)
+                @test occursin("template-sync.yml@", sync)
+                @test !occursin("rev = \"main\"", sync)
             end
         end
 
@@ -4657,19 +4659,14 @@
                     _dest(dir, ".github/workflows/template-sync.yaml"),
                     String
                 )
-                @test occursin(
-                    "update(\".\"; org = \"epiforecasts\", ad = false,", sync
-                )
-                # The local re-apply the drift issue prints names it too, so
-                # following those steps does not revert the owner either.
-                @test occursin("update(\".\"; org = \"epiforecasts\",\n", sync)
+                @test occursin("      org: 'epiforecasts'\n", sync)
                 # Running what the sync runs leaves the owner untouched.
                 update(dir; org = "epiforecasts", ad = false)
                 @test read(joinpath(dir, "README.md"), String) == readme
             end
         end
 
-        @testset "sync never pushes to a branch it did not open (#215)" begin
+        @testset "sync grants what the reusable needs (#215, #352)" begin
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")
                 scaffold(dir; ad = false)
@@ -4677,89 +4674,19 @@
                     joinpath(dir, ".github/workflows/template-sync.yaml"),
                     String
                 )
-                # The workflow must never commit/push a re-apply on a branch it
-                # did not open. Doing so silently reverted package-owned
-                # overrides living in managed files, turning a single-purpose
-                # Dependabot bump into a regression on merge.
+                # The caller never commits or pushes itself.
                 @test !occursin("git push", sync)
                 @test !occursin("git commit", sync)
-                # On a pull request the job is a clean no-op: it cannot push
-                # (#215) and cannot access what a sync needs under Dependabot's
-                # restricted token (#256). The heavy steps are gated off the PR
-                # event, and a skip step runs instead.
-                @test occursin("Skip on a pull request", sync)
-                @test occursin(
-                    "if: github.event_name != 'pull_request'", sync
-                )
-                # The scheduled/manual path is unchanged: it re-applies the
-                # standard and opens (or refreshes) its own PR, a branch it owns.
-                @test occursin("update", sync)
-                @test occursin("peter-evans/create-pull-request", sync)
-                @test occursin("branch: chore/template-sync", sync)
-                # The PR is opened with an App token when one is configured so
-                # the sync can push workflow-file drift (the default token is
-                # forbidden from touching `.github/workflows/`), falling back to
-                # `GITHUB_TOKEN` for non-workflow drift when no App is set.
-                @test occursin("actions/create-github-app-token", sync)
-                @test occursin(
-                    "steps.app-token.outputs.token || secrets.GITHUB_TOKEN",
-                    sync
-                )
-                # The minted token is capped to exactly what the sync PR step
-                # needs, regardless of what else the App may hold at install.
-                @test occursin("permission-contents: write", sync)
-                @test occursin("permission-pull-requests: write", sync)
-                @test occursin("permission-workflows: write", sync)
-            end
-        end
-
-        @testset "a failed sync opens one tracking issue (#352)" begin
-            mktempdir() do dir
-                _fake_pkg(dir; name = "Wombat")
-                scaffold(dir; ad = false)
-                sync = read(
-                    joinpath(dir, ".github/workflows/template-sync.yaml"),
-                    String
-                )
-                # A scheduled run has no audience: a red X on the Actions tab
-                # recurs every week until someone happens to look. The failing
-                # run must tell the maintainer instead, via an issue on their
-                # own repo, so `issues: write` has to be granted. Anchored, so
-                # the comment explaining the grant cannot stand in for the
-                # grant itself and leave every `gh issue` call 403-ing.
+                # The reusable opens a PR and a tracking issue, so the caller
+                # must grant those scopes. Anchored so a comment cannot stand
+                # in for the grant.
+                @test occursin(r"^  contents: write$"m, sync)
+                @test occursin(r"^  pull-requests: write$"m, sync)
                 @test occursin(r"^  issues: write$"m, sync)
-                # Exactly one issue: the failure step reuses the open
-                # `template-sync` issue and edits it, and only creates one when
-                # no open issue carries that label. A create-per-run would bury
-                # the repo in duplicates of the same weekly failure.
-                @test occursin("gh issue edit", sync)
-                @test occursin("gh issue create", sync)
-                @test occursin("--label template-sync", sync)
-                # The step runs only when something failed, and never on the
-                # pull-request no-op leg (which cannot fail, and whose token
-                # could not open an issue anyway).
-                @test occursin(
-                    "failure() && github.event_name != 'pull_request'", sync
-                )
-                # The two routes out are both named: fix the drift here, or ask
-                # the kit for the flexibility. Silently pinning/patching the
-                # managed file locally is the thing the issue must steer away
-                # from, since the next sync reverts it.
-                @test occursin(
-                    "github.com/EpiAware/EpiAwarePackageTools.jl", sync
-                )
-                @test occursin("issues/new", sync)
-                # The remediation must re-apply the same standard the sync
-                # itself applies, so it carries this package's own options. A
-                # bare `update(".")` defaults `ad` to true, so on an
-                # `ad = false` package the documented fix would seed AD infra
-                # the package does not want and leave it still drifted.
-                @test occursin("update(\".\"; org = \"EpiAware\",", sync)
-                @test occursin("ad = false, benchmarks = false,", sync)
-                @test !occursin("update(\".\")'", sync)
-                # A clean run closes the issue again, so a stale tracker never
-                # outlives the drift it reported.
-                @test occursin("gh issue close", sync)
+                # Scheduled, manual and (no-op) pull-request triggers remain.
+                @test occursin("schedule:", sync)
+                @test occursin("workflow_dispatch:", sync)
+                @test occursin("  pull_request:\n", sync)
             end
         end
 
@@ -4839,8 +4766,7 @@
         end
 
         @testset "kit self-install stays at EpiAware for any org" begin
-            # The benchmark workflows and the rendered `SYNC_INSTALL` install
-            # the kit itself, which lives at EpiAware/EpiAwarePackageTools.jl
+            # The benchmark workflows install the kit itself, which lives at EpiAware/EpiAwarePackageTools.jl
             # whatever org the adopting package lives in.
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")

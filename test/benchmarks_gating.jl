@@ -134,7 +134,7 @@
                     ".github/workflows/template-sync.yaml"
                 ), String
             )
-            @test occursin("benchmarks = true", sync)
+            @test occursin("benchmarks: 'true'", sync)
         end
         mktempdir() do dir
             _fake_pkg(dir)
@@ -145,7 +145,7 @@
                     ".github/workflows/template-sync.yaml"
                 ), String
             )
-            @test occursin("benchmarks = false", sync)
+            @test occursin("benchmarks: 'false'", sync)
         end
     end
 
