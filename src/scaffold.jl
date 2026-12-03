@@ -2896,7 +2896,7 @@ end
 # The `[compat]` bound for the benchmark-only docs dep.
 function _bench_docs_compat(benchmarks::Bool)
     benchmarks || return ""
-    return "Plots = \"1\"\n"
+    return "Plots = \"1.41\"\n"
 end
 
 # The top-level "Benchmarks" nav entry (#299/#305): its own group, a
