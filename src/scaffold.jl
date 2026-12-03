@@ -2534,10 +2534,8 @@ function _render_extension_page(page::ExtensionPage, package::AbstractString)
         "\n",
         "## Public API\n",
         "\n",
-        "Add ", page.title, " to `docs/Project.toml` and the extension ",
-        "module to\n",
-        "`EXTRA_MODULES` in `docs/docs_config.jl`, then replace this block ",
-        "with the\n",
+        "Add ", page.title, " to `docs/Project.toml`, then replace this ",
+        "block with the\n",
         "one inside it, and the extension's docstrings render here.\n",
         "\n",
         "````markdown\n",
@@ -2546,6 +2544,42 @@ function _render_extension_page(page::ExtensionPage, package::AbstractString)
         "```\n",
         "````\n"
     )
+end
+
+# Whether the package opted into one `docs/src/extensions.md` page rather than
+# one page per extension, via `const EXTENSIONS_SINGLE_PAGE = true` in the
+# package-owned `docs/docs_config.jl` (#560). `cfg` is the evaluated config.
+_extensions_single_page(cfg) =
+    _docs_cfg(cfg, :EXTENSIONS_SINGLE_PAGE, false) === true
+
+# The single-page shape: one page, a section per extension, seeded with the
+# same inert `@autodocs` fence as the per-extension pages.
+function _render_extensions_page(
+        pages::Vector{ExtensionPage}, package::AbstractString
+    )
+    io = IOBuffer()
+    print(
+        io, "# [Extensions](@id extensions)\n\n",
+        package, " loads these extensions automatically when their trigger ",
+        "packages are available alongside it.\n"
+    )
+    for page in pages
+        print(
+            io, "\n## ", page.title, "\n\n",
+            "`", page.name, "` is loaded when ", page.title,
+            " is available.\n\n",
+            "Describe what this extension adds. To render its docstrings, ",
+            "add ", page.title, " to `docs/Project.toml` and replace this ",
+            "block with the one inside it.\n\n",
+            "````markdown\n",
+            "```@autodocs\n",
+            "Modules = [Base.get_extension(", package, ", :", page.name,
+            ")]\n",
+            "```\n",
+            "````\n"
+        )
+    end
+    return String(take!(io))
 end
 
 # Seed the package-owned extension pages under `docs/src/extensions`, one per
@@ -2560,6 +2594,20 @@ function _apply_extension_pages(
     preserved = String[]
     pkg = inputs.PACKAGE
     pkg === nothing && return (created, preserved)
+    if _extensions_single_page(_read_docs_config(target_dir))
+        pages = _package_extensions(target_dir)
+        isempty(pages) && return (created, preserved)
+        dest = _dest_path(target_dir, "docs/src/extensions.md")
+        if isfile(dest) && !force
+            push!(preserved, dest)
+        else
+            mkpath(dirname(dest))
+            _make_writable(dest)
+            write(dest, _render_extensions_page(pages, String(pkg)))
+            push!(created, dest)
+        end
+        return (created, preserved)
+    end
     for page in _package_extensions(target_dir)
         dest = _dest_path(
             target_dir,
@@ -2597,6 +2645,18 @@ function _extension_pages_unlinked(target_dir::AbstractString)
     nav = _dest_path(target_dir, "docs/pages.jl")
     isfile(nav) || return nothing
     text = read(nav, String)
+    if _extensions_single_page(_read_docs_config(target_dir))
+        isfile(_dest_path(target_dir, "docs/src/extensions.md")) ||
+            return nothing
+        occursin("extensions.md", text) && return nothing
+        return string(
+            "docs/pages.jl has no nav entry for extensions.md, so it is ",
+            "built but unreachable. This pages.jl carries no ",
+            _MANAGED_PAGES_MARKER, " header, so the sync preserves it: add ",
+            "\"Extensions\" => \"extensions.md\" to its Reference group by ",
+            "hand, or adopt the managed base (#560)."
+        )
+    end
     missing_pages = [
         p
             for p in pages
@@ -3130,11 +3190,15 @@ function _benchmarks_nav(benchmarks::Bool, ad::Bool)
 end
 
 # One entry per extension the package declares, each pointing at its page
-# under `docs/src/extensions/`.
-function _extensions_nav_entries(target_dir::AbstractString)
+# under `docs/src/extensions/`; with `EXTENSIONS_SINGLE_PAGE` set, the single
+# `extensions.md` leaf instead (#560). Empty when there are no extensions.
+function _extensions_nav_entries(target_dir::AbstractString, cfg = nothing)
+    pages = _package_extensions(target_dir)
+    if _extensions_single_page(cfg)
+        return isempty(pages) ? Pair{String, String}[] : "extensions.md"
+    end
     return Pair{String, String}[
-        p.title => string("extensions/", p.slug, ".md")
-            for p in _package_extensions(target_dir)
+        p.title => string("extensions/", p.slug, ".md") for p in pages
     ]
 end
 
@@ -3188,7 +3252,7 @@ function _docs_nav(target_dir::AbstractString, cfg; benchmarks::Bool, ad::Bool)
     reference = Any[
         "Public API" => "lib/public.md", "Internal API" => "lib/internals.md",
     ]
-    extensions = _extensions_nav_entries(target_dir)
+    extensions = _extensions_nav_entries(target_dir, cfg)
     isempty(extensions) || push!(reference, "Extensions" => extensions)
     append!(reference, group[:REFERENCE])
     _push_group!(nav, "Reference", reference)

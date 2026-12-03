@@ -6526,6 +6526,50 @@ end
     end
 end
 
+@testitem "EXTENSIONS_SINGLE_PAGE gives one Extensions page (#560)" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+    _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n" *
+                "\n[weakdeps]\n" *
+                "Plots = \"91a5bcdd-55d7-5caf-9e0b-520d859cae80\"\n" *
+                "DataFrames = \"a93c6f00-e57d-5684-b7b6-d8193f3e46c0\"\n" *
+                "\n[extensions]\n" *
+                "WombatPlotsExt = \"Plots\"\n" *
+                "WombatTablesExt = \"DataFrames\"\n"
+        )
+        scaffold(dir)
+        # The default is unchanged: one page per extension.
+        @test isfile(_dest(dir, "docs/src/extensions/plots.md"))
+        @test !isfile(_dest(dir, "docs/src/extensions.md"))
+
+        cfg = _dest(dir, "docs/docs_config.jl")
+        write(cfg, read(cfg, String) * "\nconst EXTENSIONS_SINGLE_PAGE = true\n")
+        update(dir)
+        nav = Dict(include(_dest(dir, "docs/pages.jl")))
+        ref = nav["Reference"]
+        @test ("Extensions" => "extensions.md") in ref
+        @test !occursin("extensions/plots.md", read(_dest(dir, "docs/pages.jl"), String))
+
+        # `scaffold` seeds the one page, with a section per extension.
+        rm(_dest(dir, "docs/src/extensions"); recursive = true)
+        scaffold(dir)
+        page = read(_dest(dir, "docs/src/extensions.md"), String)
+        @test occursin("(@id extensions)", page)
+        @test occursin("## DataFrames", page)
+        @test occursin("## Plots", page)
+        @test occursin("WombatPlotsExt", page)
+        @test !isdir(_dest(dir, "docs/src/extensions"))
+    end
+end
+
 @testitem "extensions get a docs nav group and seeded pages (#319)" begin
     using Test
     using Markdown

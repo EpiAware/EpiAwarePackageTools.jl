@@ -28,7 +28,7 @@ import ..EpiAwarePackageTools: _require_pkg
 import Downloads
 import Statistics
 
-export build_docs, build_index, build_release_notes, build_benchmark_page,
+export build_docs, deploy_built_docs, build_index, build_release_notes, build_benchmark_page,
     build_api_pages, api_bindings, api_owning_modules, api_remotes
 export ADBenchmarkResults, load_ad_benchmarks, ad_benchmark_note,
     ad_benchmark_results_path, published_ad_benchmark_results
@@ -2432,7 +2432,9 @@ function _strip_extensions_nav(pages, src_dir::AbstractString)
     for entry in pages
         if entry isa Pair && entry.second isa AbstractString
             target = entry.second
-            if startswith(target, "extensions/") && endswith(target, ".md") &&
+            # `extensions.md` is the single-page shape (#560).
+            if (startswith(target, "extensions/") || target == "extensions.md") &&
+                    endswith(target, ".md") &&
                     !isfile(joinpath(src_dir, split(target, '/')...))
                 continue
             end
@@ -2447,6 +2449,73 @@ function _strip_extensions_nav(pages, src_dir::AbstractString)
         end
     end
     return kept
+end
+
+# Load the weakdep trigger packages of `project_root`'s `[extensions]` that the
+# docs environment can resolve, so the extension modules exist and `@docs`
+# can find their docstrings (#381). A trigger the docs environment does not
+# carry is skipped with a warning, never an error: add it to
+# `docs/Project.toml` to have that extension documented. Returns the names
+# loaded and skipped, each sorted.
+function _load_extension_triggers(project_root::AbstractString)
+    none = (loaded = String[], skipped = String[])
+    proj = joinpath(project_root, "Project.toml")
+    isfile(proj) || return none
+    parsed = try
+        Pkg.TOML.parsefile(proj)
+    catch
+        return none
+    end
+    exts = get(parsed, "extensions", nothing)
+    exts isa AbstractDict || return none
+    triggers = Set{String}()
+    for t in values(exts)
+        t isa AbstractVector ? union!(triggers, string.(t)) :
+            push!(triggers, string(t))
+    end
+    delete!(triggers, "")
+    loaded = String[]
+    skipped = String[]
+    for name in sort!(collect(triggers))
+        id = Base.identify_package(name)
+        ok = false
+        if id !== nothing
+            try
+                Base.require(id)
+                ok = true
+            catch err
+                @warn "Could not load extension trigger $name; its " *
+                    "extension docstrings will not render" exception = err
+            end
+        else
+            @warn "Extension trigger $name is not in the docs environment, " *
+                "so its extension docstrings will not render. Add it to " *
+                "docs/Project.toml to document the extension."
+        end
+        push!(ok ? loaded : skipped, name)
+    end
+    return (loaded = loaded, skipped = skipped)
+end
+
+# The loaded extension modules of `mod` (those whose triggers are all
+# loaded), for Documenter's `modules`.
+function _extension_modules(mod::Module)
+    root = pkgdir(mod)
+    root === nothing && return Module[]
+    proj = joinpath(root, "Project.toml")
+    isfile(proj) || return Module[]
+    exts = try
+        get(Pkg.TOML.parsefile(proj), "extensions", nothing)
+    catch
+        nothing
+    end
+    exts isa AbstractDict || return Module[]
+    out = Module[]
+    for name in sort!(collect(keys(exts)))
+        m = Base.get_extension(mod, Symbol(name))
+        m === nothing || push!(out, m)
+    end
+    return out
 end
 
 # A benchmark nav target: any page under `benchmarks/`, plus the legacy flat
@@ -2592,12 +2661,21 @@ benchmark run deploys to its `benchmarks` branch (see
 [`published_ad_benchmark_results`](@ref)), and leaves the page measuring live
 only where that branch carries no gradient numbers.
 
+`deploy=false`, or the environment variable `DOCS_SKIP_DEPLOY=true`, builds
+without deploying; [`deploy_built_docs`](@ref) then deploys the built
+`docs/build` separately (#522).
 `deploy=false` builds without deploying and `build_vitepress=false` runs
 Documenter without the final npm pass; both are used by tests and fast local
 builds. On the benchmark page, `history_suites` (when non-empty) restricts the
 summary and detail to the named headline suites, `history_commits` caps both
 to that many most-recent revisions, and `history_regression_threshold` sets
 the regression-flag cutoff (see [`_embed_benchmark_history`](@ref)).
+
+Each extension's trigger packages (the `[extensions]` weakdeps) that the
+docs environment can load are loaded before the build, and the extension
+modules join Documenter's `modules`, so `@docs`/`@autodocs` blocks over them
+render (#381). Add a trigger to `docs/Project.toml` to document its
+extension. One the environment lacks is skipped with a warning.
 
 The owning modules of `mod`'s re-exported docstrings are auto-discovered (see
 `api_owning_modules`) and folded into Documenter's `modules` so those `@docs`
@@ -2713,6 +2791,7 @@ function build_docs(
     # acted on (see `_strip_benchmark_nav`).
     pages = _strip_benchmark_nav(pages, src_dir)
     pages = _strip_extensions_nav(pages, src_dir)
+    _load_extension_triggers(project_root)
     build_api_pages(mod, joinpath(src_dir, "lib"))
 
     # --- render ------------------------------------------------------------
@@ -2761,6 +2840,9 @@ function build_docs(
     # renders every docstring `mod` owns (#313). With no re-exports the
     # default `:all` check over `mod` alone is kept.
     checkdocs = length(doc_modules) > 1 ? :none : :all
+    # Loaded extension modules join the resolution set (#381), after the
+    # check is decided so an extension does not by itself switch it off.
+    append!(doc_modules, setdiff(_extension_modules(mod), doc_modules))
     # `mod` is left out: its docs build runs in its own checkout, which
     # Documenter resolves from git (#190).
     remotes = api_remotes(owning_modules; extra_remotes = extra_remotes)
@@ -2789,13 +2871,58 @@ function build_docs(
 
     _copy_tutorial_data(src_dir, joinpath(docs_dir, "build"))
 
-    if deploy
-        Base.invokelatest(
-            DocumenterVitepress.deploydocs;
-            repo = "github.com/$repo", target = "build", branch = "gh-pages",
-            devbranch = "main", push_preview = true
-        )
+    if deploy && !_skip_deploy()
+        deploy_built_docs(repo; root = docs_dir)
+    else
+        println("Skipping deploydocs (deploy=false or DOCS_SKIP_DEPLOY=true)")
     end
+    return
+end
+
+# Whether the environment asks for a build with no deploy (#522): the
+# reusable workflow builds per ref, then deploys once under a repo-wide
+# concurrency group via `deploy_built_docs`.
+_skip_deploy() = lowercase(get(ENV, "DOCS_SKIP_DEPLOY", "false")) == "true"
+
+# The directory holding `build/`: `docs/` under `dir` when `docs/build` is
+# there, else `dir` itself.
+function _default_deploy_root(dir::AbstractString = pwd())
+    return isdir(joinpath(dir, "docs", "build")) ? joinpath(dir, "docs") :
+        String(dir)
+end
+
+@doc """
+    deploy_built_docs(repo = ENV["GITHUB_REPOSITORY"]; root = nothing)
+
+Run `deploydocs` on an existing `docs/build`, with the arguments `build_docs`
+itself uses (`target = "build"`, `branch = "gh-pages"`, `devbranch = "main"`,
+`push_preview = true`). `build_docs` calls this function, so the two cannot
+drift.
+
+Together with the `DOCS_SKIP_DEPLOY=true` environment variable, which makes
+`build_docs` build without deploying, this splits a docs run into a build job
+and a deploy job (#522). Run it from the same working directory `docs/make.jl`
+runs in, or pass `root` (the directory containing `build/`) explicitly.
+`root` defaults to `docs/` under the working directory when `docs/build`
+exists there (the usual run from the repository root), else the working
+directory itself (a run from inside `docs/`).
+`repo` is `"owner/Package.jl"` and defaults to `GITHUB_REPOSITORY`.
+"""
+function deploy_built_docs(
+        repo::AbstractString = get(ENV, "GITHUB_REPOSITORY", "");
+        root::Union{Nothing, AbstractString} = nothing
+    )
+    isempty(repo) && error(
+        "deploy_built_docs needs a repo: pass \"owner/Package.jl\" or set " *
+            "GITHUB_REPOSITORY"
+    )
+    DocumenterVitepress = _vitepress()
+    root = root === nothing ? _default_deploy_root() : String(root)
+    Base.invokelatest(
+        DocumenterVitepress.deploydocs;
+        repo = "github.com/$repo", target = "build", branch = "gh-pages",
+        devbranch = "main", push_preview = true, root = root
+    )
     return
 end
 
