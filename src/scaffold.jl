@@ -1267,6 +1267,26 @@ into a template:
   - `test_julia_threads` / `ad_julia_threads` — an optional `julia_threads`
     input for the `test.yaml` and `ad.yaml` callers (#536). Default `nothing`
     renders nothing, leaving the thread count unset. Survives a resync as above.
+  - `benchmark_julia_version` — the Julia version the managed benchmark
+    workflows run on (`BENCHMARK_JULIA_VERSION`). Default `"1"`, or the value
+    committed in the workflow.
+  - `benchmark_threads` — `JULIA_NUM_THREADS` for the benchmark workflows.
+    Default `1`, or the value committed in the workflow.
+  - `benchmark_layout` — how the pull request comparison runs (#562).
+    `"interleaved"` (default) runs base and pull request in one job, each in
+    a fresh process from its own checkout, alternating for several rounds and
+    keeping the minimum of each. `"separate"` runs each revision in its own
+    job, for suites too slow for one job. Recovered from the committed
+    `benchmark.yaml`.
+  - `benchmark_split` — how the interleaved layout spreads the suite over a
+    matrix. `"groups"` (default) gives each top-level benchmark group its own
+    runner, `"none"` runs the whole suite in one job. Recovered from the
+    committed `benchmark.yaml`.
+  - `benchmark_rounds` — the rounds of the interleaved comparison. Default
+    `2`, or the committed value. Unused with the `"separate"` layout.
+  - `benchmark_history_tags` — how many of the newest tags
+    `benchmark-history.yaml` benchmarks besides the pushed commit. Default `5`,
+    or the committed value.
 
 Returns a `NamedTuple` of `placeholder => value` pairs (plus `LICENSE`, the
 resolved SPDX identifier).
@@ -1288,7 +1308,13 @@ function scaffold_inputs(
         ad_timeout::Union{Nothing, Integer} = nothing,
         downgrade_timeout::Union{Nothing, Integer} = nothing,
         test_julia_threads::Union{Nothing, Integer, AbstractString} = nothing,
-        ad_julia_threads::Union{Nothing, Integer, AbstractString} = nothing
+        ad_julia_threads::Union{Nothing, Integer, AbstractString} = nothing,
+        benchmark_julia_version::Union{Nothing, AbstractString} = nothing,
+        benchmark_threads::Union{Nothing, Integer} = nothing,
+        benchmark_layout::Union{Nothing, AbstractString} = nothing,
+        benchmark_split::Union{Nothing, AbstractString} = nothing,
+        benchmark_rounds::Union{Nothing, Integer} = nothing,
+        benchmark_history_tags::Union{Nothing, Integer} = nothing
     )
     # Keep whatever licence the repo declares, so a bare sync cannot reset a
     # non-MIT adopter's badge to the default.
@@ -1377,6 +1403,11 @@ function scaffold_inputs(
     # way this renders.
     kit_compat_section = is_kit ? "" :
         string("\n\n[compat]\n", KIT_NAME, " = \"", KIT_COMPAT, "\"")
+    bench_opts = _benchmark_options(
+        target_dir, benchmark_julia_version, benchmark_threads,
+        benchmark_layout, benchmark_split, benchmark_rounds,
+        benchmark_history_tags
+    )
     # The managed `.gitignore` tracks the package's tutorial subdir, and the
     # ad=true `codecov.yml` gate holds the status notification until all flag
     # uploads (unit + one per AD backend) are in.
@@ -1411,6 +1442,12 @@ function scaffold_inputs(
         # function does not know about (#410).
         JULIA_TEST_VERSIONS = _JULIA_TEST_VERSIONS,
         LOGO_INITIAL = _logo_initial(pkg),
+        BENCHMARK_JULIA_VERSION = bench_opts.julia_version,
+        BENCHMARK_THREADS = string(bench_opts.threads),
+        BENCHMARK_LAYOUT = bench_opts.layout,
+        BENCHMARK_SPLIT = bench_opts.split,
+        BENCHMARK_ROUNDS = string(bench_opts.rounds),
+        BENCHMARK_HISTORY_TAGS = string(bench_opts.history_tags),
     )
 end
 
@@ -2339,51 +2376,18 @@ function _ad_benchmark_stubs(ad::Bool)
 end
 
 
-# --- FlexiChains-conditional plotting (#480/#446) ---------------------------
+# --- AlgebraOfGraphics plotting with a CairoMakie fallback ------------------
 #
-# The AD-comparison page draws with AlgebraOfGraphics, except in a package that
-# depends on FlexiChains: AoG's `mapping`/`visual` calls pull DimensionalData
-# in via Makie, which conflicts with FlexiChains' compat range (kit#283). Those
-# packages get the same figures hand-built in plain CairoMakie. Whether the
-# package depends on FlexiChains is read from its Project.toml at render time.
-
-# True when the package's Project.toml `[deps]`/`[weakdeps]`, or its
-# Manifest.toml or docs/Manifest.toml when present, names FlexiChains. An unreadable or placeholder-bearing Project.toml counts as no.
-function _depends_on_flexichains(target_dir::AbstractString)
-    proj = joinpath(target_dir, "Project.toml")
-    isfile(proj) || return false
-    parsed = try
-        Pkg.TOML.parsefile(proj)
-    catch
-        return false
-    end
-    for table in ("deps", "weakdeps")
-        deps = get(parsed, table, nothing)
-        deps isa AbstractDict && haskey(deps, "FlexiChains") && return true
-    end
-    # A transitive dependency (e.g. via ComposableTuringIDModels) is just as
-    # much a conflict, and only a manifest records it.
-    for manifest in (
-            joinpath(target_dir, "Manifest.toml"),
-            joinpath(target_dir, "docs", "Manifest.toml"),
-        )
-        isfile(manifest) || continue
-        m = try
-            Pkg.TOML.parsefile(manifest)
-        catch
-            continue
-        end
-        deps = get(m, "deps", nothing)
-        deps isa AbstractDict && haskey(deps, "FlexiChains") && return true
-    end
-    return false
-end
+# The AD-comparison page draws with AlgebraOfGraphics. `docs/Project.toml` is
+# package-owned and write-once while the page is managed, so a docs env that
+# predates AlgebraOfGraphics being seeded cannot load it. For those the page
+# keeps the same figures hand-built in plain CairoMakie, and `update` warns
+# that AlgebraOfGraphics is missing.
 
 const _AD_PLOT_RELATIVE_CAIRO = raw"""
-## Facet order: time then allocations. Plain CairoMakie rather than
-## AlgebraOfGraphics: this package depends on FlexiChains, and the
-## grammar-of-graphics `mapping`/`visual` calls pull in DimensionalData via
-## Makie, which conflicts with FlexiChains' compat range (kit#283).
+## Facet order: time then allocations. Plain CairoMakie, because this
+## package's docs/Project.toml does not list AlgebraOfGraphics. Add it there
+## (the managed page then switches to it).
 metric_order = ["Relative time", "Relative allocations"]
 
 ## With nothing measured the axes are left off entirely and the figure carries
@@ -2470,8 +2474,6 @@ end;
 
 const _AD_PLOT_RELATIVE_AOG = raw"""
 ## Facet order: time then allocations. AlgebraOfGraphics draws the facets.
-## (A package that depends on FlexiChains gets plain CairoMakie instead,
-## because AlgebraOfGraphics conflicts with FlexiChains' compat range.)
 metric_order = ["Relative time", "Relative allocations"]
 
 ## With nothing measured the axes are left off entirely and the figure carries
@@ -2521,12 +2523,10 @@ else
 end;
 """
 
-# Whether the page and docs env use plain CairoMakie. `docs/Project.toml` is
-# write-once but the page is managed, so AlgebraOfGraphics is only chosen when
-# the docs env can load it: on a fresh scaffold (the kit seeds it) or when the
-# existing docs/Project.toml already lists it.
+# Whether the page falls back to plain CairoMakie: only when an existing
+# `docs/Project.toml` does not list AlgebraOfGraphics. A fresh scaffold seeds
+# it, so it always gets AlgebraOfGraphics.
 function _ad_plot_cairo(target_dir::AbstractString)
-    _depends_on_flexichains(target_dir) && return true
     proj = joinpath(target_dir, "docs", "Project.toml")
     isfile(proj) || return false
     return !occursin("AlgebraOfGraphics", read(proj, String))
@@ -2560,13 +2560,12 @@ end
 # the DataFrames/plotting stack, and `Statistics`, the one stdlib the
 # page loads.
 function _ad_docs_deps(
-        ad::Bool, adfix_uuid::AbstractString, cairo::Bool = false
+        ad::Bool, adfix_uuid::AbstractString
     )
     ad || return ""
     return string(
         "ADFixtures = \"", adfix_uuid, "\"\n",
-        cairo ? "" :
-            "AlgebraOfGraphics = \"cbdf2221-f076-402e-a563-3d30da359d67\"\n",
+        "AlgebraOfGraphics = \"cbdf2221-f076-402e-a563-3d30da359d67\"\n",
         "CairoMakie = \"13f3f980-e62b-5c42-98c6-ff1f3baf88f0\"\n",
         "Chairmarks = \"0ca39b1e-fe0b-4e98-acfc-b1656634c4de\"\n",
         "DataFramesMeta = \"1313f7d8-7da2-5740-9ea0-a2ca25f37964\"\n",
@@ -2971,10 +2970,11 @@ end
 
 # The `[compat]` bounds for the ad-only docs deps (ADFixtures is path-pinned,
 # so it carries none). DifferentiationInterfaceTest mirrors the test-env pin.
-function _ad_docs_compat(ad::Bool, cairo::Bool = false)
+function _ad_docs_compat(ad::Bool)
     ad || return ""
     return string(
-        cairo ? "" : "AlgebraOfGraphics = \"0.13\"\n",
+        # 0.13.2 is the first release that resolves alongside FlexiChains.
+        "AlgebraOfGraphics = \"0.13.2\"\n",
         "CairoMakie = \"0.15\"\n",
         "Chairmarks = \"1\"\n",
         "DataFramesMeta = \"0.15\"\n",
@@ -3039,19 +3039,6 @@ function _ad_benchmarks_config_gap(target_dir::AbstractString, ad::Bool)
     return join(msgs, " ")
 end
 
-# `docs/Project.toml` is package-owned and write-once, so dropping a dep from
-# `_ad_docs_deps`/`_ad_docs_compat` only takes effect on a fresh scaffold
-# (#299/#305). `AlgebraOfGraphics` is the case that matters: the AD-comparison
-# page's plots were rewritten in plain CairoMakie precisely because AoG's
-# `mapping`/`visual` calls pull `DimensionalData` in via Makie, which
-# conflicts with FlexiChains' compat range in any package that hard-deps both
-# (kit#283). An existing adopter keeps AoG in `[deps]`/`[compat]` after this
-# sync, so they keep the exact resolver conflict the removal exists to fix,
-# now with nothing in the docs build using it. Warn like the two other
-# write-once gaps rather than leaving it to be found as an unrelated-looking
-# resolver failure.
-const _STALE_AD_DOCS_DEPS = ("AlgebraOfGraphics",)
-
 # The dependency names a rendered `[deps]` fragment declares, read back from
 # the fragment itself so the required set cannot drift from what is seeded.
 function _declared_dep_names(fragment::AbstractString)
@@ -3064,39 +3051,20 @@ function _declared_dep_names(fragment::AbstractString)
 end
 
 function _ad_docs_deps_gap(
-        target_dir::AbstractString, ad::Bool, adfix_uuid::AbstractString,
-        flexichains::Bool = _depends_on_flexichains(target_dir),
-        cairo::Bool = _ad_plot_cairo(target_dir)
+        target_dir::AbstractString, ad::Bool, adfix_uuid::AbstractString
     )
     ad || return nothing
     proj = joinpath(target_dir, "docs", "Project.toml")
     isfile(proj) || return nothing
     txt = read(proj, String)
     notes = String[]
-    # Only a package depending on FlexiChains has the conflict; for anyone
-    # else AlgebraOfGraphics is a legitimate, package-owned dependency (#446).
-    stale = flexichains ?
-        filter(d -> occursin(d, txt), collect(_STALE_AD_DOCS_DEPS)) :
-        String[]
-    isempty(stale) || push!(
-        notes,
-        string(
-            "docs/Project.toml still lists ", join(stale, ", "),
-            ": this package depends on FlexiChains, so the AD-comparison ",
-            "page no longer uses it, and it pulls DimensionalData in via ",
-            "Makie, which conflicts with FlexiChains. Remove it from [deps] and ",
-            "[compat] in docs/Project.toml."
-        )
-    )
     # The other direction, and the one an adopter actually hits: a dep the
     # kit seeds for the AD docs pages is missing, because `docs/Project.toml`
     # is package-owned and write-once, so a dep added to the kit after this
     # package was scaffolded never reaches it. The pages are managed, so they
     # `using` it regardless and the build fails on a name the adopter never
     # chose.
-    required = _declared_dep_names(
-        _ad_docs_deps(ad, adfix_uuid, cairo)
-    )
+    required = _declared_dep_names(_ad_docs_deps(ad, adfix_uuid))
     missing_deps = filter(d -> !occursin(d, txt), required)
     isempty(missing_deps) || push!(
         notes,
@@ -5027,6 +4995,102 @@ function _kit_git_pin_gap(target_dir::AbstractString)
     )
 end
 
+# --- benchmark workflow options (#562, #536, #534) ---------------------------
+#
+# Each option is written into the managed benchmark workflows as a top-level
+# `env:` value, so a resync recovers it from the committed file the way
+# `_detect_benchmark_history_parked` recovers the parked triggers. An explicit
+# keyword wins; with none, the committed value; with no file, the default.
+
+const _BENCH_DEFAULT_JULIA = "1"
+const _BENCH_DEFAULT_THREADS = 1
+const _BENCH_DEFAULT_ROUNDS = 2
+const _BENCH_DEFAULT_HISTORY_TAGS = 5
+
+# The first capture of `rx` in the managed benchmark workflows, or `nothing`.
+function _detect_bench_setting(target_dir::AbstractString, rx::Regex)
+    for name in ("benchmark.yaml", "benchmark-history.yaml")
+        f = joinpath(target_dir, ".github", "workflows", name)
+        isfile(f) || continue
+        m = match(rx, read(f, String))
+        m === nothing || return String(m.captures[1])
+    end
+    return nothing
+end
+
+# The layout of the committed `benchmark.yaml`. Only the separate-jobs layout
+# is marked (`BENCHMARK_LAYOUT: separate`), so a file from before the option
+# existed, and a missing file, both get the default interleaved layout.
+function _detect_benchmark_layout(target_dir::AbstractString)
+    f = joinpath(target_dir, ".github", "workflows", "benchmark.yaml")
+    isfile(f) || return "interleaved"
+    return occursin(r"(?m)^  BENCHMARK_LAYOUT: separate\b", read(f, String)) ?
+        "separate" : "interleaved"
+end
+
+function _benchmark_options(
+        target_dir::AbstractString, julia_version, threads, layout, split,
+        rounds, history_tags
+    )
+    ver = something(
+        julia_version,
+        _detect_bench_setting(
+            target_dir, r"(?m)^  BENCHMARK_JULIA_VERSION: '([^'\n]+)'"
+        ),
+        _BENCH_DEFAULT_JULIA
+    )
+    # Written inside single quotes in YAML, so keep it to a version spec.
+    occursin(r"^[0-9A-Za-z.+~^<>=-]+$", ver) || error(
+        "benchmark_julia_version $(repr(ver)) is not a Julia version spec"
+    )
+    intopt(x, rx, default) = x !== nothing ? Int(x) : something(
+            let d = _detect_bench_setting(target_dir, rx)
+                d === nothing ? nothing : parse(Int, d)
+        end, default
+        )
+    nthreads = intopt(
+        threads, r"(?m)^  JULIA_NUM_THREADS: '(\d+)'", _BENCH_DEFAULT_THREADS
+    )
+    nrounds = intopt(
+        rounds, r"(?m)^  BENCHMARK_ROUNDS: (\d+)", _BENCH_DEFAULT_ROUNDS
+    )
+    ntags = intopt(
+        history_tags, r"(?m)^  BENCHMARK_HISTORY_TAGS: (\d+)",
+        _BENCH_DEFAULT_HISTORY_TAGS
+    )
+    layout = layout === nothing ? _detect_benchmark_layout(target_dir) : layout
+    layout in ("interleaved", "separate") || error(
+        "benchmark_layout must be \"interleaved\" or \"separate\", got ",
+        repr(layout)
+    )
+    split = something(
+        split,
+        _detect_bench_setting(target_dir, r"(?m)^  BENCHMARK_SPLIT: (\w+)"),
+        "groups"
+    )
+    split in ("groups", "none") || error(
+        "benchmark_split must be \"groups\" or \"none\", got ", repr(split)
+    )
+    nthreads >= 1 || error("benchmark_threads must be at least 1")
+    nrounds >= 1 || error("benchmark_rounds must be at least 1")
+    ntags >= 0 || error("benchmark_history_tags must not be negative")
+    return (
+        julia_version = String(ver), threads = nthreads, rounds = nrounds,
+        history_tags = ntags,
+        layout = String(layout), split = String(split),
+    )
+end
+
+# The managed `benchmark.yaml` has a second, opt-out layout that runs each
+# revision in its own job. It is a separate template rendered to the same
+# destination.
+function _template_src(t::Template, inputs::NamedTuple)
+    t.dest == ".github/workflows/benchmark.yaml" &&
+        inputs.BENCHMARK_LAYOUT == "separate" &&
+        return ".github/workflows/benchmark-separate.yaml"
+    return t.src
+end
+
 """
     _detect_benchmark_history_parked(target_dir)
 
@@ -5111,7 +5175,6 @@ function _apply(
     # `BENCHMARKS` back to write the "Benchmarks" nav group.
     # The `benchmark-history.yaml` `on:` triggers preserve a package's parked
     # state across a resync (#153), detected from the committed workflow.
-    flexichains = _depends_on_flexichains(target_dir)
     cairo = _ad_plot_cairo(target_dir)
     inputs = merge(
         inputs,
@@ -5145,10 +5208,10 @@ function _apply(
             AD_BENCH_COMPAT = _ad_bench_compat(ad),
             AD_BENCH_SUITE = _ad_bench_suite(ad),
             AD_DOCS_DEPS = _ad_docs_deps(
-                ad, inputs.ADFIXTURES_UUID, cairo
+                ad, inputs.ADFIXTURES_UUID
             ),
             AD_DOCS_SOURCES = _ad_docs_sources(ad),
-            AD_DOCS_COMPAT = _ad_docs_compat(ad, cairo),
+            AD_DOCS_COMPAT = _ad_docs_compat(ad),
             _ad_plot_fragments(ad, cairo)...,
             BENCH_DOCS_DEPS = _bench_docs_deps(benchmarks),
             # `benchmark/` is not a workspace member, so dependabot needs it
@@ -5177,7 +5240,7 @@ function _apply(
         managed_only && !t.managed && continue
         _ad_selected(t, ad) || continue
         _bench_selected(t, benchmarks) || continue
-        from = joinpath(src_dir, t.src)
+        from = joinpath(src_dir, _template_src(t, inputs))
         isfile(from) || error("missing bundled template $(t.src) at $from")
         to = _dest_path(target_dir, t.dest)
         exists = isfile(to)
@@ -5409,7 +5472,7 @@ function _apply(
     # from `_ad_docs_deps` stays in an existing adopter's env — see
     # `_ad_docs_deps_gap`.
     deps_gap = _ad_docs_deps_gap(
-        target_dir, ad, inputs.ADFIXTURES_UUID, flexichains, cairo
+        target_dir, ad, inputs.ADFIXTURES_UUID
     )
     if deps_gap !== nothing
         push!(warnings, deps_gap)

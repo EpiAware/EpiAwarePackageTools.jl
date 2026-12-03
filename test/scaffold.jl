@@ -34,17 +34,6 @@
         return dir
     end
 
-    # Declare FlexiChains in `dir`'s Project.toml under `[table]`.
-    function _add_flexichains(dir; table = "deps")
-        path = joinpath(dir, "Project.toml")
-        write(
-            path,
-            read(path, String) * "\n[$table]\n" *
-                "FlexiChains = \"4a4dcd11-1a9c-4b8c-9c14-2d0c8e4c4b1a\"\n"
-        )
-        return dir
-    end
-
     # A minimal README carrying the managed License badge for `label`, the
     # shape a declaration is read back from.
     function _badge_readme(label)
@@ -681,8 +670,10 @@
 
                 # An adopter's pre-existing qa_config.jl (package-owned, never
                 # re-applied by `update`) can predate the `formatter_env` key.
-                # The guard then falls back to the managed test/formatter
-                # environment, silently, so the pinned Runic still applies.
+                # The guard must default to the isolated `test/formatter`
+                # environment, without warning, rather than erroring on the
+                # missing field or falling back to the shared environment's
+                # floating Runic version (#321, #519).
                 lines = split(ql, "\n")
                 i = findfirst(l -> occursin("env = if hasproperty", l), lines)
                 j = findfirst(
@@ -698,9 +689,9 @@
                         join(lines[i:(j - 1)], "\n") * "\n"
                 )
                 m = Module()
-                @test_nowarn Base.include(m, prelude)
+                @test_logs Base.include(m, prelude)
                 env = Base.invokelatest(getproperty, m, :env)
-                @test env isa AbstractString && basename(env) == "formatter"
+                @test basename(env) == "formatter"
             end
         end
 
@@ -2345,39 +2336,18 @@
             end
         end
 
-        @testset "update warns when docs/Project.toml keeps a dropped AD dep" begin
-            # `docs/Project.toml` is package-owned and write-once, so dropping
-            # AlgebraOfGraphics from `_ad_docs_deps` only lands on a fresh
-            # scaffold. An adopter who synced before the AD-comparison split
-            # keeps it, and with it the DimensionalData/FlexiChains resolver
-            # conflict it was removed to fix (kit#283), now with nothing in
-            # the build using it.
+        @testset "update leaves a package-owned AlgebraOfGraphics dep alone" begin
+            # AlgebraOfGraphics 0.13.2 resolves alongside FlexiChains, so the
+            # dep is seeded for every AD package and never reported as stale.
             mktempdir() do dir
-                _fake_pkg(dir; name = "StaleDeps")
-                _add_flexichains(dir)
+                _fake_pkg(dir; name = "OwnedAoG")
                 scaffold(dir)
                 proj = _dest(dir, "docs/Project.toml")
                 txt = read(proj, String)
-                @test !occursin("AlgebraOfGraphics", txt)
-                # Reinstate the dep the way a pre-split adopter still carries
-                # it, in both [deps] and [compat].
-                txt = replace(
-                    txt,
-                    "[deps]" =>
-                        "[deps]\nAlgebraOfGraphics = " *
-                        "\"cbdf2221-f076-402e-a563-3d30da359d67\""
-                )
-                txt = replace(txt, "[compat]" => "[compat]\nAlgebraOfGraphics = \"0.13\"")
-                write(proj, txt)
-                local res
-                @test_logs (:warn, r"AlgebraOfGraphics"i) match_mode = :any begin
-                    res = update(dir)
-                end
-                @test any(w -> occursin("AlgebraOfGraphics", w), res.warnings)
-                @test any(w -> occursin("docs/Project.toml", w), res.warnings)
-                # The dep is not removed for them: docs/Project.toml is
-                # package-owned, so the warning is the whole remedy.
-                @test occursin("AlgebraOfGraphics", read(proj, String))
+                @test occursin("AlgebraOfGraphics = \"0.13.2\"", txt)
+                local res = update(dir)
+                @test !any(w -> occursin("AlgebraOfGraphics", w), res.warnings)
+                @test read(proj, String) == txt
             end
             # A fresh scaffold never carries the dep, so no warning fires.
             mktempdir() do dir
@@ -2413,10 +2383,7 @@
             end
         end
 
-        @testset "AlgebraOfGraphics is conditional on FlexiChains (#480/#446)" begin
-            # Only a package depending on FlexiChains hits the
-            # DimensionalData resolver conflict, so only it gets the plain
-            # CairoMakie page; everyone else gets AlgebraOfGraphics.
+        @testset "the AD page uses AlgebraOfGraphics unless the docs env lacks it" begin
             mktempdir() do dir
                 _fake_pkg(dir; name = "PlainPkg")
                 scaffold(dir)
@@ -2424,34 +2391,11 @@
                     _dest(dir, "docs/src/benchmarks/ad-comparison.jl"), String
                 )
                 @test occursin(r"^using AlgebraOfGraphics"m, page)
-                @test occursin("AlgebraOfGraphics = ", read(_dest(dir, "docs/Project.toml"), String))
                 @test !occursin("{{", page)
-                # Package-owned dependency: update neither warns nor removes.
                 @test isempty(update(dir).warnings)
-                @test occursin("AlgebraOfGraphics = ", read(_dest(dir, "docs/Project.toml"), String))
             end
-            for table in ("deps", "weakdeps")
-                mktempdir() do dir
-                    _fake_pkg(dir; name = "FCPkg")
-                    _add_flexichains(dir; table = table)
-                    scaffold(dir)
-                    page = read(
-                        _dest(dir, "docs/src/benchmarks/ad-comparison.jl"),
-                        String
-                    )
-                    @test !occursin(r"^using AlgebraOfGraphics"m, page)
-                    @test occursin("boxplot!", page)
-                    @test !occursin("{{", page)
-                    dp = read(_dest(dir, "docs/Project.toml"), String)
-                    @test !occursin("AlgebraOfGraphics", dp)
-                end
-            end
-        end
-
-        @testset "update keeps the CairoMakie page when docs env lacks AoG" begin
-            # docs/Project.toml is write-once, so an adopter scaffolded before
-            # AlgebraOfGraphics was conditional must not be switched to a page
-            # their docs env cannot load.
+            # docs/Project.toml is write-once, so an older docs env without
+            # AlgebraOfGraphics keeps the CairoMakie page and is told to add it.
             mktempdir() do dir
                 _fake_pkg(dir; name = "OldAdopter")
                 scaffold(dir)
@@ -2463,25 +2407,15 @@
                         r"AlgebraOfGraphics = \"[^\"]*\"\n" => ""
                     )
                 )
-                update(dir)
+                local res = update(dir)
                 page = read(
                     _dest(dir, "docs/src/benchmarks/ad-comparison.jl"), String
                 )
                 @test !occursin(r"^using AlgebraOfGraphics"m, page)
                 @test occursin("boxplot!", page)
-            end
-        end
-
-        @testset "FlexiChains is detected transitively via a manifest" begin
-            mktempdir() do dir
-                _fake_pkg(dir; name = "TransitivePkg")
-                @test !EpiAwarePackageTools._depends_on_flexichains(dir)
-                write(
-                    joinpath(dir, "Manifest.toml"),
-                    "[[deps.FlexiChains]]\nuuid = " *
-                        "\"4a4dcd11-1a9c-4b8c-9c14-2d0c8e4c4b1a\"\n"
+                @test any(
+                    w -> occursin("missing AlgebraOfGraphics", w), res.warnings
                 )
-                @test EpiAwarePackageTools._depends_on_flexichains(dir)
             end
         end
 
@@ -4819,12 +4753,12 @@
                     )
                     @test occursin(p, bench)
                 end
-                # Each revision (PR head vs main base) is benchmarked in its
-                # own job/runner, so a single runner never loads two heavy AD
-                # stacks (e.g. Enzyme + Mooncake) at once.
+                # Each cell (one suite group) benchmarks the PR head and the
+                # main base in turn, each in a fresh process from its own
+                # checkout, so a runner never loads two AD stacks at once.
                 @test occursin("  benchmark:", bench)
                 @test occursin("  compare:", bench)
-                @test occursin("matrix.name", bench)
+                @test occursin("matrix.group", bench)
                 @test occursin("github.event.pull_request.head.sha", bench)
                 @test occursin("github.event.pull_request.base.sha", bench)
                 # The compare job runs the scaffolded, kit-backed script.
