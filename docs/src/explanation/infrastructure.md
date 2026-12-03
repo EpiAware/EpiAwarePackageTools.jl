@@ -170,6 +170,22 @@ Two workflows keep a package aligned with the kit.
   forwards, and skips one it cannot resolve or that floats on a branch or tag.
   This is the only part of `update` that needs the network, so it is off by
   default and on only for the scheduled run's token.
+  A successful run that raises warnings opens a single `sync-warnings` issue
+  listing them, edited in place and closed by the next run without any.
+  To opt out of a warning the package has decided not to act on, add an entry
+  to the package-owned `.github/sync-warnings-ignore.toml`.
+  Each entry's `match` is a substring of the warning text and its `reason`
+  says why the package does not act on it.
+  An entry without a `reason` fails the sync.
+  While the issue is open it lists suppressed warnings too, collapsed, with
+  their reasons.
+  The kit never writes this file.
+
+  ```toml
+  [[ignore]]
+  match = "reversediff_compiled"
+  reason = "this package does not support compiled ReverseDiff"
+  ```
 - **Dependabot** (`.github/dependabot.yml`) keeps pinned workflow and action
   references current, daily, grouped into one pull request per ecosystem.
   Slow it down by setting the `julia` ecosystem to `weekly` in your own copy.

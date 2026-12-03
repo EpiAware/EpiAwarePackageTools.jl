@@ -5495,6 +5495,116 @@
     end # @testset "scaffold + update"
 end # @testitem "scaffold + update (logic)"
 
+@testitem "update warnings can be suppressed by a package-owned file" begin
+    using Test
+    using EpiAwarePackageTools: scaffold, update
+    _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
+    function _fake_pkg(dir; name = "FakePkg")
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"$name\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        return dir
+    end
+    ignore_path(dir) = _dest(dir, ".github/sync-warnings-ignore.toml")
+    # A scaffolded package whose AD driver has diverged without a marker, so
+    # `update` raises exactly one known warning.
+    function _warning_pkg(dir)
+        _fake_pkg(dir; name = "Quiet")
+        scaffold(dir)
+        write(_dest(dir, "test/ad/setup.jl"), "# hand-edited, no marker\n")
+        return dir
+    end
+
+    @testset "a missing file suppresses nothing" begin
+        mktempdir() do dir
+            _warning_pkg(dir)
+            local res
+            @test_logs (:warn, r"test/ad/setup\.jl") match_mode = :any begin
+                res = update(dir)
+            end
+            @test length(res.warnings) == 1
+            @test isempty(res.suppressed)
+            @test !isfile(ignore_path(dir))
+        end
+    end
+
+    @testset "a matching entry moves the warning into suppressed" begin
+        mktempdir() do dir
+            _warning_pkg(dir)
+            body = """
+            [[ignore]]
+            match = "test/ad/setup.jl differs"
+            reason = "the driver is hand-maintained here"
+
+            [[ignore]]
+            match = "a warning that never fires"
+            reason = "kept to show non-matching entries are harmless"
+            """
+            write(ignore_path(dir), body)
+            local res
+            # Nothing is logged for a suppressed warning.
+            @test_logs res = update(dir)
+            @test isempty(res.warnings)
+            @test length(res.suppressed) == 1
+            s = only(res.suppressed)
+            @test occursin("test/ad/setup.jl", s.warning)
+            @test s.reason == "the driver is hand-maintained here"
+            # Package-owned: the kit leaves the file exactly as written.
+            @test read(ignore_path(dir), String) == body
+        end
+    end
+
+    @testset "scaffold returns suppressed too and keeps the file" begin
+        mktempdir() do dir
+            _fake_pkg(dir; name = "Quiet2")
+            body = "[[ignore]]\nmatch = \"x\"\nreason = \"y\"\n"
+            mkpath(dirname(ignore_path(dir)))
+            write(ignore_path(dir), body)
+            res = scaffold(dir; force = true)
+            @test res.suppressed isa Vector
+            @test read(ignore_path(dir), String) == body
+        end
+    end
+
+    @testset "an entry without a reason is an error naming the file" begin
+        for entry in (
+                "[[ignore]]\nmatch = \"setup.jl\"\n",
+                "[[ignore]]\nmatch = \"setup.jl\"\nreason = \"  \"\n",
+            )
+            mktempdir() do dir
+                _warning_pkg(dir)
+                write(ignore_path(dir), entry)
+                err = try
+                    update(dir)
+                    nothing
+                catch e
+                    e
+                end
+                @test err isa ErrorException
+                @test occursin("sync-warnings-ignore.toml", err.msg)
+                @test occursin("reason", err.msg)
+            end
+        end
+    end
+
+    @testset "malformed files are errors naming the file" begin
+        for body in (
+                "[[ignore]]\nreason = \"no match\"\n",
+                "ignore = \"not a table\"\n",
+                "this is not toml = = \n",
+            )
+            mktempdir() do dir
+                _warning_pkg(dir)
+                write(ignore_path(dir), body)
+                @test_throws r"sync-warnings-ignore\.toml" update(dir)
+            end
+        end
+    end
+end
+
 @testitem "Julia 1.11 floor in the managed standard (#246)" begin
     using Test
     using EpiAwarePackageTools

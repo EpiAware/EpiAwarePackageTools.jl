@@ -1587,7 +1587,6 @@ end
 
 function _freshen_warn!(f::_RefFreshener, msg::AbstractString)
     push!(f.warnings, msg)
-    @warn msg
     return nothing
 end
 
@@ -2047,8 +2046,8 @@ caller at a local copy instead, which never matches, so `_emit` re-renders the
 job from the template and the inputs are gone with nothing to say so.
 
 This does not change what is emitted; it only makes the loss visible in
-`warnings` (and via `@warn`), one message per matching job, so it surfaces in
-the sync PR rather than as an unrelated-looking red check days later.
+`warnings` (logged by `_apply` unless suppressed), one message per matching
+job, so it surfaces in the sync PR rather than as an unrelated-looking red check days later.
 """
 function _warn_local_caller_override!(
         warnings::Vector{String},
@@ -2075,7 +2074,6 @@ function _warn_local_caller_override!(
             "those inputs and revert it to the shared reusable."
         )
         push!(warnings, msg)
-        @warn msg
     end
     return nothing
 end
@@ -5430,6 +5428,75 @@ function _benchmark_history_triggers(parked::Bool)
     )
 end
 
+# The package-owned opt-out for `update` warnings. The kit reads it and never
+# writes it; see `update`.
+const _SYNC_WARNINGS_IGNORE = ".github/sync-warnings-ignore.toml"
+
+const _IgnoreEntry = @NamedTuple{match::String, reason::String}
+const _SuppressedWarning = @NamedTuple{warning::String, reason::String}
+
+# Non-empty after stripping whitespace.
+_filled(x) = x isa AbstractString && !isempty(strip(x))
+
+# The `[[ignore]]` entries of `target_dir`'s `_SYNC_WARNINGS_IGNORE`, each a
+# `(match, reason)` pair. A missing file suppresses nothing. A malformed file,
+# or an entry without a non-empty `match` and `reason`, is an error naming the
+# file: an unexplained suppression is indistinguishable from an oversight.
+function _read_sync_warnings_ignore(target_dir::AbstractString)
+    entries = _IgnoreEntry[]
+    path = _dest_path(target_dir, _SYNC_WARNINGS_IGNORE)
+    isfile(path) || return entries
+    data = try
+        Pkg.TOML.parsefile(path)
+    catch err
+        error(
+            "$(_SYNC_WARNINGS_IGNORE) is not valid TOML: ",
+            sprint(showerror, err)
+        )
+    end
+    raw = get(data, "ignore", Any[])
+    raw isa AbstractVector || error(
+        "$(_SYNC_WARNINGS_IGNORE): `ignore` must be an array of tables ",
+        "(`[[ignore]]`)."
+    )
+    for (i, e) in enumerate(raw)
+        e isa AbstractDict || error(
+            "$(_SYNC_WARNINGS_IGNORE): `ignore` entry $i is not a table."
+        )
+        m = get(e, "match", nothing)
+        r = get(e, "reason", nothing)
+        _filled(m) || error(
+            "$(_SYNC_WARNINGS_IGNORE): `ignore` entry $i has no non-empty ",
+            "`match`."
+        )
+        _filled(r) || error(
+            "$(_SYNC_WARNINGS_IGNORE): `ignore` entry $i (match = \"", m,
+            "\") has no non-empty `reason`. Record why this package does ",
+            "not act on the warning."
+        )
+        push!(entries, (match = String(m), reason = String(r)))
+    end
+    return entries
+end
+
+# Split `warnings` into those still raised and those an `ignore` entry
+# suppresses, the latter paired with the first matching entry's reason.
+function _partition_warnings(
+        warnings::Vector{String}, ignore::Vector{_IgnoreEntry}
+    )
+    kept = String[]
+    suppressed = _SuppressedWarning[]
+    for w in warnings
+        i = findfirst(e -> occursin(e.match, w), ignore)
+        if i === nothing
+            push!(kept, w)
+        else
+            push!(suppressed, (warning = w, reason = ignore[i].reason))
+        end
+    end
+    return kept, suppressed
+end
+
 """
     _apply(target_dir; managed_only, force, ad, benchmarks,
         downgrade_compat, unregistered_sources, inputs,
@@ -5447,10 +5514,12 @@ pins an unregistered dependency by git `[sources]`, which holds it to the Julia
 reusable-workflow ref forwards (see `_RefFreshener`), with `ref_source` the
 injection point tests stub.
 
-Returns a `(created, updated, preserved, removed, warnings)` manifest of
-destination paths. `removed` holds the retired managed paths cleaned up (see
-`RETIRED_PATHS`); `warnings` the non-fatal issues raised while applying, e.g. a
-diverged-but-unmarked `test/ad/setup.jl` about to be overwritten.
+Returns a `(created, updated, preserved, removed, warnings, suppressed)`
+manifest of destination paths. `removed` holds the retired managed paths
+cleaned up (see `RETIRED_PATHS`); `warnings` the non-fatal issues raised while
+applying, e.g. a diverged-but-unmarked `test/ad/setup.jl` about to be
+overwritten; `suppressed` those the package opted out of in
+`$(_SYNC_WARNINGS_IGNORE)`, with their reasons (see [`update`](@ref)).
 """
 function _apply(
         target_dir::AbstractString; managed_only::Bool, force::Bool,
@@ -5459,6 +5528,9 @@ function _apply(
         freshen_reusable_refs::Bool = false, ref_source = nothing
     )
     isdir(target_dir) || error("target_dir $target_dir does not exist")
+    # Read before anything is written, so a malformed opt-out file fails the
+    # run cleanly rather than after a partial sync.
+    ignore = _read_sync_warnings_ignore(target_dir)
     # The org-branding opt-in, read once so every branding surface (README section,
     # docs footer, logo asset) agrees. It must be the value the config holds
     # when this run *finishes*: `docs/docs_config.jl` is package-owned, and
@@ -5574,7 +5646,6 @@ function _apply(
                     "\" to keep it across future update calls."
                 )
                 push!(warnings, msg)
-                @warn msg
             end
         end
         # A package still on the earlier layout keeps its overview where it
@@ -5605,13 +5676,11 @@ function _apply(
     pages_action, pages_warning = _apply_pages(target_dir, inputs)
     if pages_warning !== nothing
         push!(warnings, pages_warning)
-        @warn pages_warning
     end
     # A package on the earlier docs layout: what to move, never moved here.
     layout_gap = _docs_layout_migration(target_dir)
     if layout_gap !== nothing
         push!(warnings, layout_gap)
-        @warn layout_gap
     end
     # The README body is package-owned, but the badge block between the markers
     # is managed. Reported separately (`readme`) so the template manifest stays
@@ -5686,7 +5755,6 @@ function _apply(
     jet_gap = _test_env_jet_gap(target_dir)
     if jet_gap !== nothing
         push!(warnings, jet_gap)
-        @warn jet_gap
     end
     # Injected into the package-owned root Project.toml when absent, on both
     # scaffold and update, and preserved thereafter. Any manifest on disk was
@@ -5748,7 +5816,6 @@ function _apply(
     kit_pin = _kit_git_pin_gap(target_dir)
     if kit_pin !== nothing
         push!(warnings, kit_pin)
-        @warn kit_pin
     end
     # An existing `ad = true` adopter's package-owned `docs/docs_config.jl`
     # may predate the `ad-comparison.jl` split: `update` cannot
@@ -5757,7 +5824,6 @@ function _apply(
     gap = _ad_benchmarks_config_gap(target_dir, ad)
     if gap !== nothing
         push!(warnings, gap)
-        @warn gap
     end
     # A bespoke, preserved `docs/pages.jl` has the same gap for the
     # "Benchmarks" entry — see `_benchmarks_nav_gap`. A managed one
@@ -5765,7 +5831,6 @@ function _apply(
     nav_gap = _benchmarks_nav_gap(target_dir, benchmarks, ad)
     if nav_gap !== nothing
         push!(warnings, nav_gap)
-        @warn nav_gap
     end
     # `docs/Project.toml` is write-once too, so a dep this kit version drops
     # from `_ad_docs_deps` stays in an existing adopter's env — see
@@ -5775,7 +5840,6 @@ function _apply(
     )
     if deps_gap !== nothing
         push!(warnings, deps_gap)
-        @warn deps_gap
     end
     # A backend added to `_AD_BACKENDS` since the package was scaffolded
     # reaches the managed ad.yaml matrix but not the package-owned test items,
@@ -5786,17 +5850,14 @@ function _apply(
     )
     if tag_gap !== nothing
         push!(warnings, tag_gap)
-        @warn tag_gap
     end
     sel_bs = _ad_select_backends(inputs.AD_BACKEND_TAGS)
     if ad && any(b -> b.tag == "reactant", sel_bs)
         push!(warnings, _AD_REACTANT_WARNING)
-        @warn _AD_REACTANT_WARNING
     end
     deps_gap_ad = _ad_backend_deps_gap(target_dir, ad, sel_bs)
     if deps_gap_ad !== nothing
         push!(warnings, deps_gap_ad)
-        @warn deps_gap_ad
     end
     # The managed files converge on the current standard; the package's own
     # prose about that standard does not, and nothing else reports it — see
@@ -5804,14 +5865,12 @@ function _apply(
     prose_gap = _stale_prose_gap(target_dir)
     if prose_gap !== nothing
         push!(warnings, prose_gap)
-        @warn prose_gap
     end
     # A comment in the package-owned Project.toml reads fine until the next
     # Pkg-mediated rewrite silently drops it — see `_project_toml_comment_gap`.
     toml_comment_gap = _project_toml_comment_gap(target_dir)
     if toml_comment_gap !== nothing
         push!(warnings, toml_comment_gap)
-        @warn toml_comment_gap
     end
     # Managed between markers so package-owned additions below the block
     # survive `update`.
@@ -5830,6 +5889,10 @@ function _apply(
     # Written when branding is on, removed when off, so a package that opts out
     # carries no EpiAware asset.
     org_branding_action = _apply_org_branding(target_dir, org_branding)
+    # Logged once here rather than at each site, so a warning the package has
+    # opted out of stays out of the run log as well as out of `warnings`.
+    warnings, suppressed = _partition_warnings(warnings, ignore)
+    foreach(w -> @warn(w), warnings)
     return (
         created = created, updated = updated, preserved = preserved,
         removed = removed, readme = readme_action, license = license_action,
@@ -5839,7 +5902,7 @@ function _apply(
         logo = logo_action, standard_sections = sections_action,
         citation = citation_action, org_branding = org_branding_action,
         extension_pages = (created = ext_created, preserved = ext_preserved),
-        pages = pages_action, warnings = warnings,
+        pages = pages_action, warnings = warnings, suppressed = suppressed,
     )
 end
 
@@ -6216,15 +6279,16 @@ files later.
 
 Returns a `(created, updated, preserved, removed, readme, license, workspace,
 gitignore, git_blame_ignore, logo, standard_sections, citation, org_branding,
-extension_pages, pages, warnings)` named tuple: destination paths newly
+extension_pages, pages, warnings, suppressed)` named tuple: destination paths newly
 written, managed files overwritten, package-owned files left in place,
 retired managed paths deleted (`RETIRED_PATHS`), then the action taken
 by each of the region appliers
 (`:created`/`:injected`/`:refreshed`/`:preserved`/`:skipped`, as each
 docstring records), the seeded per-extension docs pages as a
 `(created, preserved)` pair of path vectors, the `docs/pages.jl`
-action (`:created`/`:refreshed`/`:unchanged`/`:preserved`, see above), and
-non-fatal `warnings`.
+action (`:created`/`:refreshed`/`:unchanged`/`:preserved`, see above), the
+non-fatal `warnings`, and the `suppressed` warnings as
+`(warning, reason)` pairs (see [`update`](@ref) for the opt-out).
 """
 function scaffold(
         target_dir::AbstractString; force::Bool = false,
@@ -6351,6 +6415,25 @@ Returns the same named tuple as [`scaffold`](@ref). `license` is always
 `scaffold` seeds them. `pages` can still be `:created` here: a
 missing `docs/pages.jl` (e.g. deleted by hand) is written fresh rather than
 left absent, self-healing rather than requiring a full `scaffold` re-run.
+
+`warnings` holds the non-fatal issues the sync found, each also logged with
+`@warn`. The scheduled template-sync workflow lists them in a single issue
+labelled `sync-warnings`, which it closes once a sync raises none.
+A package that has decided not to act on a warning opts out of it in the
+package-owned `$(_SYNC_WARNINGS_IGNORE)`, which the kit never writes:
+
+```toml
+[[ignore]]
+match = "reversediff_compiled"   # substring of the warning text
+reason = "why this package does not act on it"
+```
+
+A warning containing any entry's `match` moves from `warnings` into
+`suppressed`, a vector of `(warning, reason)` named tuples, and is not logged.
+Every entry needs a non-empty `reason`, so the decision stays explained.
+An entry without one, or a file that is not valid TOML, is an error naming the
+file.
+A missing file suppresses nothing.
 """
 function update(
         target_dir::AbstractString; ad::Union{Nothing, Bool} = nothing,
