@@ -1412,7 +1412,10 @@
 
             # Heavy tutorial is the bare heading stub, never Literate-run.
             @test occursin("# A heavy tutorial", heavy_out)
-            @test occursin("fast documentation", heavy_out)
+            # A deployed page must not mention build modes or `task`.
+            @test !occursin("fast documentation", heavy_out)
+            @test !occursin("task docs", heavy_out)
+            @test occursin("not yet available", heavy_out)
             @test !occursin("x = 1 + 1", heavy_out)
         end
     end
@@ -1484,7 +1487,10 @@
             # Light still renders for real; force-stubbed heavy never runs.
             @test occursin("x = 1 + 1", light_out)
             @test occursin("# A heavy tutorial", heavy_out)
-            @test occursin("fast documentation", heavy_out)
+            # A deployed page must not mention build modes or `task`.
+            @test !occursin("fast documentation", heavy_out)
+            @test !occursin("task docs", heavy_out)
+            @test occursin("not yet available", heavy_out)
         end
     end
 
