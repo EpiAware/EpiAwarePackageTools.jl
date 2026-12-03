@@ -112,12 +112,28 @@ end
         end
     end
 
+    @testset "a pre-option benchmark.yaml moves to the default layout" begin
+        # The shape the release branch shipped: no layout marker, no rounds.
+        old = "name: Benchmark\n\njobs:\n  benchmark:\n    name: Benchmark " *
+            "(\${{ matrix.name }})\n    runs-on: ubuntu-latest\n"
+        mktempdir() do dir
+            fake_pkg(dir)
+            mkpath(joinpath(dir, ".github", "workflows"))
+            write(wf(dir, "benchmark.yaml"), old)
+            update(dir)
+            pr = rd(dir, "benchmark.yaml")
+            @test occursin("BENCHMARK_ROUNDS: 2", pr)
+            @test !occursin("BENCHMARK_LAYOUT: separate", pr)
+        end
+    end
+
     @testset "separate layout is an opt-out and recovered" begin
         mktempdir() do dir
             fake_pkg(dir)
             scaffold(dir; benchmarks = true, benchmark_layout = "separate")
             pr = rd(dir, "benchmark.yaml")
             @test occursin("name: pr", pr)
+            @test occursin("BENCHMARK_LAYOUT: separate", pr)
             @test occursin("matrix:", pr)
             @test !occursin("BENCHMARK_ROUNDS", pr)
             before = pr
@@ -143,6 +159,10 @@ end
 
             @test occursin("BENCHMARK_SPLIT: groups", hist)
             @test occursin("--filter", hist)
+            @test occursin("time_to_load", hist)
+            @test occursin("BENCHMARK_CACHE_EPOCH", hist)
+            @test occursin("steps.setup-julia.outputs.julia-version", hist)
+            @test !occursin("--tune", hist)
             @test occursin("jq -s", hist)
             # The page reads the merged files from here.
             @test occursin("public/results/latest.json", hist)
