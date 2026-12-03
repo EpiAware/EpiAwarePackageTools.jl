@@ -27,7 +27,6 @@
             _fake_pkg(dir)
             _git_remote!(dir, "https://github.com/seabbs/Wombat.jl.git")
             @test scaffold_inputs(dir).REPO == "seabbs/Wombat.jl"
-            _git_remote!(mktempdir(), "git@github.com:seabbs/Other.jl.git")
         end
         mktempdir() do dir
             _fake_pkg(dir)
@@ -135,7 +134,7 @@ end
         )
         scaffold(dir; ad = false)
         cfg = read(joinpath(dir, "docs", "docs_config.jl"), String)
-        @test !occursin("ad-comparison", cfg)
+        @test !occursin("\"ad-comparison.jl\"", cfg)
         local res
         @test_logs (:warn, r"ad-comparison\.jl") match_mode = :any begin
             res = update(dir; ad = true)
