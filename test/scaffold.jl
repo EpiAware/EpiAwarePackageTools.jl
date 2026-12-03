@@ -7636,11 +7636,14 @@ end
         )
         scaffold(
             dir; downgrade_compat = true, downgrade_timeout = 90,
-            test_julia_threads = 2, ad_julia_threads = "auto"
+            test_timeout = 75, test_julia_threads = 2,
+            ad_julia_threads = "auto"
         )
         t = read(_dest(dir, ".github/workflows/test.yaml"), String)
         ad = read(_dest(dir, ".github/workflows/ad.yaml"), String)
-        @test occursin("      julia_threads: '2'\n    secrets:", t)
+        @test occursin(
+            "      timeout_minutes: 75\n      julia_threads: '2'\n    secrets:", t
+        )
         @test occursin("      timeout_minutes: 90\n    secrets:", t)
         @test occursin("      julia_threads: 'auto'\n    secrets:", ad)
         # A bare resync keeps them.
@@ -7649,8 +7652,10 @@ end
         ad2 = read(_dest(dir, ".github/workflows/ad.yaml"), String)
         @test occursin("julia_threads: '2'", t2)
         @test occursin("timeout_minutes: 90", t2)
+        @test occursin("timeout_minutes: 75", t2)
         @test occursin("julia_threads: 'auto'", ad2)
         @test_throws ErrorException scaffold_inputs(dir; downgrade_timeout = 0)
+        @test_throws ErrorException scaffold_inputs(dir; test_timeout = 0)
         @test_throws ErrorException scaffold_inputs(
             dir; test_julia_threads = "x"
         )

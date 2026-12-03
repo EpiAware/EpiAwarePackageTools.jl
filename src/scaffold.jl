@@ -1263,6 +1263,12 @@ into a template:
     that does not re-pass it, as `ad_timeout` does.
     The reusable ref the caller is pinned to must declare a `timeout_minutes`
     input.
+  - `test_timeout` — an optional job timeout in minutes for each leg of the
+    `test` job in `test.yaml`. Default `nothing` renders no `timeout_minutes`,
+    so the reusable's own default applies. Survives a resync that does not
+    re-pass it, as `ad_timeout` does.
+    The reusable ref the caller is pinned to must declare a `timeout_minutes`
+    input.
   - `test_julia_threads` / `ad_julia_threads` — an optional `julia_threads`
     input for the `test.yaml` and `ad.yaml` callers. Default `nothing`
     renders nothing, leaving the thread count unset. Survives a resync as above.
@@ -1329,6 +1335,7 @@ function scaffold_inputs(
         docs_timeout::Union{Nothing, Integer} = nothing,
         ad_timeout::Union{Nothing, Integer} = nothing,
         downgrade_timeout::Union{Nothing, Integer} = nothing,
+        test_timeout::Union{Nothing, Integer} = nothing,
         test_julia_threads::Union{Nothing, Integer, AbstractString} = nothing,
         ad_julia_threads::Union{Nothing, Integer, AbstractString} = nothing,
         benchmark_julia_version::Union{Nothing, AbstractString} = nothing,
@@ -1461,6 +1468,7 @@ function scaffold_inputs(
         ),
         AD_TIMEOUT_LINE = _ad_timeout_line(ad_timeout),
         DOWNGRADE_TIMEOUT_LINE = _downgrade_timeout_line(downgrade_timeout),
+        TEST_TIMEOUT_LINE = _test_timeout_line(test_timeout),
         TEST_JULIA_THREADS_LINE = _julia_threads_line(test_julia_threads),
         AD_JULIA_THREADS_LINE = _julia_threads_line(ad_julia_threads),
         AD_SHARDS_LINE = _ad_shards_line(ad_shard_map),
@@ -5163,6 +5171,17 @@ function _downgrade_timeout_line(timeout::Union{Nothing, Integer})
             repr(timeout)
     )
     return string("\n      timeout_minutes: ", timeout)
+end
+
+# The optional `timeout_minutes:` input on the `test.yaml` `test` caller.
+# Empty unless set.
+function _test_timeout_line(timeout::Union{Nothing, Integer})
+    timeout === nothing && return ""
+    timeout > 0 || error(
+        "test_timeout must be a positive integer (minutes), got " *
+            repr(timeout)
+    )
+    return string("      timeout_minutes: ", timeout, "\n")
 end
 
 # The optional `julia_threads:` input on the `test.yaml` / `ad.yaml` callers,
