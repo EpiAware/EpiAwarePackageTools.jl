@@ -17,6 +17,13 @@ concurrency:
 
 jobs:
   Documenter:
+    # The reusable's nested `Documenter` job requests these scopes, so the
+    # caller must grant them or the run fails on a repo whose default
+    # workflow permissions are read-only (#468).
+    permissions:
+      contents: write
+      statuses: write
+      pull-requests: write
     uses: EpiAware/.github/.github/workflows/documentation.yml@59ec75be81cbc2cf83d9cb172bf22e29e1391a91
     secrets:
       DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}

@@ -25,8 +25,9 @@ updates:
       include: "scope"
 
   # Julia dependencies. Uses the workspace feature (Julia 1.12+) to coordinate
-  # updates across the main package, test/, docs/, and (when benchmarks are
-  # enabled) the benchmark/ environment.
+  # updates across the main package, test/ and docs/. The isolated
+  # environments, including benchmark/ when benchmarks are enabled, are not
+  # workspace members and are watched by the entry below.
   - package-ecosystem: "julia"
     directory: "/"
     schedule:
@@ -46,7 +47,7 @@ updates:
       prefix: "chore"
       include: "scope"
 
-  # The isolated test environments (`test/jet`, `test/formatter`, and with
+  # The isolated environments (`test/jet`, `test/formatter`, and with
   # `ad = true` also `test/ad` and `test/ADFixtures`). These exist precisely so
   # a heavy QA dependency's own pins cannot clash with the shared test deps, so
   # they are deliberately NOT `[workspace]` members of the root Project.toml —

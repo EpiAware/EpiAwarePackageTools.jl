@@ -10,4 +10,4 @@ permissions:
 
 jobs:
   doc-preview-cleanup:
-    uses: EpiAware/.github/.github/workflows/docs-preview-cleanup.yml@42a0501ccacefbfc2f2eeca640714a19c50bfe58
+    uses: EpiAware/.github/.github/workflows/docs-preview-cleanup.yml@2a4b366d9bd668a1a85ddda540ec5aed4a6b314b

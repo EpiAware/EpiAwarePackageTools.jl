@@ -741,36 +741,36 @@ end
 # here, so refresh both together.
 const _REUSABLE_SEED_REFS = Dict{String, String}(
     "ad.yml" =>
-        "1327309e24e1d769436611e636f6b6b1334fa655",  # pragma: allowlist secret
+        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
     "cancel-on-close.yml" =>
-        "6d4e35e2515f947acbf7d2a683cbf02b341005c7",  # pragma: allowlist secret
+        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
     "docs-preview-cleanup.yml" =>
-        "42a0501ccacefbfc2f2eeca640714a19c50bfe58",  # pragma: allowlist secret
+        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
     "documentation.yml" =>
-        "a039a6060ed897a8dc4fc724ccb3c9fca2c49a2f",  # pragma: allowlist secret
+        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
     "downgrade.yml" =>
-        "453676140ec375f1a41118a10aa057086909fb95",  # pragma: allowlist secret
+        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
     # `downstream.yaml` tracked `@main` from its first commit, alone among the
     # callers and with nothing recording why (#425). Pinned here for the same
     # reason as the rest: a floating ref means an org-side edit reaches every
     # adopter untested, and Dependabot cannot bump a branch ref, so it was the
     # one caller nothing kept current.
     "downstream.yml" =>
-        "453676140ec375f1a41118a10aa057086909fb95",  # pragma: allowlist secret
+        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
     "registrability.yml" =>
-        "24c8d984a679b1d46c1c04afc9ea5cdecaa1730d",  # pragma: allowlist secret
+        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
     "release-nudge.yml" =>
-        "a4e9e60c0ace848d21b6cf931d6a66414fc3bdd5",  # pragma: allowlist secret
+        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
     "runic-check.yml" =>
-        "0cd39d03a53c2561d36256f5cbbd4fd5ce31355b",  # pragma: allowlist secret
+        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
     "template-sync.yml" =>
-        "1327309e24e1d769436611e636f6b6b1334fa655",  # pragma: allowlist secret
+        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
     "tagbot.yml" =>
-        "9692b37b9127099d9c1a51db5034a084edaeb56e",  # pragma: allowlist secret
+        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
     "tests.yml" =>
-        "453676140ec375f1a41118a10aa057086909fb95",  # pragma: allowlist secret
+        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
     "version-pr-reaper.yml" =>
-        "a6d230a9b2338d2802d8876f9e8b5377489dcdb6",  # pragma: allowlist secret
+        "2a4b366d9bd668a1a85ddda540ec5aed4a6b314b",  # pragma: allowlist secret
 )
 
 # The seed ref for `workflow`, erroring rather than inventing one: a caller
@@ -1455,7 +1455,9 @@ function scaffold_inputs(
         AUTHORS = auth, HOLDER = hold, ORG = org, REPO = rp,
         REVIEWER = rev, YEAR = string(yr), LICENSE = license,
         DOCS_DEPLOY_URL = docs_deploy_url, DOCS_URL = docs_url,
-        DOCS_TIMEOUT_WITH = _docs_timeout_with(docs_timeout),
+        DOCS_TIMEOUT_WITH = _docs_timeout_with(
+            docs_timeout; split_deploy = _docs_split_deploy(target_dir)
+        ),
         AD_TIMEOUT_LINE = _ad_timeout_line(ad_timeout),
         DOWNGRADE_TIMEOUT_LINE = _downgrade_timeout_line(downgrade_timeout),
         TEST_JULIA_THREADS_LINE = _julia_threads_line(test_julia_threads),
@@ -4161,13 +4163,31 @@ end
 # caller (#154). Empty by default, so the reusable applies its own 45 min. A
 # package can equally hand-add the block, which `_preserve_caller_with_inputs`
 # keeps across `update()` (#73).
-function _docs_timeout_with(docs_timeout::Union{Nothing, Integer})
-    docs_timeout === nothing && return ""
+# Whether the documentation caller passes `split_deploy: true`. A new package
+# gets it. An existing caller gets it only when pinned at the kit's seed ref,
+# because an older pinned reusable does not declare the input and would
+# reject it. Once committed, the caller-input pass keeps it on later syncs.
+function _docs_split_deploy(target_dir::AbstractString)
+    f = joinpath(target_dir, ".github", "workflows", "document.yaml")
+    isfile(f) || return true
+    m = match(_REUSABLE_USES, read(f, String))
+    m === nothing && return true
+    return String(something(m.captures[3])) == _seed_ref("documentation.yml")
+end
+
+function _docs_timeout_with(
+        docs_timeout::Union{Nothing, Integer}; split_deploy::Bool = false
+    )
+    # Build and deploy run as separate jobs, so a cancelled pull request
+    # build never interrupts a gh-pages push.
+    split = split_deploy ? "      split_deploy: true\n" : ""
+    head = "    with:\n" * split
+    docs_timeout === nothing && return isempty(split) ? "" : head
     docs_timeout > 0 || error(
         "docs_timeout must be a positive integer (minutes), got " *
             repr(docs_timeout)
     )
-    return string("    with:\n      timeout_minutes: ", docs_timeout, "\n")
+    return string(head, "      timeout_minutes: ", docs_timeout, "\n")
 end
 
 # The backend => shard-count map committed in `ad.yaml`'s `shards:` input, or
