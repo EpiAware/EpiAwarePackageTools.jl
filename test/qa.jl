@@ -1178,24 +1178,30 @@
             end
         end
 
-        @testset "the new README checks are not in the managed testset" begin
-            # Turning these on for every adopting package is a separate rollout
-            # decision (#292): most READMEs do not meet the standard yet, so
-            # wiring them into the scaffolded quality testset would red the
-            # ecosystem at once. A package opts in from its own tests until
-            # that is decided, so the managed template must not call them.
+        @testset "the README wording checks are on by default, opt-out (#379)" begin
             root = dirname(dirname(pathof(EpiAwarePackageTools)))
             managed = read(
                 joinpath(root, "templates", "test", "package", "quality.jl"),
                 String
             )
+            config = read(
+                joinpath(root, "templates", "test", "package", "qa_config.jl"),
+                String
+            )
             @test occursin("test_readme_sections", managed)
-            for check in (
-                    "test_readme_placeholders", "test_readme_prose",
-                    "test_readme_bullets",
+            for (check, flag) in (
+                    ("test_readme_placeholders", "placeholders"),
+                    ("test_readme_prose", "prose"),
+                    ("test_readme_bullets", "bullets"),
                 )
-                @test !occursin(check, managed)
+                # Called by the managed testset, behind a package-owned flag
+                # that defaults to on, and documented in the config template.
+                @test occursin(check, managed)
+                @test occursin("get(cfg, :$flag, true)", managed)
+                @test occursin("$flag = false", config)
             end
+            # The flags must not reach `test_readme_sections` as keywords.
+            @test occursin(":placeholders", managed)
         end
 
         @testset "test_formatting over self" begin
