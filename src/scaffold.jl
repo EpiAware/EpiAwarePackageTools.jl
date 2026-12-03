@@ -741,7 +741,7 @@ end
 # here, so refresh both together.
 const _REUSABLE_SEED_REFS = Dict{String, String}(
     "ad.yml" =>
-        "24fcf1ef918d135df4a0675f57db15f6d572fd66",  # pragma: allowlist secret
+        "453676140ec375f1a41118a10aa057086909fb95",  # pragma: allowlist secret
     "cancel-on-close.yml" =>
         "6d4e35e2515f947acbf7d2a683cbf02b341005c7",  # pragma: allowlist secret
     "docs-preview-cleanup.yml" =>
@@ -749,14 +749,14 @@ const _REUSABLE_SEED_REFS = Dict{String, String}(
     "documentation.yml" =>
         "a039a6060ed897a8dc4fc724ccb3c9fca2c49a2f",  # pragma: allowlist secret
     "downgrade.yml" =>
-        "6b91a6c050b9c8483f522e2b246a5f6ef517cda0",  # pragma: allowlist secret
+        "453676140ec375f1a41118a10aa057086909fb95",  # pragma: allowlist secret
     # `downstream.yaml` tracked `@main` from its first commit, alone among the
     # callers and with nothing recording why (#425). Pinned here for the same
     # reason as the rest: a floating ref means an org-side edit reaches every
     # adopter untested, and Dependabot cannot bump a branch ref, so it was the
     # one caller nothing kept current.
     "downstream.yml" =>
-        "9ce4fa12fcf98d2eb2e570739185f7f3e1c31bf0",  # pragma: allowlist secret
+        "453676140ec375f1a41118a10aa057086909fb95",  # pragma: allowlist secret
     "registrability.yml" =>
         "24c8d984a679b1d46c1c04afc9ea5cdecaa1730d",  # pragma: allowlist secret
     "release-nudge.yml" =>
@@ -766,7 +766,7 @@ const _REUSABLE_SEED_REFS = Dict{String, String}(
     "tagbot.yml" =>
         "9692b37b9127099d9c1a51db5034a084edaeb56e",  # pragma: allowlist secret
     "tests.yml" =>
-        "7fa15b7fee0889500d0f7070d01fc79700770fa8",  # pragma: allowlist secret
+        "453676140ec375f1a41118a10aa057086909fb95",  # pragma: allowlist secret
     "version-pr-reaper.yml" =>
         "a6d230a9b2338d2802d8876f9e8b5377489dcdb6",  # pragma: allowlist secret
 )
@@ -1209,6 +1209,13 @@ into a template:
     into the caller's `with:` block survives a later resync that does not
     re-pass it (see `_preserve_caller_with_inputs`). The reusable ref the
     caller is pinned to must declare a `timeout_minutes` input.
+  - `downgrade_timeout` — an optional job timeout in minutes for the opt-in
+    `downgrade-compat` job in `test.yaml` (#521). Default `nothing` renders no
+    `timeout_minutes`, so the reusable's own default applies. Survives a resync
+    that does not re-pass it, as `ad_timeout` does.
+  - `test_julia_threads` / `ad_julia_threads` — an optional `julia_threads`
+    input for the `test.yaml` and `ad.yaml` callers (#536). Default `nothing`
+    renders nothing, leaving the thread count unset. Survives a resync as above.
 
 Returns a `NamedTuple` of `placeholder => value` pairs (plus `LICENSE`, the
 resolved SPDX identifier).
@@ -1227,7 +1234,10 @@ function scaffold_inputs(
         doi::Union{Nothing, AbstractString} = nothing,
         zenodo_badge::Union{Nothing, AbstractString} = nothing,
         docs_timeout::Union{Nothing, Integer} = nothing,
-        ad_timeout::Union{Nothing, Integer} = nothing
+        ad_timeout::Union{Nothing, Integer} = nothing,
+        downgrade_timeout::Union{Nothing, Integer} = nothing,
+        test_julia_threads::Union{Nothing, Integer, AbstractString} = nothing,
+        ad_julia_threads::Union{Nothing, Integer, AbstractString} = nothing
     )
     # Keep whatever licence the repo declares, so a bare sync cannot reset a
     # non-MIT adopter's badge to the default.
@@ -1343,6 +1353,9 @@ function scaffold_inputs(
         DOCS_DEPLOY_URL = docs_deploy_url, DOCS_URL = docs_url,
         DOCS_TIMEOUT_WITH = _docs_timeout_with(docs_timeout),
         AD_TIMEOUT_LINE = _ad_timeout_line(ad_timeout),
+        DOWNGRADE_TIMEOUT_LINE = _downgrade_timeout_line(downgrade_timeout),
+        TEST_JULIA_THREADS_LINE = _julia_threads_line(test_julia_threads),
+        AD_JULIA_THREADS_LINE = _julia_threads_line(ad_julia_threads),
         DOI = resolved_doi, ZENODO_BADGE = resolved_zenodo,
         TUTORIALS_SUBDIR = tutorials_subdir, AD_BUILD_COUNT = ad_build_count,
         AD_CODECOV_FLAGS = _ad_codecov_flags(target_dir),
@@ -4611,13 +4624,35 @@ function _detect_managed_override(
     return dest == _AD_SETUP_DEST && _detect_ad_setup_owned(target_dir)
 end
 
+# The optional `timeout_minutes:` input of the `downgrade-compat` caller job.
+# Empty unless set, so the reusable's own default applies (#521).
+function _downgrade_timeout_line(timeout::Union{Nothing, Integer})
+    timeout === nothing && return ""
+    timeout > 0 || error(
+        "downgrade_timeout must be a positive integer (minutes), got " *
+            repr(timeout)
+    )
+    return string("\n      timeout_minutes: ", timeout)
+end
+
+# The optional `julia_threads:` input on the `test.yaml` / `ad.yaml` callers,
+# a string in the reusables (#536). Empty unless set.
+function _julia_threads_line(threads::Union{Nothing, Integer, AbstractString})
+    threads === nothing && return ""
+    str = string(threads)
+    occursin(r"^(auto|[1-9][0-9]*(,[0-9]+)?)$", str) || error(
+        "julia_threads must be a positive integer or `auto`, got " * repr(str)
+    )
+    return string("      julia_threads: '", str, "'\n")
+end
+
 # The opt-in `downgrade-compat` caller job spliced into `test.yaml` after the
 # `test` job's `secrets:` line (#121), empty when a package opts out. Carries
 # no trailing newline of its own — the template file keeps the single one the
 # pre-commit end-of-file-fixer requires. Built with the seed ref, which
 # `_preserve_reusable_refs` overwrites with the destination's
 # Dependabot-bumped ref on every `update`.
-function _downgrade_compat_job(keep::Bool)
+function _downgrade_compat_job(keep::Bool, timeout_line::AbstractString = "")
     keep || return ""
     return string(
         "\n\n  downgrade-compat:\n",
@@ -4627,7 +4662,7 @@ function _downgrade_compat_job(keep::Bool)
         "    with:\n",
         # The reusable defaults to '1.10'; see `_JULIA_DOWNGRADE_VERSION` for
         # why this job runs on the current release instead (#246, #115).
-        "      julia_version: ", _JULIA_DOWNGRADE_VERSION, "\n",
+        "      julia_version: ", _JULIA_DOWNGRADE_VERSION, timeout_line, "\n",
         "    secrets: inherit  # pragma: allowlist secret"
     )
 end
@@ -4820,7 +4855,9 @@ function _apply(
             # `scaffold_inputs` seeds the full matrix; only here is it known
             # whether this package's `[sources]` pins hold it above lts (#410).
             JULIA_TEST_VERSIONS = _julia_test_versions(unregistered_sources),
-            DOWNGRADE_COMPAT_JOB = _downgrade_compat_job(downgrade_compat),
+            DOWNGRADE_COMPAT_JOB = _downgrade_compat_job(
+                downgrade_compat, inputs.DOWNGRADE_TIMEOUT_LINE
+            ),
             BENCHMARK_HISTORY_TRIGGERS = _benchmark_history_triggers(
                 _detect_benchmark_history_parked(target_dir)
             ),
@@ -4843,6 +4880,10 @@ function _apply(
             AD_DOCS_SOURCES = _ad_docs_sources(ad),
             AD_DOCS_COMPAT = _ad_docs_compat(ad),
             BENCH_DOCS_DEPS = _bench_docs_deps(benchmarks),
+            # `benchmark/` is not a workspace member, so dependabot needs it
+            # named, but only when it exists (a missing path fails the run).
+            DEPENDABOT_BENCHMARK_DIR = benchmarks ?
+                "      - \"/benchmark\"\n" : "",
             BENCH_DOCS_COMPAT = _bench_docs_compat(benchmarks),
             ORG_FOOTER_MESSAGE = _org_footer_message(org_branding),
         )

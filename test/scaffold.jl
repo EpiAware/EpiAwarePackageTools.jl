@@ -7294,3 +7294,108 @@ end
     # failure names the file and the term.
     @test sort(hits) == String[]
 end
+
+# The managed callers must work on a repo whose default workflow permissions
+# are read-only, and the Taskfile must not mutate package-owned files.
+@testitem "workflow templates: permissions, coverage-ad, dependabot (#468 #458 #452)" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+    _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
+    _proj() = "name = \"Wombat\"\n" *
+        "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+        "authors = [\"Ada Lovelace\"]\n"
+
+    mktempdir() do dir
+        write(joinpath(dir, "Project.toml"), _proj())
+        scaffold(dir)
+        # #468: the nested Documenter job asks for write scopes, so the
+        # caller job has to grant them.
+        doc = read(_dest(dir, ".github/workflows/document.yaml"), String)
+        @test occursin(
+            "    permissions:\n      contents: write\n" *
+                "      statuses: write\n      pull-requests: write\n", doc
+        )
+        # #458: the coverage-ad processing step runs in an isolated env.
+        tf = read(_dest(dir, "Taskfile.yml"), String)
+        ad_line = only(
+            filter(
+                l -> occursin("lcov-ad.info\", cov", l),
+                split(tf, '\n')
+            )
+        )
+        @test occursin("--project=@coverage", ad_line)
+        @test !occursin("--project=test ", ad_line)
+        # #452: no benchmark/ directory, so dependabot must not name it.
+        dep = read(_dest(dir, ".github/dependabot.yml"), String)
+        @test !occursin("\"/benchmark\"", dep)
+    end
+
+    mktempdir() do dir
+        write(joinpath(dir, "Project.toml"), _proj())
+        scaffold(dir; benchmarks = true)
+        dep = read(_dest(dir, ".github/dependabot.yml"), String)
+        @test occursin("      - \"/benchmark\"\n", dep)
+        # The comment must not claim the workspace covers benchmark/.
+        @test !occursin("and (when benchmarks are", dep)
+        # `update` keeps it, recovered from the committed benchmark/.
+        update(dir)
+        dep2 = read(_dest(dir, ".github/dependabot.yml"), String)
+        @test occursin("      - \"/benchmark\"\n", dep2)
+    end
+end
+
+# Optional reusable inputs are rendered only when set and survive a resync.
+@testitem "workflow templates: optional timeout and thread inputs (#521 #536 #557)" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+    _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; downgrade_compat = true)
+        t = read(_dest(dir, ".github/workflows/test.yaml"), String)
+        ad = read(_dest(dir, ".github/workflows/ad.yaml"), String)
+        # Defaults render nothing.
+        @test !occursin("julia_threads", t * ad)
+        @test !occursin("timeout_minutes", t)
+        ds = read(_dest(dir, ".github/workflows/downstream.yaml"), String)
+        @test occursin("test_args", ds)
+        @test occursin("timeout_minutes", ds)
+    end
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(
+            dir; downgrade_compat = true, downgrade_timeout = 90,
+            test_julia_threads = 2, ad_julia_threads = "auto"
+        )
+        t = read(_dest(dir, ".github/workflows/test.yaml"), String)
+        ad = read(_dest(dir, ".github/workflows/ad.yaml"), String)
+        @test occursin("      julia_threads: '2'\n    secrets:", t)
+        @test occursin("      timeout_minutes: 90\n    secrets:", t)
+        @test occursin("      julia_threads: 'auto'\n    secrets:", ad)
+        # A bare resync keeps them.
+        update(dir)
+        t2 = read(_dest(dir, ".github/workflows/test.yaml"), String)
+        ad2 = read(_dest(dir, ".github/workflows/ad.yaml"), String)
+        @test occursin("julia_threads: '2'", t2)
+        @test occursin("timeout_minutes: 90", t2)
+        @test occursin("julia_threads: 'auto'", ad2)
+        @test_throws ErrorException scaffold_inputs(dir; downgrade_timeout = 0)
+        @test_throws ErrorException scaffold_inputs(
+            dir; test_julia_threads = "x"
+        )
+    end
+end

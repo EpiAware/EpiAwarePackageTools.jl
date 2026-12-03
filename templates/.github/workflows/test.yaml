@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   test:
-    uses: EpiAware/.github/.github/workflows/tests.yml@7fa15b7fee0889500d0f7070d01fc79700770fa8
+    uses: EpiAware/.github/.github/workflows/tests.yml@453676140ec375f1a41118a10aa057086909fb95
     with:
       # The matrix this package tests on. Seeded, not managed: name your own
       # value here and a resync keeps it (#73, #117). The lts leg runs
@@ -34,5 +34,5 @@ jobs:
       # with silently missing coverage; that is org policy and is left at
       # the default rather than restated here.
       upload_coverage: true
-    secrets:
+{{TEST_JULIA_THREADS_LINE}}    secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}{{DOWNGRADE_COMPAT_JOB}}

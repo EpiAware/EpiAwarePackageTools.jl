@@ -27,12 +27,16 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       github.event.label.name == 'downstream' ||
       github.event.label.name == 'reverse-deps'
-    uses: EpiAware/.github/.github/workflows/downstream.yml@9ce4fa12fcf98d2eb2e570739185f7f3e1c31bf0
+    uses: EpiAware/.github/.github/workflows/downstream.yml@453676140ec375f1a41118a10aa057086909fb95
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     with:
       # JSON list of downstreams. Each entry needs `repo` (owner/name) and may
-      # set `group` (GROUP env for the downstream suite) and `allow_fail` (true
-      # keeps a failure from reding the run). Empty by default; e.g.:
-      #   [{"repo":"{{ORG}}/SomeDownstream.jl","group":"All"}]
+      # set `group` (GROUP env for the downstream suite), `allow_fail` (true
+      # keeps a failure from reding the run), `test_args` (array of strings
+      # passed to the downstream's test run) and `timeout_minutes` (integer
+      # job timeout for that entry). `script` (Julia code) is an alternative
+      # to `test_args`, not an addition. Empty by default; e.g.:
+      #   [{"repo":"{{ORG}}/SomeDownstream.jl","group":"All",
+      #     "test_args":["--group=fast"],"timeout_minutes":90}]
       downstreams: '[]'
