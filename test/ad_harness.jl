@@ -188,6 +188,55 @@
             @test byname("erroring", "ReverseDiff").status == :error
         end
 
+        @testset "prepares at zero(x), then evaluates at x (#568)" begin
+            seen = Vector{Vector{Float64}}()
+            f_rec = θ -> (push!(seen, copy(ReverseDiff.value(θ))); sum(abs2, θ))
+            θ = [1.0, 2.0]
+            s_rec = DIT.Scenario{:gradient, :out}(
+                f_rec, θ; name = "recorded", res1 = 2 .* θ
+            )
+            # The scenario constructor evaluates `f` once at `θ`.
+            empty!(seen)
+            rec_reg = (
+                scenarios = (; with_reference = true) -> [s_rec],
+                backends = () -> [
+                    (
+                        name = "ReverseDiff compiled",
+                        backend = AutoReverseDiff(compile = true),
+                    ),
+                ],
+            )
+            results = run_selected(rec_reg; verbose = false)
+            @test only(results).status == :pass
+            # A compiled tape records at the preparation point, so the first
+            # call is at the zero vector.
+            @test first(seen) == zeros(2)
+        end
+
+        @testset "AD_SHARD splits into disjoint parts covering everything" begin
+            shard = EpiAwarePackageTools._ad_shard
+            @test shard(Dict{String, String}()) == (1, 1)
+            @test shard(Dict("AD_SHARD" => "2/3")) == (2, 3)
+            @test_throws ArgumentError shard(Dict("AD_SHARD" => "4/3"))
+            @test_throws ArgumentError shard(Dict("AD_SHARD" => "x"))
+            items = collect(1:10)
+            parts = [EpiAwarePackageTools._shard_items(items, k, 3) for k in 1:3]
+            @test sort(vcat(parts...)) == items
+            @test isempty(intersect(parts[1], parts[2]))
+            @test EpiAwarePackageTools._shard_items(items, 1, 1) == items
+            # The runner honours the environment variable.
+            full = run_selected(reg; verbose = false)
+            withenv("AD_SHARD" => "1/2") do
+                a = run_selected(reg; verbose = false)
+                withenv("AD_SHARD" => "2/2") do
+                    b = run_selected(reg; verbose = false)
+                    @test length(a) + length(b) == length(full)
+                    key(r) = (r.scenario, r.backend)
+                    @test sort(key.(vcat(a, b))) == sort(key.(full))
+                end
+            end
+        end
+
         @testset "errors when a filter matches nothing" begin
             @test_throws ErrorException run_selected(
                 reg; scenarios = ["nope"], verbose = false

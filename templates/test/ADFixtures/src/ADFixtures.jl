@@ -12,8 +12,7 @@
 # https://github.com/EpiAware/EpiAwareADTools.jl.
 module ADFixtures
 
-using ADTypes: AutoForwardDiff, AutoReverseDiff, AutoMooncake,
-    AutoMooncakeForward, AutoEnzyme
+using ADTypes: {{AD_ADTYPES_IMPORTS}}
 using DifferentiationInterface: DifferentiationInterface, Constant
 import DifferentiationInterfaceTest as DIT
 import {{AD_BACKEND_PACKAGES}}

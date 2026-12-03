@@ -19,6 +19,19 @@ responding to:
     `DifferentiationInterfaceTest` scenario. Extra keyword arguments (e.g. a
     package's own scenario-group selector) are forwarded from the runners'
     `scenario_kwargs`.
+
+    `scenarios` returns each function as a benchmark should time it: the bare
+    function of the parameter vector, with no wrapper. A wrapper (for example a
+    closure that adds a transform or a log-density shell) is returned only on
+    request, through a keyword the package's own `scenarios` defines and the
+    caller passes as `scenario_kwargs`.
+
+    A package's checks prepare a backend at `zero(s.x)` and then evaluate at
+    `s.x`, so a backend may do its preparation (tracing a tape, compiling a rule) at
+    the zero vector. A scenario function must therefore be defined at
+    `zero(s.x)` as well as at `s.x`. [`run_selected`](@ref) prepares at the same
+    point as the package's own checks, so the two agree on which scenarios are
+    valid.
   - `backends(reg)` returning a vector of named-tuples `(; name, backend)`,
     where `backend` is an `ADTypes` backend.
 
@@ -43,6 +56,30 @@ This is a documentation-only marker; the harness duck-types on the methods
 above.
 """
 abstract type ADRegistry end
+
+# The `AD_SHARD=k/n` environment variable the reusable `ad.yml` sets on every AD
+# job (`1/1` is the whole suite). Returns `(k, n)`; unset means `(1, 1)`.
+function _ad_shard(env = ENV)
+    raw = strip(get(env, "AD_SHARD", ""))
+    isempty(raw) && return (1, 1)
+    m = match(r"^(\d+)\s*/\s*(\d+)$", raw)
+    m === nothing && throw(
+        ArgumentError("AD_SHARD must look like \"k/n\", got \"$raw\"")
+    )
+    k, n = parse(Int, m.captures[1]), parse(Int, m.captures[2])
+    (1 <= k <= n) || throw(
+        ArgumentError("AD_SHARD \"$raw\" needs 1 <= k <= n")
+    )
+    return (k, n)
+end
+
+# The items of shard `k` of `n`: those at 1-based positions `i` with
+# `(i - 1) % n == k - 1`. The `n` shards are disjoint and together cover
+# `items`, and the split depends only on the order of `items`.
+function _shard_items(items, k::Integer, n::Integer)
+    n == 1 && return collect(items)
+    return [x for (i, x) in enumerate(items) if (i - 1) % n == k - 1]
+end
 
 # Internal: resolve a registry method, supporting both a module exposing the
 # zero/one-arg functions as properties and a struct with methods of the same
@@ -147,7 +184,12 @@ function test_working_backend(
     global_broken = Set(_global_broken(reg))
     per_backend = get(_per_backend_broken(reg), name, Set{String}())
     skip = get(_per_backend_skip(reg), name, Set{String}())
-    runnable = filter(s -> !(s.name in skip), all_scenarios)
+    # Shard over the full scenario list so every shard sees the same order.
+    k, n = _ad_shard()
+    mine = Set(String(s.name) for s in _shard_items(all_scenarios, k, n))
+    runnable = filter(
+        s -> !(s.name in skip) && String(s.name) in mine, all_scenarios
+    )
     ok = filter(
         s -> !(s.name in global_broken) && !(s.name in per_backend), runnable
     )
@@ -266,9 +308,12 @@ For each selected `(scenario, backend)` pair already declared in
 `backend_skip_scenarios(reg)` for that backend, records `:skipped` without
 attempting the call — those skips exist for combinations that can crash
 the process rather than merely throw, so a diagnostic tool must not
-attempt them either. Otherwise calls `DifferentiationInterface.gradient`
-on `scen.f`, the backend, `scen.x`, and `scen.contexts...` (the same call
-[`check_broken`](@ref) makes) inside a `try`/`catch`, classifying the
+attempt them either. Otherwise prepares the backend at `zero(scen.x)` with
+`DifferentiationInterface.prepare_gradient` and calls
+`DifferentiationInterface.gradient` on `scen.f`, the preparation, the backend,
+`scen.x`, and `scen.contexts...` inside a `try`/`catch`, so a scenario whose
+function is undefined at the zero vector fails here as it does in the package's
+own checks (see [`ADRegistry`](@ref)). The result is classified
 result `:pass` when the gradient is a finite vector matching `scen.res1`
 within tolerance, `:mismatch` when it is not, and `:error` on an
 exception.
@@ -280,6 +325,11 @@ ERROR/SKIPPED table is only printed when `verbose = true`.
 `scenario_kwargs` is forwarded to the registry's `scenarios` call, as in
 [`test_working_backend`](@ref). `DifferentiationInterface` must be loaded
 by the caller.
+
+With `AD_SHARD=k/n` set (the reusable `ad.yml` does this when a backend is
+sharded) only the kth of n disjoint parts of the selected pairs runs, split by
+position in scenario-major order; unset or `1/1` runs everything.
+[`test_working_backend`](@ref) shards its scenarios the same way.
 """
 function run_selected(
         reg; backends::AbstractVector{<:AbstractString} = String[],
@@ -306,9 +356,15 @@ function run_selected(
 
     skip = _per_backend_skip(reg)
     results = NamedTuple[]
-    for s in sel_scens
+    # `AD_SHARD=k/n` runs the kth of n disjoint parts of the
+    # (scenario, backend) pairs; unset or `1/1` runs them all.
+    k, n = _ad_shard()
+    pairs = _shard_items(
+        [(s, b) for s in sel_scens for b in sel_backends], k, n
+    )
+    for (s, b) in pairs
         sname = String(s.name)
-        for b in sel_backends
+        begin
             if sname in get(skip, b.name, Set{String}())
                 push!(
                     results,
@@ -320,8 +376,12 @@ function run_selected(
                 continue
             end
             status, detail = try
+                prep = Base.invokelatest(
+                    DI.prepare_gradient, s.f, b.backend, zero(s.x),
+                    s.contexts...
+                )
                 g = Base.invokelatest(
-                    DI.gradient, s.f, b.backend, s.x, s.contexts...
+                    DI.gradient, s.f, prep, b.backend, s.x, s.contexts...
                 )
                 ref = s.res1
                 finite = all(isfinite, g)
