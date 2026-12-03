@@ -3683,6 +3683,35 @@
             end
         end
 
+        @testset "update keeps a Dependabot-widened compat bound" begin
+            mktempdir() do dir
+                _fake_pkg(dir; name = "Wombat")
+                scaffold(dir)
+                jet = _dest(dir, "test/jet/Project.toml")
+                seeded = only(
+                    match(r"\[compat\][\s\S]*?JET = \"([^\"]*)\"", read(jet, String)).captures
+                )
+                widened = seeded * ", 9.9"
+                write(jet, replace(read(jet, String), "JET = \"$seeded\"" => "JET = \"$widened\""))
+                update(dir)
+                @test occursin("JET = \"$widened\"", read(jet, String))
+                # A bound that does not extend the kit's is the kit's to set.
+                write(jet, replace(read(jet, String), "JET = \"$widened\"" => "JET = \"0.1\""))
+                update(dir)
+                @test occursin("JET = \"$seeded\"", read(jet, String))
+                # Runic stays in step with the pre-commit hook.
+                fmt = _dest(dir, "test/formatter/Project.toml")
+                ver = EpiAwarePackageTools._RUNIC_VERSION
+                write(fmt, replace(read(fmt, String), "Runic = \"$ver\"" => "Runic = \"$ver, 9\""))
+                update(dir)
+                @test occursin("Runic = \"$ver\"\n", read(fmt, String))
+                # Dependabot leaves Runic and the stdlibs alone.
+                dbot = read(_dest(dir, ".github/dependabot.yml"), String)
+                @test occursin("dependency-name: \"Runic\"", dbot)
+                @test occursin("dependency-name: \"Statistics\"", dbot)
+            end
+        end
+
         @testset "update preserves a Dependabot-bumped action pin (#215)" begin
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")

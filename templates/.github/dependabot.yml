@@ -81,6 +81,19 @@ updates:
       - "/docs/environments/**"
 {{DEPENDABOT_BENCHMARK_DIR}}    schedule:
       interval: "daily"
+    # Runic is the kit's to move. Its pin in `test/formatter` must match the
+    # `.pre-commit-config.yaml` hook, which Dependabot does not watch, so a
+    # kit release bumps both together. Stdlibs ship with Julia and need no
+    # bound, but Dependabot would invent one at the current patch.
+    ignore:
+      - dependency-name: "Runic"
+      - dependency-name: "Statistics"
+      - dependency-name: "Random"
+      - dependency-name: "LinearAlgebra"
+      - dependency-name: "Test"
+      - dependency-name: "Dates"
+      - dependency-name: "Printf"
+      - dependency-name: "SparseArrays"
     groups:
       julia-isolated:
         patterns:
