@@ -61,7 +61,9 @@ end
             @test occursin("JULIA_NUM_THREADS: '1'", pr)
             @test occursin("BENCHMARK_ROUNDS: 2", pr)
             @test occursin("min_merge", pr)
-            @test !occursin("matrix:", pr)
+            @test occursin("BENCHMARK_SPLIT: groups", pr)
+            @test occursin("BENCHMARK_GROUP", pr)
+            @test occursin("fromJSON", pr)
             @test occursin("benchmark-comparison", pr)
             hist = rd(dir, "benchmark-history.yaml")
             @test occursin("BENCHMARK_JULIA_VERSION: '1'", hist)
@@ -100,6 +102,16 @@ end
         end
     end
 
+    @testset "split can be turned off and is recovered" begin
+        mktempdir() do dir
+            fake_pkg(dir)
+            scaffold(dir; benchmarks = true, benchmark_split = "none")
+            @test occursin("BENCHMARK_SPLIT: none", rd(dir, "benchmark.yaml"))
+            update(dir)
+            @test occursin("BENCHMARK_SPLIT: none", rd(dir, "benchmark.yaml"))
+        end
+    end
+
     @testset "separate layout is an opt-out and recovered" begin
         mktempdir() do dir
             fake_pkg(dir)
@@ -116,6 +128,7 @@ end
             update(dir)
             @test occursin("BENCHMARK_ROUNDS: 4", rd(dir, "benchmark.yaml"))
             @test_throws Exception update(dir; benchmark_layout = "grid")
+            @test_throws Exception update(dir; benchmark_split = "all")
         end
     end
 
