@@ -242,7 +242,18 @@ first whether the leg is genuinely slow or is hanging.
 ### Running the backends on another Julia version
 
 The backends run on Julia `1`.
-A package that supports an older Julia, such as the LTS, adds a second caller of its own beside the managed `ad.yaml`, which syncs leave alone.
+The `ad_julia_versions` input runs each backend on each listed version.
+
+```julia
+using EpiAwarePackageTools
+update("."; ad_julia_versions = ["1", "lts"])
+```
+
+The value is written as `julia_versions` in the caller's `with:` block and kept by later syncs that do not re-pass it.
+Coverage is uploaded from the first listed version only, so each per-backend flag still gets one report.
+When more than one version runs, each job name ends with the version, for example `ForwardDiff (Julia lts)`.
+
+A package can instead add a second caller of its own beside the managed `ad.yaml`, which syncs leave alone.
 It turns coverage off, so each per-backend flag still gets one report.
 
 ```yaml
