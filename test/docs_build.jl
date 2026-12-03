@@ -3455,3 +3455,24 @@ end
         )
     end
 end
+
+@testitem "DOCS_SKIP_DEPLOY and deploy_built_docs contract (#522)" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    withenv("DOCS_SKIP_DEPLOY" => nothing) do
+        @test !DB._skip_deploy()
+    end
+    withenv("DOCS_SKIP_DEPLOY" => "true") do
+        @test DB._skip_deploy()
+    end
+    withenv("DOCS_SKIP_DEPLOY" => "false") do
+        @test !DB._skip_deploy()
+    end
+    # No repo given and none in the environment: a clear error, not a
+    # deploy to a malformed target.
+    withenv("GITHUB_REPOSITORY" => nothing) do
+        @test_throws ErrorException deploy_built_docs()
+    end
+end

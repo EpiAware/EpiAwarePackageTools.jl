@@ -28,7 +28,7 @@ import ..EpiAwarePackageTools: _require_pkg
 import Downloads
 import Statistics
 
-export build_docs, build_index, build_release_notes, build_benchmark_page,
+export build_docs, deploy_built_docs, build_index, build_release_notes, build_benchmark_page,
     build_api_pages, api_bindings, api_owning_modules, api_remotes
 export ADBenchmarkResults, load_ad_benchmarks, ad_benchmark_note,
     ad_benchmark_results_path, published_ad_benchmark_results
@@ -2661,6 +2661,9 @@ benchmark run deploys to its `benchmarks` branch (see
 [`published_ad_benchmark_results`](@ref)), and leaves the page measuring live
 only where that branch carries no gradient numbers.
 
+`deploy=false`, or the environment variable `DOCS_SKIP_DEPLOY=true`, builds
+without deploying; [`deploy_built_docs`](@ref) then deploys the built
+`docs/build` separately (#522).
 `deploy=false` builds without deploying and `build_vitepress=false` runs
 Documenter without the final npm pass; both are used by tests and fast local
 builds. On the benchmark page, `history_suites` (when non-empty) restricts the
@@ -2868,13 +2871,48 @@ function build_docs(
 
     _copy_tutorial_data(src_dir, joinpath(docs_dir, "build"))
 
-    if deploy
-        Base.invokelatest(
-            DocumenterVitepress.deploydocs;
-            repo = "github.com/$repo", target = "build", branch = "gh-pages",
-            devbranch = "main", push_preview = true
-        )
+    if deploy && !_skip_deploy()
+        deploy_built_docs(repo)
+    else
+        println("Skipping deploydocs (deploy=false or DOCS_SKIP_DEPLOY=true)")
     end
+    return
+end
+
+# Whether the environment asks for a build with no deploy (#522): the
+# reusable workflow builds per ref, then deploys once under a repo-wide
+# concurrency group via `deploy_built_docs`.
+_skip_deploy() = lowercase(get(ENV, "DOCS_SKIP_DEPLOY", "false")) == "true"
+
+@doc """
+    deploy_built_docs(repo = ENV["GITHUB_REPOSITORY"]; root = nothing)
+
+Run `deploydocs` on an existing `docs/build`, with the arguments `build_docs`
+itself uses (`target = "build"`, `branch = "gh-pages"`, `devbranch = "main"`,
+`push_preview = true`). `build_docs` calls this function, so the two cannot
+drift.
+
+Together with the `DOCS_SKIP_DEPLOY=true` environment variable, which makes
+`build_docs` build without deploying, this splits a docs run into a build job
+and a deploy job (#522). Run it from the same working directory `docs/make.jl`
+runs in, or pass `root` (the directory containing `build/`) explicitly.
+`repo` is `"owner/Package.jl"` and defaults to `GITHUB_REPOSITORY`.
+"""
+function deploy_built_docs(
+        repo::AbstractString = get(ENV, "GITHUB_REPOSITORY", "");
+        root::Union{Nothing, AbstractString} = nothing
+    )
+    isempty(repo) && error(
+        "deploy_built_docs needs a repo: pass \"owner/Package.jl\" or set " *
+            "GITHUB_REPOSITORY"
+    )
+    DocumenterVitepress = _vitepress()
+    extra = root === nothing ? (;) : (; root = String(root))
+    Base.invokelatest(
+        DocumenterVitepress.deploydocs;
+        repo = "github.com/$repo", target = "build", branch = "gh-pages",
+        devbranch = "main", push_preview = true, extra...
+    )
     return
 end
 
