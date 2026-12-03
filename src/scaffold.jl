@@ -1276,6 +1276,10 @@ into a template:
     keeping the minimum of each. `"separate"` runs each revision in its own
     job, for suites too slow for one job. Recovered from the committed
     `benchmark.yaml`.
+  - `benchmark_split` — how the interleaved layout spreads the suite over a
+    matrix. `"groups"` (default) gives each top-level benchmark group its own
+    runner, `"none"` runs the whole suite in one job. Recovered from the
+    committed `benchmark.yaml`.
   - `benchmark_rounds` — the rounds of the interleaved comparison. Default
     `2`, or the committed value. Unused with the `"separate"` layout.
   - `benchmark_history_tags` — how many of the newest tags
@@ -1306,6 +1310,7 @@ function scaffold_inputs(
         benchmark_julia_version::Union{Nothing, AbstractString} = nothing,
         benchmark_threads::Union{Nothing, Integer} = nothing,
         benchmark_layout::Union{Nothing, AbstractString} = nothing,
+        benchmark_split::Union{Nothing, AbstractString} = nothing,
         benchmark_rounds::Union{Nothing, Integer} = nothing,
         benchmark_history_tags::Union{Nothing, Integer} = nothing
     )
@@ -1398,7 +1403,8 @@ function scaffold_inputs(
         string("\n\n[compat]\n", KIT_NAME, " = \"", KIT_COMPAT, "\"")
     bench_opts = _benchmark_options(
         target_dir, benchmark_julia_version, benchmark_threads,
-        benchmark_layout, benchmark_rounds, benchmark_history_tags
+        benchmark_layout, benchmark_split, benchmark_rounds,
+        benchmark_history_tags
     )
     # The managed `.gitignore` tracks the package's tutorial subdir, and the
     # ad=true `codecov.yml` gate holds the status notification until all flag
@@ -1437,6 +1443,7 @@ function scaffold_inputs(
         BENCHMARK_JULIA_VERSION = bench_opts.julia_version,
         BENCHMARK_THREADS = string(bench_opts.threads),
         BENCHMARK_LAYOUT = bench_opts.layout,
+        BENCHMARK_SPLIT = bench_opts.split,
         BENCHMARK_ROUNDS = string(bench_opts.rounds),
         BENCHMARK_HISTORY_TAGS = string(bench_opts.history_tags),
     )
@@ -5017,7 +5024,7 @@ function _detect_benchmark_layout(target_dir::AbstractString)
 end
 
 function _benchmark_options(
-        target_dir::AbstractString, julia_version, threads, layout,
+        target_dir::AbstractString, julia_version, threads, layout, split,
         rounds, history_tags
     )
     ver = something(
@@ -5051,13 +5058,21 @@ function _benchmark_options(
         "benchmark_layout must be \"interleaved\" or \"separate\", got ",
         repr(layout)
     )
+    split = something(
+        split,
+        _detect_bench_setting(target_dir, r"(?m)^  BENCHMARK_SPLIT: (\w+)"),
+        "groups"
+    )
+    split in ("groups", "none") || error(
+        "benchmark_split must be \"groups\" or \"none\", got ", repr(split)
+    )
     nthreads >= 1 || error("benchmark_threads must be at least 1")
     nrounds >= 1 || error("benchmark_rounds must be at least 1")
     ntags >= 0 || error("benchmark_history_tags must not be negative")
     return (
         julia_version = String(ver), threads = nthreads, rounds = nrounds,
         history_tags = ntags,
-        layout = String(layout),
+        layout = String(layout), split = String(split),
     )
 end
 
