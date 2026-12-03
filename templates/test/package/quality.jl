@@ -49,10 +49,28 @@ end
             "to configure (or confirm) this."
         (; path = joinpath(@__DIR__, "..", ".."))
     end
+    # The per-check wording flags are not `test_readme_sections` keywords.
+    flags = (:path, :placeholders, :prose, :bullets)
     test_readme_sections(
         cfg.path;
-        (k => v for (k, v) in pairs(cfg) if k !== :path)...
+        (k => v for (k, v) in pairs(cfg) if k ∉ flags)...
     )
+end
+
+@testitem "Quality: README wording" tags = [:quality] begin
+    using EpiAwarePackageTools
+    include(joinpath(@__DIR__, "qa_config.jl"))
+    # On by default. A package switches one check off deliberately with
+    # `placeholders = false`, `prose = false` or `bullets = false` in the
+    # `readme` field of `qa_config.jl`.
+    cfg = if hasproperty(QA_CONFIG, :readme)
+        QA_CONFIG.readme
+    else
+        (; path = joinpath(@__DIR__, "..", ".."))
+    end
+    get(cfg, :placeholders, true) && test_readme_placeholders(cfg.path)
+    get(cfg, :prose, true) && test_readme_prose(cfg.path)
+    get(cfg, :bullets, true) && test_readme_bullets(cfg.path)
 end
 
 @testitem "Quality: doctest" tags = [:quality] begin
