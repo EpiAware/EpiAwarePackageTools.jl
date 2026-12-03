@@ -73,6 +73,9 @@ Each check is a `:quality`-tagged `@testitem`.
   conventions.
 - README sections ([`test_readme_sections`](@ref)) so the standard README
   structure stays intact.
+- Docs navigation ([`test_docs_pages_in_sync`](@ref)) so the managed
+  `docs/pages.jl` matches `docs/docs_config.jl`.
+  Switch it off with `docs_pages_in_sync = false` in `qa_config.jl`.
 - Doctests ([`test_doctest`](@ref)) so the examples in docstrings still run.
 - Formatting ([`test_formatting`](@ref)) so the source matches the pinned
   formatter.
