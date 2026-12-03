@@ -741,7 +741,7 @@ end
 # here, so refresh both together.
 const _REUSABLE_SEED_REFS = Dict{String, String}(
     "ad.yml" =>
-        "453676140ec375f1a41118a10aa057086909fb95",  # pragma: allowlist secret
+        "1327309e24e1d769436611e636f6b6b1334fa655",  # pragma: allowlist secret
     "cancel-on-close.yml" =>
         "6d4e35e2515f947acbf7d2a683cbf02b341005c7",  # pragma: allowlist secret
     "docs-preview-cleanup.yml" =>
@@ -1903,6 +1903,11 @@ function _seed_default_keys(workflow::AbstractString)
     return get(_WITH_SEED_DEFAULT_KEYS, workflow, Set{String}())
 end
 
+# Caller inputs the kit renders only when set and recovers itself on a bare
+# resync, keyed by reusable workflow. `ad.yml`'s `shards` comes from
+# `_detect_ad_shards`, which drops shards for a backend that is turned off.
+const _KIT_OPTIONAL_WITH_KEYS = Dict("ad.yml" => ("shards",))
+
 # Merge the template's `with:` block (`seed`) with the destination's, keeping
 # every key the template manages, letting the destination win on a seed-default
 # key it names (scoped to `workflow`, the reusable being called), and appending
@@ -1929,7 +1934,12 @@ function _merge_with_blocks(
         key = first(p)
         push!(merged, key in overridden ? named[key] : p)
     end
-    extra = [p for p in e.inputs if !(first(p) in seeded)]
+    # A key the kit renders only when set is the kit's even when absent:
+    # keeping the committed one would revive a value the kit dropped.
+    kit_only = get(_KIT_OPTIONAL_WITH_KEYS, workflow, ())
+    extra = [
+        p for p in e.inputs if !(first(p) in seeded) && !(first(p) in kit_only)
+    ]
     # A genuinely dangling comment in the destination (no key follows it) is
     # package-owned unmatched content, exactly like an extra key — keep it
     # alongside the seed's own trailing lines (if any) rather than dropping it.
@@ -2272,7 +2282,7 @@ function _detect_ad_backends(target_dir::AbstractString)
     for line in eachline(f)
         occursin("backends:", line) || continue
         for m in eachmatch(r"\"tag\"\s*:\s*\"([^\"]+)\"", line)
-            m.captures[1] in valid && push!(tags, String(m.captures[1]))
+            m.captures[1] in valid && push!(tags, String(something(m.captures[1])))
         end
     end
     return isempty(tags) ? nothing : tags
@@ -2409,7 +2419,7 @@ function _ad_adtypes_imports(bs = _ad_default_backends())
         ctor = get(_AD_BACKEND_CTORS, b.tag, "")
         m = match(r"^(Auto\w+)\(", ctor)
         m === nothing && continue
-        m.captures[1] in names || push!(names, String(m.captures[1]))
+        m.captures[1] in names || push!(names, String(something(m.captures[1])))
     end
     return join(names, ", ")
 end
@@ -2435,11 +2445,15 @@ const _AD_BACKEND_CTORS = Dict(
 # constructor gets `nothing` with an inline TODO rather than erroring, so
 # `scaffold`/`update` still succeeds.
 function _ad_backend_entries(bs = _ad_default_backends())
-    entries = map(bs) do b
+    entries = String[]
+    for b in bs
         ctor = get(_AD_BACKEND_CTORS, b.tag) do
             "nothing  # TODO: add the ADTypes constructor for \"$(b.header)\""
         end
-        string("        (name = \"", b.header, "\", backend = ", ctor, ")")
+        push!(
+            entries,
+            string("        (name = \"", b.header, "\", backend = ", ctor, ")")
+        )
     end
     return join(entries, ",\n") * ","
 end
@@ -4165,7 +4179,7 @@ function _detect_ad_shards(target_dir::AbstractString)
     for line in eachline(f)
         occursin(r"^\s*shards:", line) || continue
         for m in eachmatch(r"\"([^\"]+)\"\s*:\s*(\d+)", line)
-            shards[String(m.captures[1])] = parse(Int, m.captures[2])
+            shards[String(something(m.captures[1]))] = parse(Int, something(m.captures[2]))
         end
     end
     return isempty(shards) ? nothing : shards

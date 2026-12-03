@@ -67,7 +67,7 @@ function _ad_shard(env = ENV)
     m === nothing && throw(
         ArgumentError("AD_SHARD must look like \"k/n\", got \"$raw\"")
     )
-    k, n = parse(Int, m.captures[1]), parse(Int, m.captures[2])
+    k, n = parse(Int, something(m.captures[1])), parse(Int, something(m.captures[2]))
     (1 <= k <= n) || throw(
         ArgumentError("AD_SHARD \"$raw\" needs 1 <= k <= n")
     )
