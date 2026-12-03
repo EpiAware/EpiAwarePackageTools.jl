@@ -23,7 +23,9 @@ Two groups are provided.
     testset runs all three by default, and a package switches one off with
     `placeholders = false`, `prose = false` or `bullets = false` in the
     `readme` field of its `qa_config.jl`. [`test_docs_layout`](@ref) for the
-    documentation skeleton remains opt-in.
+    documentation skeleton remains opt-in. [`test_docs_pages_in_sync`](@ref)
+    checks the managed `docs/pages.jl` is current with `docs/docs_config.jl`
+    and runs by default.
   - An AD-gradient harness ([`check_broken`](@ref),
     [`test_working_backend`](@ref), [`test_partial_backend`](@ref)) checks a
     package's reverse/forward AD backends against a ForwardDiff reference. It
@@ -119,7 +121,7 @@ export test_docstring_format, test_ext_ambiguities, test_doctest,
 export test_readme_sections, STANDARD_README_SECTIONS, MANAGED_README_SECTIONS
 export STALE_README_HEADINGS, BANNED_README_WORDS
 export test_readme_placeholders, test_readme_prose, test_readme_bullets
-export test_docs_layout
+export test_docs_layout, test_docs_pages_in_sync
 export on_surface_ambiguities, raw_ambiguity_count
 export test_option_validation
 export scaffold, scaffold_generate, scaffold_inputs, setup_checklist

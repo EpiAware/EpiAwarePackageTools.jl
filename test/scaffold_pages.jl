@@ -850,3 +850,105 @@ end
     # The kit is its own first example: its docs pass the check it ships.
     test_docs_layout(pkgdir(EpiAwarePackageTools))
 end
+
+@testitem "test_docs_pages_in_sync flags a stale managed pages.jl" begin
+    using Test
+    using EpiAwarePackageTools
+    _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
+
+    # Tallies Fail/Error from the check's own nested testsets without letting
+    # them reach this suite; see the same helper above.
+    mutable struct CountingTestSet <: Test.AbstractTestSet
+        description::String
+        fails::Int
+        results::Int
+    end
+    CountingTestSet(desc::String; kwargs...) = CountingTestSet(desc, 0, 0)
+    function Test.record(ts::CountingTestSet, child::CountingTestSet)
+        ts.fails += child.fails
+        ts.results += child.results
+        return child
+    end
+    function Test.record(ts::CountingTestSet, res::Test.Result)
+        ts.results += 1
+        (res isa Test.Fail || res isa Test.Error) && (ts.fails += 1)
+        return res
+    end
+    function Test.finish(ts::CountingTestSet)
+        if Test.get_testset_depth() > 0
+            Test.record(Test.get_testset(), ts)
+        end
+        return ts
+    end
+    function tally(f)
+        ts = @testset CountingTestSet "tally" begin
+            f()
+        end
+        return (fails = ts.fails, results = ts.results)
+    end
+
+    function _pkg(dir)
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = false, benchmarks = false)
+        return dir
+    end
+
+    # A page added to docs_config.jl with no sync since.
+    function _add_page(dir)
+        cfg = _dest(dir, "docs/docs_config.jl")
+        write(
+            cfg,
+            replace(
+                read(cfg, String),
+                "const HOW_TO_GUIDES = Pair{String, Any}[]" =>
+                    "const HOW_TO_GUIDES = [\"FAQ\" => \"faq.md\"]"
+            )
+        )
+        return dir
+    end
+
+    @testset "a freshly synced package passes" begin
+        mktempdir() do dir
+            _pkg(dir)
+            t = tally(() -> test_docs_pages_in_sync(dir))
+            @test t.fails == 0
+            @test t.results == 1
+        end
+    end
+
+    @testset "a page added to docs_config.jl without a sync fails" begin
+        mktempdir() do dir
+            _add_page(_pkg(dir))
+            @test tally(() -> test_docs_pages_in_sync(dir)).fails == 1
+            # `update` brings it back in sync.
+            EpiAwarePackageTools.update(dir; ad = false, benchmarks = false)
+            @test tally(() -> test_docs_pages_in_sync(dir)).fails == 0
+        end
+    end
+
+    @testset "the benchmark flags follow what update detects" begin
+        mktempdir() do dir
+            _pkg(dir)
+            @test tally(
+                () -> test_docs_pages_in_sync(dir; benchmarks = true)
+            ).fails == 1
+        end
+    end
+
+    @testset "a package-owned or absent pages.jl is skipped" begin
+        mktempdir() do dir
+            _pkg(dir)
+            pages = _dest(dir, "docs/pages.jl")
+            write(pages, "pages = [\"Home\" => \"index.md\"]\n")
+            _add_page(dir)
+            @test test_docs_pages_in_sync(dir) === nothing
+            rm(pages)
+            @test test_docs_pages_in_sync(dir) === nothing
+        end
+    end
+end

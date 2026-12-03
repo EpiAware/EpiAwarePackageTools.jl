@@ -4054,6 +4054,18 @@ function _pages_groups_at_risk(
     )
 end
 
+# The managed `docs/pages.jl` text for `target_dir`, as `_apply_pages` would
+# write it, without writing anything: the bundled template with the nav tree
+# from `_docs_nav`, built from `docs/docs_config.jl` read fresh from disk.
+# Shared by `_apply_pages` and `test_docs_pages_in_sync`.
+function _render_pages(target_dir::AbstractString; benchmarks::Bool, ad::Bool)
+    cfg = _read_docs_config(target_dir)
+    nav = _docs_nav(target_dir, cfg; benchmarks = benchmarks, ad = ad)
+    from = joinpath(_templates_dir(), "docs", "pages.jl")
+    isfile(from) || error("missing bundled template docs/pages.jl at $from")
+    return _render(from, true, (DOCS_NAV = _render_nav_value(nav, ""),))
+end
+
 """
     _apply_pages(target_dir, inputs)
 
@@ -4075,16 +4087,11 @@ present, content already current) or `:preserved` (no marker); `warning` is
 the migration message from `_pages_groups_at_risk`, or `nothing`.
 """
 function _apply_pages(target_dir::AbstractString, inputs::NamedTuple)
-    cfg = _read_docs_config(target_dir)
-    nav = _docs_nav(
-        target_dir, cfg;
+    rendered = _render_pages(
+        target_dir;
         benchmarks = get(inputs, :BENCHMARKS, "false") == "true",
         ad = get(inputs, :AD, "false") == "true"
     )
-    page_inputs = merge(inputs, (DOCS_NAV = _render_nav_value(nav, ""),))
-    from = joinpath(_templates_dir(), "docs", "pages.jl")
-    isfile(from) || error("missing bundled template docs/pages.jl at $from")
-    rendered = _render(from, true, page_inputs)
     to = _dest_path(target_dir, "docs/pages.jl")
     if !isfile(to)
         mkpath(dirname(to))

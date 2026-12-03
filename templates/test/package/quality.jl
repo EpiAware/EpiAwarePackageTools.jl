@@ -73,6 +73,19 @@ end
     get(cfg, :bullets, true) && test_readme_bullets(cfg.path)
 end
 
+@testitem "Quality: docs pages in sync" tags = [:quality] begin
+    using EpiAwarePackageTools
+    include(joinpath(@__DIR__, "qa_config.jl"))
+    # On by default; an older `qa_config.jl` without the field gets the
+    # check. A package-owned `docs/pages.jl` (no managed header) is skipped.
+    in_sync = if hasproperty(QA_CONFIG, :docs_pages_in_sync)
+        QA_CONFIG.docs_pages_in_sync
+    else
+        true
+    end
+    in_sync && test_docs_pages_in_sync(joinpath(@__DIR__, "..", ".."))
+end
+
 @testitem "Quality: doctest" tags = [:quality] begin
     using EpiAwarePackageTools
     include(joinpath(@__DIR__, "qa_config.jl"))
