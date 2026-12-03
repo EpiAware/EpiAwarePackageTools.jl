@@ -34,6 +34,17 @@
         return dir
     end
 
+    # Declare FlexiChains in `dir`'s Project.toml under `[table]`.
+    function _add_flexichains(dir; table = "deps")
+        path = joinpath(dir, "Project.toml")
+        write(
+            path,
+            read(path, String) * "\n[$table]\n" *
+                "FlexiChains = \"4a4dcd11-1a9c-4b8c-9c14-2d0c8e4c4b1a\"\n"
+        )
+        return dir
+    end
+
     # A minimal README carrying the managed License badge for `label`, the
     # shape a declaration is read back from.
     function _badge_readme(label)
@@ -2345,6 +2356,7 @@
             # the build using it.
             mktempdir() do dir
                 _fake_pkg(dir; name = "StaleDeps")
+                _add_flexichains(dir)
                 scaffold(dir)
                 proj = _dest(dir, "docs/Project.toml")
                 txt = read(proj, String)
@@ -2400,6 +2412,41 @@
                 @test any(w -> occursin("Chairmarks", w), res.warnings)
                 # Package-owned, so the warning is the whole remedy here too.
                 @test !occursin("Chairmarks", read(proj, String))
+            end
+        end
+
+        @testset "AlgebraOfGraphics is conditional on FlexiChains (#480/#446)" begin
+            # Only a package depending on FlexiChains hits the
+            # DimensionalData resolver conflict, so only it gets the plain
+            # CairoMakie page; everyone else gets AlgebraOfGraphics.
+            mktempdir() do dir
+                _fake_pkg(dir; name = "PlainPkg")
+                scaffold(dir)
+                page = read(
+                    _dest(dir, "docs/src/benchmarks/ad-comparison.jl"), String
+                )
+                @test occursin(r"^using AlgebraOfGraphics"m, page)
+                @test occursin("AlgebraOfGraphics = ", read(_dest(dir, "docs/Project.toml"), String))
+                @test !occursin("{{", page)
+                # Package-owned dependency: update neither warns nor removes.
+                @test isempty(update(dir).warnings)
+                @test occursin("AlgebraOfGraphics = ", read(_dest(dir, "docs/Project.toml"), String))
+            end
+            for table in ("deps", "weakdeps")
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "FCPkg")
+                    _add_flexichains(dir; table = table)
+                    scaffold(dir)
+                    page = read(
+                        _dest(dir, "docs/src/benchmarks/ad-comparison.jl"),
+                        String
+                    )
+                    @test !occursin(r"^using AlgebraOfGraphics"m, page)
+                    @test occursin("boxplot!", page)
+                    @test !occursin("{{", page)
+                    dp = read(_dest(dir, "docs/Project.toml"), String)
+                    @test !occursin("AlgebraOfGraphics", dp)
+                end
             end
         end
 
