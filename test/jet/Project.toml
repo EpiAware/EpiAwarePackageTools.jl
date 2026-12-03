@@ -6,4 +6,4 @@ EpiAwarePackageTools = "7aaea248-0d11-4a0d-a7dc-86da30abb951"
 EpiAwarePackageTools = {path = "../.."}
 
 [compat]
-JET = "0.11, 0.12"
+JET = "0.11, 0.12, 0.13"
