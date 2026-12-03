@@ -170,6 +170,8 @@ Two workflows keep a package aligned with the kit.
   forwards, and skips one it cannot resolve or that floats on a branch or tag.
   This is the only part of `update` that needs the network, so it is off by
   default and on only for the scheduled run's token.
+  So when a kit release passes a new input to a shared workflow, a caller pinned before that input existed keeps failing until the next scheduled sync moves its pin.
+  To fix it sooner, run the template-sync workflow by hand.
   A successful run that raises warnings opens a single `sync-warnings` issue
   listing them, edited in place and closed by the next run without any.
   To opt out of a warning the package has decided not to act on, add an entry

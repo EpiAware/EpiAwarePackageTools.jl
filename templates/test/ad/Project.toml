@@ -11,4 +11,4 @@ TestItems = "1c621080-faea-4a02-84b6-bbd5e436b8fe"
 
 [sources]
 ADFixtures = {path = "../ADFixtures"}
-{{PACKAGE}} = {path = "../.."}{{KIT_COMPAT_SECTION}}
+{{PACKAGE}} = {path = "../.."}{{AD_ENV_COMPAT_SECTION}}
