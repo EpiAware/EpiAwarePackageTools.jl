@@ -1145,9 +1145,58 @@ function _package_and_repo(
     )
     pkg = package === nothing ?
         _project_string(joinpath(target_dir, "Project.toml"), "name") : package
-    rp = repo === nothing ?
-        (pkg === nothing ? nothing : string(org, "/", pkg, ".jl")) : repo
+    rp = repo
+    # With no `repo` passed, recover the committed slug so a package hosted
+    # outside `org` keeps its badges and links on a bare resync (#462).
+    rp === nothing && (rp = _detect_repo(target_dir))
+    rp === nothing && pkg !== nothing && (rp = string(org, "/", pkg, ".jl"))
     return (pkg, rp)
+end
+
+# The `owner/name` slug a GitHub URL points at, or `nothing`.
+function _github_slug(url::AbstractString)
+    m = match(
+        r"github\.com[:/]+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#\s]|$)",
+        url
+    )
+    return m === nothing ? nothing : String(something(m.captures[1]))
+end
+
+"""
+    _detect_repo(target_dir)
+
+Recover the `owner/name` repository slug from an already-scaffolded repo, so a
+resync (`update` with no `repo` kwarg) does not rewrite every badge and link
+to `<org>/<Package>.jl` for a package hosted elsewhere (#462).
+
+The managed README test badge is read first, since it names the upstream
+repository even in a fork clone. A repo with no badge falls back to the
+`origin` git remote. Returns `nothing` when neither names a GitHub
+repository.
+"""
+function _detect_repo(target_dir::AbstractString)
+    readme = joinpath(target_dir, "README.md")
+    if isfile(readme)
+        m = match(
+            r"https://github\.com/([^/\s)]+/[^/\s)]+)/actions/workflows/test\.ya?ml",
+            read(readme, String)
+        )
+        m === nothing || return String(something(m.captures[1]))
+    end
+    ispath(joinpath(target_dir, ".git")) || return nothing
+    url = try
+        strip(
+            readchomp(
+                pipeline(
+                    Cmd(`git remote get-url origin`; dir = target_dir);
+                    stderr = devnull
+                )
+            )
+        )
+    catch
+        ""
+    end
+    return _github_slug(url)
 end
 
 """
@@ -4545,13 +4594,13 @@ package deliberately removed (#121).
 A package pinned to a Julia floor, or one adopting an unregistered
 `[sources]`-pinned dependency, can never resolve `julia-downgrade-compat`, so
 it disables the job in its `test.yaml`; regenerating it on every sync would
-reintroduce a permanently-red job. The committed `downgrade.yml` caller is the
-marker. A target with no `test.yaml` defaults to keeping the job.
+reintroduce a permanently-red job. The committed `downgrade-compat` job is the
+marker, whatever workflow it calls (#335). A target with no `test.yaml` defaults to keeping the job.
 """
 function _detect_downgrade_compat(target_dir::AbstractString)
     tf = joinpath(target_dir, ".github", "workflows", "test.yaml")
     isfile(tf) || return true
-    return occursin("downgrade.yml", read(tf, String))
+    return occursin(r"(?m)^  downgrade-compat:", read(tf, String))
 end
 
 # The managed AD-harness driver (`test/ad/setup.jl`) and the opt-out marker a
