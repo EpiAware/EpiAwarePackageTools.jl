@@ -1265,6 +1265,22 @@ into a template:
   - `test_julia_threads` / `ad_julia_threads` — an optional `julia_threads`
     input for the `test.yaml` and `ad.yaml` callers (#536). Default `nothing`
     renders nothing, leaving the thread count unset. Survives a resync as above.
+  - `benchmark_julia_version` — the Julia version the managed benchmark
+    workflows run on (`BENCHMARK_JULIA_VERSION`). Default `"1"`, or the value
+    committed in the workflow.
+  - `benchmark_threads` — `JULIA_NUM_THREADS` for the benchmark workflows.
+    Default `1`, or the value committed in the workflow.
+  - `benchmark_layout` — how the pull request comparison runs (#562).
+    `"interleaved"` (default) runs base and pull request in one job, each in
+    a fresh process from its own checkout, alternating for several rounds and
+    keeping the minimum of each. `"separate"` runs each revision in its own
+    job, for suites too slow for one job. Recovered from the committed
+    `benchmark.yaml`.
+  - `benchmark_rounds` — the rounds of the interleaved comparison. Default
+    `2`, or the committed value. Unused with the `"separate"` layout.
+  - `benchmark_history_tags` — how many of the newest tags
+    `benchmark-history.yaml` benchmarks besides the pushed commit. Default `5`,
+    or the committed value.
 
 Returns a `NamedTuple` of `placeholder => value` pairs (plus `LICENSE`, the
 resolved SPDX identifier).
@@ -1286,7 +1302,12 @@ function scaffold_inputs(
         ad_timeout::Union{Nothing, Integer} = nothing,
         downgrade_timeout::Union{Nothing, Integer} = nothing,
         test_julia_threads::Union{Nothing, Integer, AbstractString} = nothing,
-        ad_julia_threads::Union{Nothing, Integer, AbstractString} = nothing
+        ad_julia_threads::Union{Nothing, Integer, AbstractString} = nothing,
+        benchmark_julia_version::Union{Nothing, AbstractString} = nothing,
+        benchmark_threads::Union{Nothing, Integer} = nothing,
+        benchmark_layout::Union{Nothing, AbstractString} = nothing,
+        benchmark_rounds::Union{Nothing, Integer} = nothing,
+        benchmark_history_tags::Union{Nothing, Integer} = nothing
     )
     # Keep whatever licence the repo declares, so a bare sync cannot reset a
     # non-MIT adopter's badge to the default.
@@ -1375,6 +1396,10 @@ function scaffold_inputs(
     # way this renders.
     kit_compat_section = is_kit ? "" :
         string("\n\n[compat]\n", KIT_NAME, " = \"", KIT_COMPAT, "\"")
+    bench_opts = _benchmark_options(
+        target_dir, benchmark_julia_version, benchmark_threads,
+        benchmark_layout, benchmark_rounds, benchmark_history_tags
+    )
     # The managed `.gitignore` tracks the package's tutorial subdir, and the
     # ad=true `codecov.yml` gate holds the status notification until all flag
     # uploads (unit + one per AD backend) are in.
@@ -1409,6 +1434,11 @@ function scaffold_inputs(
         # function does not know about (#410).
         JULIA_TEST_VERSIONS = _JULIA_TEST_VERSIONS,
         LOGO_INITIAL = _logo_initial(pkg),
+        BENCHMARK_JULIA_VERSION = bench_opts.julia_version,
+        BENCHMARK_THREADS = string(bench_opts.threads),
+        BENCHMARK_LAYOUT = bench_opts.layout,
+        BENCHMARK_ROUNDS = string(bench_opts.rounds),
+        BENCHMARK_HISTORY_TAGS = string(bench_opts.history_tags),
     )
 end
 
@@ -4953,6 +4983,94 @@ function _kit_git_pin_gap(target_dir::AbstractString)
     )
 end
 
+# --- benchmark workflow options (#562, #536, #534) ---------------------------
+#
+# Each option is written into the managed benchmark workflows as a top-level
+# `env:` value, so a resync recovers it from the committed file the way
+# `_detect_benchmark_history_parked` recovers the parked triggers. An explicit
+# keyword wins; with none, the committed value; with no file, the default.
+
+const _BENCH_DEFAULT_JULIA = "1"
+const _BENCH_DEFAULT_THREADS = 1
+const _BENCH_DEFAULT_ROUNDS = 2
+const _BENCH_DEFAULT_HISTORY_TAGS = 5
+
+# The first capture of `rx` in the managed benchmark workflows, or `nothing`.
+function _detect_bench_setting(target_dir::AbstractString, rx::Regex)
+    for name in ("benchmark.yaml", "benchmark-history.yaml")
+        f = joinpath(target_dir, ".github", "workflows", name)
+        isfile(f) || continue
+        m = match(rx, read(f, String))
+        m === nothing || return String(m.captures[1])
+    end
+    return nothing
+end
+
+# The layout of the committed `benchmark.yaml`: the interleaved one carries
+# `BENCHMARK_ROUNDS`, the separate-jobs one does not. No file means the
+# default.
+function _detect_benchmark_layout(target_dir::AbstractString)
+    f = joinpath(target_dir, ".github", "workflows", "benchmark.yaml")
+    isfile(f) || return "interleaved"
+    return occursin(r"(?m)^  BENCHMARK_ROUNDS: \d+", read(f, String)) ?
+        "interleaved" : "separate"
+end
+
+function _benchmark_options(
+        target_dir::AbstractString, julia_version, threads, layout,
+        rounds, history_tags
+    )
+    ver = something(
+        julia_version,
+        _detect_bench_setting(
+            target_dir, r"(?m)^  BENCHMARK_JULIA_VERSION: '([^'\n]+)'"
+        ),
+        _BENCH_DEFAULT_JULIA
+    )
+    # Written inside single quotes in YAML, so keep it to a version spec.
+    occursin(r"^[0-9A-Za-z.+~^<>=-]+$", ver) || error(
+        "benchmark_julia_version $(repr(ver)) is not a Julia version spec"
+    )
+    intopt(x, rx, default) = x !== nothing ? Int(x) : something(
+            let d = _detect_bench_setting(target_dir, rx)
+                d === nothing ? nothing : parse(Int, d)
+        end, default
+        )
+    nthreads = intopt(
+        threads, r"(?m)^  JULIA_NUM_THREADS: '(\d+)'", _BENCH_DEFAULT_THREADS
+    )
+    nrounds = intopt(
+        rounds, r"(?m)^  BENCHMARK_ROUNDS: (\d+)", _BENCH_DEFAULT_ROUNDS
+    )
+    ntags = intopt(
+        history_tags, r"(?m)^  BENCHMARK_HISTORY_TAGS: (\d+)",
+        _BENCH_DEFAULT_HISTORY_TAGS
+    )
+    layout = layout === nothing ? _detect_benchmark_layout(target_dir) : layout
+    layout in ("interleaved", "separate") || error(
+        "benchmark_layout must be \"interleaved\" or \"separate\", got ",
+        repr(layout)
+    )
+    nthreads >= 1 || error("benchmark_threads must be at least 1")
+    nrounds >= 1 || error("benchmark_rounds must be at least 1")
+    ntags >= 0 || error("benchmark_history_tags must not be negative")
+    return (
+        julia_version = String(ver), threads = nthreads, rounds = nrounds,
+        history_tags = ntags,
+        layout = String(layout),
+    )
+end
+
+# The managed `benchmark.yaml` has a second, opt-out layout that runs each
+# revision in its own job. It is a separate template rendered to the same
+# destination.
+function _template_src(t::Template, inputs::NamedTuple)
+    t.dest == ".github/workflows/benchmark.yaml" &&
+        inputs.BENCHMARK_LAYOUT == "separate" &&
+        return ".github/workflows/benchmark-separate.yaml"
+    return t.src
+end
+
 """
     _detect_benchmark_history_parked(target_dir)
 
@@ -5102,7 +5220,7 @@ function _apply(
         managed_only && !t.managed && continue
         _ad_selected(t, ad) || continue
         _bench_selected(t, benchmarks) || continue
-        from = joinpath(src_dir, t.src)
+        from = joinpath(src_dir, _template_src(t, inputs))
         isfile(from) || error("missing bundled template $(t.src) at $from")
         to = _dest_path(target_dir, t.dest)
         exists = isfile(to)

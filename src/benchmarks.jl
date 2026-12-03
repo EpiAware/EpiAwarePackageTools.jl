@@ -34,7 +34,7 @@ module Benchmarks
 import ..EpiAwarePackageTools: _require_pkg
 import Pkg
 
-export flatten_asv, asv_comment, compare_comment, run_suite
+export flatten_asv, asv_comment, compare_comment, run_suite, min_merge
 export fmt_time, fmt_ratio
 export git_sources, unregistered_sources, bootstrap_sources_registry
 
@@ -573,6 +573,52 @@ function run_suite(
         Base.invokelatest(BT.save, out_file, results)
     end
     return results
+end
+
+# ---- interleaved rounds ----------------------------------------------------
+
+# Combine `a` and `b`, two result nodes of the same shape, keeping the trial
+# with the smaller minimum time at every leaf. A leaf present in only one of
+# them is kept as it is.
+function _min_node(BT, a, b)
+    if a isa BT.BenchmarkGroup && b isa BT.BenchmarkGroup
+        out = BT.BenchmarkGroup(copy(a.tags), Dict{Any, Any}())
+        for k in union(keys(a.data), keys(b.data))
+            out.data[k] = if haskey(a.data, k) && haskey(b.data, k)
+                _min_node(BT, a.data[k], b.data[k])
+            else
+                get(a.data, k, get(b.data, k, nothing))
+            end
+        end
+        return out
+    end
+    ta = Base.invokelatest(BT.time, Base.invokelatest(minimum, a))
+    tb = Base.invokelatest(BT.time, Base.invokelatest(minimum, b))
+    return tb < ta ? b : a
+end
+
+"""
+    min_merge(out_file, in_files)
+
+Merge the BenchmarkTools result files `in_files`, one per round, into
+`out_file`, keeping at each benchmark the trial with the smallest minimum time.
+
+The interleaved benchmark workflow (`benchmark_interleaved = true`) runs the
+base and the pull request revision alternately on one runner for several
+rounds, then merges the rounds of each revision with this function. The
+minimum is the estimator [`compare_comment`] already uses, so a round disturbed
+by a noisy neighbour does not move the result. `BenchmarkTools` must be
+available.
+"""
+function min_merge(
+        out_file::AbstractString, in_files::AbstractVector{<:AbstractString}
+    )
+    isempty(in_files) && error("min_merge needs at least one results file")
+    BT = _benchmarktools()
+    groups = [Base.invokelatest(BT.load, f)[1] for f in in_files]
+    merged = reduce((a, b) -> _min_node(BT, a, b), groups)
+    Base.invokelatest(BT.save, out_file, merged)
+    return out_file
 end
 
 # ---- unregistered `[sources]` bootstrap ------------------------------------
