@@ -11,6 +11,9 @@ Run Documenter's `doctest` over `mod`.
 
 A thin wrapper that runs the package doctests in one `@testset`. Documenter must
 be a dependency of the calling test environment.
+Docstring `jldoctest` blocks are run too, with `using <mod>` as the default
+`DocTestSetup` when the module sets none.
+Docs pages are doctested only when the package has a `docs/src` directory.
 
 `Documenter.doctest` evaluates each docs page's `@meta CurrentModule = <mod>`
 block against `Main`. Under `TestItemRunner` the `@testitem` body runs in a
@@ -25,6 +28,18 @@ function test_doctest(mod::Module)
         "e30172f5-a6a5-5a46-863b-614d45cd2de4",
         "Documenter"
     )
+    # A docstring `jldoctest` needs the package loaded. `build_docs` sets the
+    # same `DocTestSetup`; mirror it here, leaving any module that carries its
+    # own setup alone.
+    setup = Expr(:using, Expr(:., nameof(mod)))
+    for m in Base.invokelatest(Documenter.submodules, mod)
+        Base.invokelatest(Documenter.DocMeta.getdocmeta, m, :DocTestSetup) ===
+            nothing || continue
+        Base.invokelatest(
+            Documenter.DocMeta.setdocmeta!, m, :DocTestSetup, setup;
+            recursive = false, warn = false
+        )
+    end
     # Bind `mod` into `Main` so `@meta CurrentModule` resolves under a
     # TestItemRunner sandbox; set only when absent so a real binding is
     # never clobbered.
@@ -32,7 +47,10 @@ function test_doctest(mod::Module)
     isdefined(Main, name) ||
         Core.eval(Main, Expr(:(=), name, mod))
     return @testset "doctest: $(nameof(mod))" begin
-        Base.invokelatest(Documenter.doctest, mod)
+        # A package with no `docs/src` still has docstrings to doctest.
+        root = pkgdir(mod)
+        manual = root !== nothing && isdir(joinpath(root, "docs", "src"))
+        Base.invokelatest(Documenter.doctest, mod; manual)
     end
 end
 
@@ -236,11 +254,14 @@ For each documented symbol with a meaningful docstring the checks are:
     functions with keyword arguments include a `# Keyword Arguments` section
     (both skipped when `require_arg_sections = false`, for a package whose API
     docs are reference-style rather than sectioned);
-  - exported (and public) functions include an `@example` block (skipped when
+  - exported (and public) functions include an `# Examples` section holding a
+    `jldoctest` block or a plain `julia` block (skipped when
     `exported_only_examples` is `false`, which requires examples of every
-    function instead; set `require_examples = false` to drop the `@example`
-    requirement entirely, e.g. for a tooling package whose helpers need external
-    fixtures to exemplify);
+    function instead; set `require_examples = false` to drop the requirement
+    entirely, e.g. for a tooling package whose helpers need external fixtures to
+    exemplify). An `@example` block is flagged, because Documenter never expands
+    one inside a docstring, so it would render as literal text and never run.
+    Prefer `jldoctest`, which [`test_doctest`](@ref) runs;
   - the docstring carries either a `TYPEDSIGNATURES` directive or the symbol's
     own name (i.e. a signature is shown);
   - `[`name`](@ref)` cross-references resolve to another exported/public symbol;
@@ -318,6 +339,46 @@ function _check_type_docstring(mod, name; require_field_docs)
     end
 end
 
+# Documenter never expands `@example` inside a docstring, so such a block would
+# render as literal text and never run. A worked example therefore has to sit in
+# an `# Examples` section as a `jldoctest` block (run by `test_doctest`) or a
+# plain `julia` block (shown, not run).
+const _EXAMPLES_HEADING = r"^#+[ \t]*Examples?[ \t]*$"m
+const _EXAMPLE_FENCE = r"^[ \t]*```(?:jldoctest|julia)\b"m
+const _ATEXAMPLE_FENCE = r"^[ \t]*```@example\b"m
+
+# True when an `# Examples` section holds an example fence. The section ends at
+# the next heading, so a block under a later heading does not count. Lines
+# inside a fence are skipped, since a `# comment` there is not a heading.
+function _has_example(doc::AbstractString)
+    in_section = false
+    in_fence = false
+    for line in eachline(IOBuffer(doc))
+        if occursin(r"^[ \t]*```", line)
+            if !in_fence && in_section && occursin(_EXAMPLE_FENCE, line)
+                return true
+            end
+            in_fence = !in_fence
+        elseif !in_fence && occursin(r"^#+[ \t]", line)
+            in_section = occursin(_EXAMPLES_HEADING, line)
+        end
+    end
+    return false
+end
+
+function _check_example(name, doc)
+    if occursin(_ATEXAMPLE_FENCE, doc)
+        @error "$name: Documenter does not expand `@example` blocks in " *
+            "docstrings, so it renders as literal text and never runs. " *
+            "Put a `jldoctest` block under an `# Examples` heading instead."
+        return @test false
+    end
+    ok = _has_example(doc)
+    ok || @error "$name: the docstring needs an `# Examples` section with " *
+        "a `jldoctest` (or plain `julia`) block."
+    return @test ok
+end
+
 function _check_func_docstring(
         mod, name; exported_only_examples,
         require_arg_sections, require_examples
@@ -340,7 +401,7 @@ function _check_func_docstring(
             has_kwargs && @test occursin("# Keyword Arguments", doc)
         end
         if require_examples && (!exported_only_examples || name in names(mod))
-            @test occursin("@example", doc)
+            _check_example(name, doc)
         end
         @test occursin("TYPEDSIGNATURES", doc) || occursin(string(name), doc)
     end

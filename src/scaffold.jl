@@ -3824,7 +3824,9 @@ end
 # Every italic `_..._` span is a placeholder `test_readme_placeholders` derives
 # its patterns from, so an unfilled skeleton is reported rather than published.
 # Add a placeholder in that form. Only a heading and a placeholder are seeded
-# for Related packages, whose bullets are package-specific (#292).
+# for Related packages, whose bullets are package-specific (#292). The Why
+# section seeds three bullets, the minimum `test_readme_bullets` accepts, so a
+# fresh skeleton fails only the placeholder check until it is filled in.
 function _seed_readme_body(
         repo::AbstractString, pkg::AbstractString,
         docs_url::Union{Nothing, AbstractString}
@@ -3836,7 +3838,9 @@ function _seed_readme_body(
     return string(
         "_One-line description of $pkg._\n\n",
         "## Why $pkg?\n\n",
-        "- _List the package's key features here._\n\n",
+        "- _List the package's key features here._\n",
+        "- _Say which problem $pkg removes for its users._\n",
+        "- _Say what a user gains over writing it by hand._\n\n",
         "## Getting started\n\n",
         "See $docs_link for a full walkthrough.\n\n",
         "```julia\nusing $pkg\n```\n\n",
@@ -5727,9 +5731,9 @@ function _emit_package_skeleton(
 
         A fresh EpiAware package. Replace this skeleton with the package's API.
 
-        # Example
+        # Examples
 
-        ```@example
+        ```julia
         using $package
         ```
         \"\"\"

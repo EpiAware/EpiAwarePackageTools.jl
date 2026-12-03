@@ -54,8 +54,8 @@
     end
 
     # A synthetic conforming module: its exported symbols follow the docstring
-    # conventions (Arguments / Keyword Arguments sections, an @example, fields named
-    # in the struct docstring, a resolving @ref). Defined at top level so its
+    # conventions (Arguments / Keyword Arguments sections, an Examples section with
+    # a jldoctest block, fields named in the struct docstring, a resolving @ref). Defined at top level so its
     # docstrings register before the testset runs.
     module _Conforming
 
@@ -86,13 +86,97 @@
     # Keyword Arguments
       - `scale`: a multiplier.
 
-    ```@example
-    build(2; scale = 3)
+    # Examples
+
+    ```jldoctest
+    julia> build(2; scale = 3)
+    6
     ```
     """
     build(n; scale = 1) = n * scale
 
     end # module _Conforming
+
+    # Exported functions whose Examples are a plain julia fence (accepted), a
+    # Documenter `@example` fence (never expanded in a docstring, so flagged),
+    # a fence outside an Examples section, and no example at all.
+    module _ExPlain
+    export f
+    """
+        f(x)
+
+    Do a thing to `x`.
+
+    # Arguments
+      - `x`: the input.
+
+    # Examples
+
+    ```julia
+    f(1)
+    ```
+    """
+    f(x) = x
+    end # module _ExPlain
+
+    module _ExAtExample
+    export f
+    """
+        f(x)
+
+    Do a thing to `x`.
+
+    # Arguments
+      - `x`: the input.
+
+    # Examples
+
+    ```@example
+    f(1)
+    ```
+    """
+    f(x) = x
+    end # module _ExAtExample
+
+    module _ExLaterHeading
+    export f
+    """
+        f(x)
+
+    Do a thing to `x`.
+
+    # Arguments
+      - `x`: the input.
+
+    # Examples
+
+    Call it.
+
+    # Notes
+
+    ```julia
+    f(1)
+    ```
+    """
+    f(x) = x
+    end # module _ExLaterHeading
+
+    module _ExNoSection
+    export f
+    """
+        f(x)
+
+    Do a thing to `x`.
+
+    # Arguments
+      - `x`: the input.
+
+    ```julia
+    f(1)
+    ```
+    """
+    f(x) = x
+    end # module _ExNoSection
 
     # A synthetic non-conforming module: the function takes arguments and keyword
     # arguments but documents neither section, and the struct omits its field.
@@ -177,6 +261,70 @@
             # The check runs as its own top-level testset and throws on failure;
             # assert it flagged at least one problem (missing sections/fields).
             @test check_flags(() -> test_docstring_format(_NonConforming))
+        end
+
+        @testset "test_docstring_format example rule" begin
+            # A plain julia fence in an Examples section counts.
+            test_docstring_format(_ExPlain)
+            # `@example` never expands in a docstring, so it is flagged.
+            @test check_flags(() -> test_docstring_format(_ExAtExample))
+            # A fence outside an Examples section does not count.
+            @test check_flags(() -> test_docstring_format(_ExNoSection))
+            # A fence under a later heading does not count either.
+            @test check_flags(() -> test_docstring_format(_ExLaterHeading))
+            # Dropping the requirement drops the flag too.
+            test_docstring_format(_ExAtExample; require_examples = false)
+        end
+
+        @testset "test_doctest runs docstring jldoctests" begin
+            # Documenter's `doctest` needs a real package, so write a tiny
+            # one per case. The default `DocTestSetup` loads it, so the
+            # doctest needs no `using`.
+            function doc_pkg(name, uuid, answer)
+                dir = mktempdir()
+                mkpath(joinpath(dir, "src"))
+                write(
+                    joinpath(dir, "Project.toml"),
+                    "name = \"$name\"\nuuid = \"$uuid\"\n"
+                )
+                write(
+                    joinpath(dir, "src", "$name.jl"), """
+                    module $name
+                    export g
+                    \"\"\"
+                        g(x)
+
+                    Double `x`.
+
+                    # Examples
+
+                    ```jldoctest
+                    julia> g(2)
+                    $answer
+                    ```
+                    \"\"\"
+                    g(x) = 2x
+                    end
+                    """
+                )
+                pushfirst!(LOAD_PATH, dir)
+                return Base.require(Main, Symbol(name))
+            end
+            # Doctesting needs each package on `LOAD_PATH` while it runs, so
+            # restore the path once both cases are done.
+            load_path = copy(LOAD_PATH)
+            try
+                ok = doc_pkg(
+                    "DocOkPkg", "5a1b0c52-6f0e-4d8b-9a47-0b5c2f2a1e01", 4
+                )
+                bad = doc_pkg(
+                    "DocBadPkg", "5a1b0c52-6f0e-4d8b-9a47-0b5c2f2a1e02", 5
+                )
+                @test !check_flags(() -> test_doctest(ok))
+                @test check_flags(() -> test_doctest(bad))
+            finally
+                copy!(LOAD_PATH, load_path)
+            end
         end
 
         @testset "_docstring_content skips @template directives" begin
@@ -628,6 +776,10 @@
             mktempdir() do dir
                 write(joinpath(dir, "README.md"), fresh)
                 @test check_flags(() -> test_readme_placeholders(dir))
+                # The skeleton fails only the placeholder check, so a fresh
+                # scaffold needs no other README edit to pass the others.
+                @test !check_flags(() -> test_readme_bullets(dir))
+                @test !check_flags(() -> test_readme_prose(dir))
             end
 
             filled = replace(
@@ -1062,24 +1214,30 @@
             end
         end
 
-        @testset "the new README checks are not in the managed testset" begin
-            # Turning these on for every adopting package is a separate rollout
-            # decision (#292): most READMEs do not meet the standard yet, so
-            # wiring them into the scaffolded quality testset would red the
-            # ecosystem at once. A package opts in from its own tests until
-            # that is decided, so the managed template must not call them.
+        @testset "the README wording checks are on by default, opt-out (#379)" begin
             root = dirname(dirname(pathof(EpiAwarePackageTools)))
             managed = read(
                 joinpath(root, "templates", "test", "package", "quality.jl"),
                 String
             )
+            config = read(
+                joinpath(root, "templates", "test", "package", "qa_config.jl"),
+                String
+            )
             @test occursin("test_readme_sections", managed)
-            for check in (
-                    "test_readme_placeholders", "test_readme_prose",
-                    "test_readme_bullets",
+            for (check, flag) in (
+                    ("test_readme_placeholders", "placeholders"),
+                    ("test_readme_prose", "prose"),
+                    ("test_readme_bullets", "bullets"),
                 )
-                @test !occursin(check, managed)
+                # Called by the managed testset, behind a package-owned flag
+                # that defaults to on, and documented in the config template.
+                @test occursin(check, managed)
+                @test occursin("get(cfg, :$flag, true)", managed)
+                @test occursin("$flag = false", config)
             end
+            # The flags must not reach `test_readme_sections` as keywords.
+            @test occursin(":placeholders", managed)
         end
 
         @testset "test_formatting over self" begin

@@ -42,7 +42,19 @@ const QA_CONFIG = (
     # section set, e.g.
     #   (; required = vcat(STANDARD_README_SECTIONS, [("Benchmarks",)]))
     # Empty `(;)` uses the standard structure in standard order.
-    readme = (; path = joinpath(@__DIR__, "..", "..")),
+    #
+    # The README wording checks (`test_readme_placeholders`,
+    # `test_readme_prose`, `test_readme_bullets`) run by default. Switch one
+    # off deliberately, with a comment saying why, by adding
+    # `placeholders = false`, `prose = false` or `bullets = false` here.
+    readme = (;
+        path = joinpath(@__DIR__, "..", ".."),
+        # The README's Why section is a bold-label feature inventory and
+        # uses the banned word "harness". Both wait on a README rewrite,
+        # which is outside this change.
+        bullets = false,
+        prose = false,
+    ),
 
     # Package extensions to ambiguity-check. Each entry:
     #   (; name = :MyPkgSomeTriggerExt,

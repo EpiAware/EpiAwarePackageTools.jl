@@ -19,9 +19,11 @@ Two groups are provided.
     [`test_linting`](@ref)). README structure and wording have their own set:
     [`test_readme_sections`](@ref) for the standard section structure, plus
     [`test_readme_placeholders`](@ref), [`test_readme_prose`](@ref), and
-    [`test_readme_bullets`](@ref), which are opt-in (a package calls them from
-    its own tests; the scaffolded quality testset does not), as is
-    [`test_docs_layout`](@ref) for the documentation skeleton.
+    [`test_readme_bullets`](@ref) for the wording. The scaffolded quality
+    testset runs all three by default, and a package switches one off with
+    `placeholders = false`, `prose = false` or `bullets = false` in the
+    `readme` field of its `qa_config.jl`. [`test_docs_layout`](@ref) for the
+    documentation skeleton remains opt-in.
   - An AD-gradient harness ([`check_broken`](@ref),
     [`test_working_backend`](@ref), [`test_partial_backend`](@ref)) checks a
     package's reverse/forward AD backends against a ForwardDiff reference. It
