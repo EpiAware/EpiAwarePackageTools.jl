@@ -1169,34 +1169,34 @@ Recover the `owner/name` repository slug from an already-scaffolded repo, so a
 resync (`update` with no `repo` kwarg) does not rewrite every badge and link
 to `<org>/<Package>.jl` for a package hosted elsewhere (#462).
 
-The `origin` git remote is read first. A checkout with no remote falls back to
-the slug in the managed README test badge. Returns `nothing` when neither
-names a GitHub repository.
+The managed README test badge is read first, since it names the upstream
+repository even in a fork clone. A repo with no badge falls back to the
+`origin` git remote. Returns `nothing` when neither names a GitHub
+repository.
 """
 function _detect_repo(target_dir::AbstractString)
-    if ispath(joinpath(target_dir, ".git"))
-        url = try
-            strip(
-                readchomp(
-                    pipeline(
-                        Cmd(`git remote get-url origin`; dir = target_dir);
-                        stderr = devnull
-                    )
+    readme = joinpath(target_dir, "README.md")
+    if isfile(readme)
+        m = match(
+            r"https://github\.com/([^/\s)]+/[^/\s)]+)/actions/workflows/test\.ya?ml",
+            read(readme, String)
+        )
+        m === nothing || return String(something(m.captures[1]))
+    end
+    ispath(joinpath(target_dir, ".git")) || return nothing
+    url = try
+        strip(
+            readchomp(
+                pipeline(
+                    Cmd(`git remote get-url origin`; dir = target_dir);
+                    stderr = devnull
                 )
             )
-        catch
-            ""
-        end
-        slug = _github_slug(url)
-        slug === nothing || return slug
+        )
+    catch
+        ""
     end
-    readme = joinpath(target_dir, "README.md")
-    isfile(readme) || return nothing
-    m = match(
-        r"https://github\.com/([^/\s)]+/[^/\s)]+)/actions/workflows/test\.ya?ml",
-        read(readme, String)
-    )
-    return m === nothing ? nothing : String(something(m.captures[1]))
+    return _github_slug(url)
 end
 
 """

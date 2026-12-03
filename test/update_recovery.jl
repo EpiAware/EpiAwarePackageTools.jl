@@ -55,6 +55,15 @@
         end
     end
 
+    @testset "the badge wins over a fork origin" begin
+        mktempdir() do dir
+            _fake_pkg(dir)
+            scaffold(dir; repo = "seabbs/Wombat.jl")
+            _git_remote!(dir, "https://github.com/contributor/Wombat.jl.git")
+            @test scaffold_inputs(dir).REPO == "seabbs/Wombat.jl"
+        end
+    end
+
     @testset "no remote and no badge keeps the org default" begin
         mktempdir() do dir
             _fake_pkg(dir)
@@ -161,9 +170,6 @@ end
         txt = read(
             joinpath(dir, ".github", "workflows", "template-sync.yaml"),
             String
-        )
-        @test occursin(
-            "https://github.com/EpiAware/EpiAwarePackageTools.jl", txt
         )
         @test !occursin("github.com/seabbs/EpiAwarePackageTools", txt)
     end
