@@ -3035,6 +3035,22 @@
                     @test_throws ArgumentError update(
                         dir; ad_shards = Dict("reactant" => 2)
                     )
+                    # Codecov counts one upload per shard (#567).
+                    n = length(EpiAwarePackageTools._ad_default_backends())
+                    cov = read(joinpath(dir, "codecov.yml"), String)
+                    @test occursin("after_n_builds: $(n + 2)", cov)
+                    update(dir; ad_shards = Dict("enzyme_reverse" => 3))
+                    cov = read(joinpath(dir, "codecov.yml"), String)
+                    @test occursin("after_n_builds: $(n + 3)", cov)
+                    # Recovered shards for a backend that `ad_backends` turns
+                    # off are dropped silently, not an error.
+                    update(
+                        dir; ad_backends = ["forwarddiff", "mooncake_reverse"]
+                    )
+                    ad = read(_dest(dir, ".github/workflows/ad.yaml"), String)
+                    @test !occursin(r"(?m)^\s*shards:", ad)
+                    cov = read(joinpath(dir, "codecov.yml"), String)
+                    @test occursin("after_n_builds: 3", cov)
                 end
             end
             @testset "warns on reactant and on missing env deps" begin

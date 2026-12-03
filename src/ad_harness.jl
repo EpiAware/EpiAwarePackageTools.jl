@@ -26,10 +26,11 @@ responding to:
     request, through a keyword the package's own `scenarios` defines and the
     caller passes as `scenario_kwargs`.
 
-    A package's checks prepare a backend at `zero(s.x)` and then evaluate at
-    `s.x`, so a backend may do its preparation (tracing a tape, compiling a rule) at
-    the zero vector. A scenario function must therefore be defined at
-    `zero(s.x)` as well as at `s.x`. [`run_selected`](@ref) prepares at the same
+    A package's checks prepare a backend at the scenario's `prep_args` (a DIT
+    scenario defaults them to `zero(s.x)` and zeroed contexts) and then
+    evaluate at `s.x`, so a backend may do its preparation (tracing a tape, compiling a rule) at
+    that point. A scenario function must therefore be defined at the zero
+    vector as well as at `s.x`. [`run_selected`](@ref) prepares at the same
     point as the package's own checks, so the two agree on which scenarios are
     valid.
   - `backends(reg)` returning a vector of named-tuples `(; name, backend)`,
@@ -195,10 +196,8 @@ function test_working_backend(
     skip = get(_per_backend_skip(reg), name, Set{String}())
     # Shard over the full scenario list so every shard sees the same order.
     k, n = _ad_shard()
-    mine = Set(String(s.name) for s in _shard_items(all_scenarios, k, n))
-    runnable = filter(
-        s -> !(s.name in skip) && String(s.name) in mine, all_scenarios
-    )
+    shard_scens = _shard_items(all_scenarios, k, n)
+    runnable = filter(s -> !(s.name in skip), shard_scens)
     ok = filter(
         s -> !(s.name in global_broken) && !(s.name in per_backend), runnable
     )

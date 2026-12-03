@@ -1365,7 +1365,14 @@ function scaffold_inputs(
     # ad=true `codecov.yml` gate holds the status notification until all flag
     # uploads (unit + one per AD backend) are in.
     tutorials_subdir = _tutorials_subdir(target_dir)
-    ad_build_count = string(length(ad_bs) + 1)
+    # Codecov counts one upload per shard, plus the unit upload.
+    ad_shard_map = _ad_resolve_shards(
+        ad_shards === nothing ? _detect_ad_shards(target_dir) : ad_shards,
+        ad_bs; explicit = ad_shards !== nothing
+    )
+    ad_build_count = string(
+        1 + sum(get(ad_shard_map, b.tag, 1) for b in ad_bs)
+    )
     return (
         PACKAGE = pkg, UUID = uuid, ADFIXTURES_UUID = adfix_uuid,
         AUTHORS = auth, HOLDER = hold, ORG = org, REPO = rp,
@@ -1373,10 +1380,7 @@ function scaffold_inputs(
         DOCS_DEPLOY_URL = docs_deploy_url, DOCS_URL = docs_url,
         DOCS_TIMEOUT_WITH = _docs_timeout_with(docs_timeout),
         AD_TIMEOUT_LINE = _ad_timeout_line(ad_timeout),
-        AD_SHARDS_LINE = _ad_shards_line(
-            ad_shards === nothing ? _detect_ad_shards(target_dir) : ad_shards,
-            ad_bs
-        ),
+        AD_SHARDS_LINE = _ad_shards_line(ad_shard_map),
         DOI = resolved_doi, ZENODO_BADGE = resolved_zenodo,
         TUTORIALS_SUBDIR = tutorials_subdir, AD_BUILD_COUNT = ad_build_count,
         AD_CODECOV_FLAGS = _ad_codecov_flags(target_dir, ad_bs),
@@ -3920,28 +3924,39 @@ function _detect_ad_shards(target_dir::AbstractString)
     return isempty(shards) ? nothing : shards
 end
 
-# The optional `shards:` input on the managed `ad.yaml` caller: a JSON object
-# mapping backend tag to the number of shards its job is split into (the
-# reusable sets `AD_SHARD=k/n` on each). Empty when there is nothing to shard.
-# Counts of 1 are dropped, and a tag that is not an enabled backend errors.
-function _ad_shards_line(shards, bs)
-    shards === nothing && return ""
+# The backend tag => shard count map to render, with counts of 1 dropped.
+# An explicit `ad_shards` naming a backend that is not enabled errors. Shards
+# recovered from `ad.yaml` (`explicit = false`) silently drop keys for
+# backends that `ad_backends` has since turned off.
+function _ad_resolve_shards(shards, bs; explicit::Bool)
+    out = Dict{String, Int}()
+    shards === nothing && return out
     tags = Set(b.tag for b in bs)
-    entries = String[]
-    for key in sort!(String[string(k) for k in keys(shards)])
-        key in tags || throw(
-            ArgumentError(
-                "`ad_shards` names \"$key\", which is not an enabled " *
-                    "backend; enabled: " * join(sort!(collect(tags)), ", ")
+    for (k, n) in shards
+        key = string(k)
+        if !(key in tags)
+            explicit || continue
+            throw(
+                ArgumentError(
+                    "`ad_shards` names \"$key\", which is not an enabled " *
+                        "backend; enabled: " * join(sort!(collect(tags)), ", ")
+                )
             )
-        )
-        n = shards[key]
+        end
         n isa Integer && n >= 1 || throw(
             ArgumentError("`ad_shards` count for \"$key\" must be an integer >= 1")
         )
-        n > 1 && push!(entries, string("\"", key, "\":", n))
+        n > 1 && (out[key] = Int(n))
     end
-    isempty(entries) && return ""
+    return out
+end
+
+# The optional `shards:` input on the managed `ad.yaml` caller: a JSON object
+# mapping backend tag to the number of shards its job is split into (the
+# reusable sets `AD_SHARD=k/n` on each). Empty when there is nothing to shard.
+function _ad_shards_line(resolved::AbstractDict)
+    isempty(resolved) && return ""
+    entries = [string("\"", k, "\":", resolved[k]) for k in sort!(collect(keys(resolved)))]
     return string("      shards: '{", join(entries, ","), "}'\n")
 end
 
