@@ -2342,8 +2342,8 @@ end
 # packages get the same figures hand-built in plain CairoMakie. Whether the
 # package depends on FlexiChains is read from its Project.toml at render time.
 
-# True when `[deps]` or `[weakdeps]` of the package's Project.toml names
-# FlexiChains. An unreadable or placeholder-bearing Project.toml counts as no.
+# True when the package's Project.toml `[deps]`/`[weakdeps]`, or its
+# Manifest.toml or docs/Manifest.toml when present, names FlexiChains. An unreadable or placeholder-bearing Project.toml counts as no.
 function _depends_on_flexichains(target_dir::AbstractString)
     proj = joinpath(target_dir, "Project.toml")
     isfile(proj) || return false
@@ -2354,6 +2354,21 @@ function _depends_on_flexichains(target_dir::AbstractString)
     end
     for table in ("deps", "weakdeps")
         deps = get(parsed, table, nothing)
+        deps isa AbstractDict && haskey(deps, "FlexiChains") && return true
+    end
+    # A transitive dependency (e.g. via ComposableTuringIDModels) is just as
+    # much a conflict, and only a manifest records it.
+    for manifest in (
+            joinpath(target_dir, "Manifest.toml"),
+            joinpath(target_dir, "docs", "Manifest.toml"),
+        )
+        isfile(manifest) || continue
+        m = try
+            Pkg.TOML.parsefile(manifest)
+        catch
+            continue
+        end
+        deps = get(m, "deps", nothing)
         deps isa AbstractDict && haskey(deps, "FlexiChains") && return true
     end
     return false
@@ -2501,13 +2516,24 @@ else
 end;
 """
 
+# Whether the page and docs env use plain CairoMakie. `docs/Project.toml` is
+# write-once but the page is managed, so AlgebraOfGraphics is only chosen when
+# the docs env can load it: on a fresh scaffold (the kit seeds it) or when the
+# existing docs/Project.toml already lists it.
+function _ad_plot_cairo(target_dir::AbstractString)
+    _depends_on_flexichains(target_dir) && return true
+    proj = joinpath(target_dir, "docs", "Project.toml")
+    isfile(proj) || return false
+    return !occursin("AlgebraOfGraphics", read(proj, String))
+end
+
 # The three placeholders in `ad-comparison.jl`: the extra `using`, and the two
 # figure-building blocks.
-function _ad_plot_fragments(ad::Bool, flexichains::Bool)
+function _ad_plot_fragments(ad::Bool, cairo::Bool)
     ad || return (
         AD_PLOT_USING = "", AD_PLOT_RELATIVE = "", AD_PLOT_SCENARIOS = "",
     )
-    return if flexichains
+    return if cairo
         (
             AD_PLOT_USING = "",
             AD_PLOT_RELATIVE = chomp(_AD_PLOT_RELATIVE_CAIRO),
@@ -2529,12 +2555,12 @@ end
 # the DataFrames/plotting stack, and `Statistics`, the one stdlib the
 # page loads.
 function _ad_docs_deps(
-        ad::Bool, adfix_uuid::AbstractString, flexichains::Bool = false
+        ad::Bool, adfix_uuid::AbstractString, cairo::Bool = false
     )
     ad || return ""
     return string(
         "ADFixtures = \"", adfix_uuid, "\"\n",
-        flexichains ? "" :
+        cairo ? "" :
             "AlgebraOfGraphics = \"cbdf2221-f076-402e-a563-3d30da359d67\"\n",
         "CairoMakie = \"13f3f980-e62b-5c42-98c6-ff1f3baf88f0\"\n",
         "Chairmarks = \"0ca39b1e-fe0b-4e98-acfc-b1656634c4de\"\n",
@@ -2940,10 +2966,10 @@ end
 
 # The `[compat]` bounds for the ad-only docs deps (ADFixtures is path-pinned,
 # so it carries none). DifferentiationInterfaceTest mirrors the test-env pin.
-function _ad_docs_compat(ad::Bool, flexichains::Bool = false)
+function _ad_docs_compat(ad::Bool, cairo::Bool = false)
     ad || return ""
     return string(
-        flexichains ? "" : "AlgebraOfGraphics = \"0.13\"\n",
+        cairo ? "" : "AlgebraOfGraphics = \"0.13\"\n",
         "CairoMakie = \"0.15\"\n",
         "Chairmarks = \"1\"\n",
         "DataFramesMeta = \"0.15\"\n",
@@ -3034,7 +3060,8 @@ end
 
 function _ad_docs_deps_gap(
         target_dir::AbstractString, ad::Bool, adfix_uuid::AbstractString,
-        flexichains::Bool = _depends_on_flexichains(target_dir)
+        flexichains::Bool = _depends_on_flexichains(target_dir),
+        cairo::Bool = _ad_plot_cairo(target_dir)
     )
     ad || return nothing
     proj = joinpath(target_dir, "docs", "Project.toml")
@@ -3063,7 +3090,7 @@ function _ad_docs_deps_gap(
     # `using` it regardless and the build fails on a name the adopter never
     # chose.
     required = _declared_dep_names(
-        _ad_docs_deps(ad, adfix_uuid, flexichains)
+        _ad_docs_deps(ad, adfix_uuid, cairo)
     )
     missing_deps = filter(d -> !occursin(d, txt), required)
     isempty(missing_deps) || push!(
@@ -5080,6 +5107,7 @@ function _apply(
     # The `benchmark-history.yaml` `on:` triggers preserve a package's parked
     # state across a resync (#153), detected from the committed workflow.
     flexichains = _depends_on_flexichains(target_dir)
+    cairo = _ad_plot_cairo(target_dir)
     inputs = merge(
         inputs,
         (
@@ -5112,11 +5140,11 @@ function _apply(
             AD_BENCH_COMPAT = _ad_bench_compat(ad),
             AD_BENCH_SUITE = _ad_bench_suite(ad),
             AD_DOCS_DEPS = _ad_docs_deps(
-                ad, inputs.ADFIXTURES_UUID, flexichains
+                ad, inputs.ADFIXTURES_UUID, cairo
             ),
             AD_DOCS_SOURCES = _ad_docs_sources(ad),
-            AD_DOCS_COMPAT = _ad_docs_compat(ad, flexichains),
-            _ad_plot_fragments(ad, flexichains)...,
+            AD_DOCS_COMPAT = _ad_docs_compat(ad, cairo),
+            _ad_plot_fragments(ad, cairo)...,
             BENCH_DOCS_DEPS = _bench_docs_deps(benchmarks),
             # `benchmark/` is not a workspace member, so dependabot needs it
             # named, but only when it exists (a missing path fails the run).
@@ -5376,7 +5404,7 @@ function _apply(
     # from `_ad_docs_deps` stays in an existing adopter's env — see
     # `_ad_docs_deps_gap`.
     deps_gap = _ad_docs_deps_gap(
-        target_dir, ad, inputs.ADFIXTURES_UUID, flexichains
+        target_dir, ad, inputs.ADFIXTURES_UUID, flexichains, cairo
     )
     if deps_gap !== nothing
         push!(warnings, deps_gap)

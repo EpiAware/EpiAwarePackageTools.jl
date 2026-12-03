@@ -2450,6 +2450,43 @@
             end
         end
 
+        @testset "update keeps the CairoMakie page when docs env lacks AoG" begin
+            # docs/Project.toml is write-once, so an adopter scaffolded before
+            # AlgebraOfGraphics was conditional must not be switched to a page
+            # their docs env cannot load.
+            mktempdir() do dir
+                _fake_pkg(dir; name = "OldAdopter")
+                scaffold(dir)
+                proj = _dest(dir, "docs/Project.toml")
+                write(
+                    proj,
+                    replace(
+                        read(proj, String),
+                        r"AlgebraOfGraphics = \"[^\"]*\"\n" => ""
+                    )
+                )
+                update(dir)
+                page = read(
+                    _dest(dir, "docs/src/benchmarks/ad-comparison.jl"), String
+                )
+                @test !occursin(r"^using AlgebraOfGraphics"m, page)
+                @test occursin("boxplot!", page)
+            end
+        end
+
+        @testset "FlexiChains is detected transitively via a manifest" begin
+            mktempdir() do dir
+                _fake_pkg(dir; name = "TransitivePkg")
+                @test !EpiAwarePackageTools._depends_on_flexichains(dir)
+                write(
+                    joinpath(dir, "Manifest.toml"),
+                    "[[deps.FlexiChains]]\nuuid = " *
+                        "\"4a4dcd11-1a9c-4b8c-9c14-2d0c8e4c4b1a\"\n"
+                )
+                @test EpiAwarePackageTools._depends_on_flexichains(dir)
+            end
+        end
+
         @testset "every dep the AD docs env seeds is loaded by the page" begin
             # A dep seeded for a page the kit has since retired is not inert:
             # `_ad_docs_deps_gap` requires back every name this fragment
