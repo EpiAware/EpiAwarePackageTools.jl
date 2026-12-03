@@ -66,7 +66,8 @@ carries a short section on choosing between them.
 
 Package pages across the org link to that page by its Documenter anchor, `@ref ad-backends`.
 The anchor resolves to the comparison page's `Choosing a backend` section.
-A sync deletes the retired `AD backends` source.
+The page that used to carry the anchor, `AD backends`, is retired.
+A sync deletes its source.
 It warns when a package's own `docs/docs_config.jl` still registers it, because that file is package-owned and the sync cannot edit it.
 
 ### [Where the page's numbers come from](@id ad-benchmark-numbers)
