@@ -156,6 +156,8 @@ Two workflows keep a package aligned with the kit.
 - **Template sync** (`.github/workflows/template-sync.yaml`) re-runs `update`
   on a schedule and on Dependabot updates, opening or refreshing a pull
   request when infrastructure has drifted.
+  It runs `update` from the latest registered kit release, the one the
+  package's docs resolve, not from the kit's `main`.
   A failed run opens a single `template-sync` issue instead, edited in place
   and closed by the next clean run.
   Fix a failure by re-applying the standard locally, or ask the kit for more
