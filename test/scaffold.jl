@@ -7299,3 +7299,58 @@ end
         @test occursin("      - \"/benchmark\"\n", dep2)
     end
 end
+
+# Optional reusable inputs are rendered only when set and survive a resync.
+@testitem "workflow templates: optional timeout and thread inputs (#521 #536 #557)" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+    _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; downgrade_compat = true)
+        t = read(_dest(dir, ".github/workflows/test.yaml"), String)
+        ad = read(_dest(dir, ".github/workflows/ad.yaml"), String)
+        # Defaults render nothing.
+        @test !occursin("julia_threads", t * ad)
+        @test !occursin("timeout_minutes", t)
+        ds = read(_dest(dir, ".github/workflows/downstream.yaml"), String)
+        @test occursin("test_args", ds)
+        @test occursin("timeout_minutes", ds)
+    end
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(
+            dir; downgrade_compat = true, downgrade_timeout = 90,
+            test_julia_threads = 2, ad_julia_threads = "auto"
+        )
+        t = read(_dest(dir, ".github/workflows/test.yaml"), String)
+        ad = read(_dest(dir, ".github/workflows/ad.yaml"), String)
+        @test occursin("      julia_threads: '2'\n    secrets:", t)
+        @test occursin("      timeout_minutes: 90\n    secrets:", t)
+        @test occursin("      julia_threads: 'auto'\n    secrets:", ad)
+        # A bare resync keeps them.
+        update(dir)
+        t2 = read(_dest(dir, ".github/workflows/test.yaml"), String)
+        ad2 = read(_dest(dir, ".github/workflows/ad.yaml"), String)
+        @test occursin("julia_threads: '2'", t2)
+        @test occursin("timeout_minutes: 90", t2)
+        @test occursin("julia_threads: 'auto'", ad2)
+        @test_throws ErrorException scaffold_inputs(dir; downgrade_timeout = 0)
+        @test_throws ErrorException scaffold_inputs(
+            dir; test_julia_threads = "x"
+        )
+    end
+end
