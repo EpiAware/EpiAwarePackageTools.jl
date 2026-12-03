@@ -763,6 +763,8 @@ const _REUSABLE_SEED_REFS = Dict{String, String}(
         "a4e9e60c0ace848d21b6cf931d6a66414fc3bdd5",  # pragma: allowlist secret
     "runic-check.yml" =>
         "0cd39d03a53c2561d36256f5cbbd4fd5ce31355b",  # pragma: allowlist secret
+    "template-sync.yml" =>
+        "1327309e24e1d769436611e636f6b6b1334fa655",  # pragma: allowlist secret
     "tagbot.yml" =>
         "9692b37b9127099d9c1a51db5034a084edaeb56e",  # pragma: allowlist secret
     "tests.yml" =>
@@ -2028,6 +2030,9 @@ function _emit(
         content = _preserve_caller_with_inputs(content, to)
         content = _preserve_downstreams(content, to)
         write(to, content)
+    elseif endswith(to, ".yaml") || endswith(to, ".yml")
+        # A verbatim workflow still keeps its Dependabot-bumped action pins.
+        write(to, _preserve_action_pins(read(from, String), to))
     else
         cp(from, to; force = true)
     end

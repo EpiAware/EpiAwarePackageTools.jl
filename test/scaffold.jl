@@ -681,11 +681,8 @@
 
                 # An adopter's pre-existing qa_config.jl (package-owned, never
                 # re-applied by `update`) can predate the `formatter_env` key.
-                # The guard must resolve to `nothing` (today's in-process
-                # behaviour) rather than erroring on the missing field — but,
-                # unlike a bare `get(...)` default, it must also warn, so a
-                # typoed key does not quietly revert to the exact
-                # floating-Runic-version failure #321 is about (#188).
+                # The guard then falls back to the managed test/formatter
+                # environment, silently, so the pinned Runic still applies.
                 lines = split(ql, "\n")
                 i = findfirst(l -> occursin("env = if hasproperty", l), lines)
                 j = findfirst(
@@ -701,8 +698,9 @@
                         join(lines[i:(j - 1)], "\n") * "\n"
                 )
                 m = Module()
-                @test_logs (:warn,) match_mode = :any Base.include(m, prelude)
-                @test Base.invokelatest(getproperty, m, :env) === nothing
+                @test_nowarn Base.include(m, prelude)
+                env = Base.invokelatest(getproperty, m, :env)
+                @test env isa AbstractString && basename(env) == "formatter"
             end
         end
 
@@ -3584,7 +3582,7 @@
                 # A managed workflow that directly pins third-party actions (not
                 # only the org reusables). Dependabot's github-actions ecosystem
                 # bumps these pins in the live repo just like a reusable SHA.
-                wf = _dest(dir, ".github/workflows/template-sync.yaml")
+                wf = _dest(dir, ".github/workflows/version-on-demand.yaml")
                 before = read(wf, String)
                 @test occursin("actions/checkout@v7", before)
                 # Simulate Dependabot bumping the third-party pin in the live
@@ -4535,12 +4533,12 @@
                 after = read(tf, String)
                 update(dir; ad = false)
                 @test read(tf, String) == after
-                # The sync workflow bakes the opt-out into its own update call.
+                # The sync workflow passes the opt-out to the reusable.
                 sync = read(
                     _dest(dir, ".github/workflows/template-sync.yaml"),
                     String
                 )
-                @test occursin("downgrade_compat = false", sync)
+                @test occursin("downgrade_compat: 'false'", sync)
             end
         end
 
