@@ -624,7 +624,7 @@ end
 # ---- unregistered `[sources]` bootstrap ------------------------------------
 
 # benchpkg installs the benchmarked package into its own temp project, and
-# Pkg only honours `[sources]` of the *active* project — so a git-pinned,
+# Pkg only honours `[sources]` of the *active* project, so a git-pinned,
 # unregistered dependency fails there with "<Dep> has no known versions!"
 # Registries are depot-level (visible everywhere), so the fix is a
 # throwaway registry of the pinned revisions, built by

@@ -14,7 +14,8 @@
 - Keep every adopting package's documentation site looking and behaving the same, through a thin `docs/make.jl` over a shared Documenter and DocumenterVitepress build.
 - Turn benchmark results into a readable PR comment, for packages that opt in to a performance suite.
 
-Package-specific content — the actual distributions, models, or fixtures — stays in each adopting package; the kit only supplies the reusable machinery.
+Package-specific content, such as the actual distributions, models, or fixtures, stays in each adopting package.
+The kit only supplies the reusable machinery.
 
 ## Quick start
 
@@ -30,6 +31,8 @@ scaffold(pkgdir(MyPackage))   # adopt the standard tooling once
 EpiAwarePackageTools.update(pkgdir(MyPackage))
 ```
 
+`scaffold` runs once per package, and `update` is what the scheduled sync calls after that.
+
 ## Installation
 
 Once the package is registered in the General registry:
@@ -44,6 +47,8 @@ or, equivalently:
 using Pkg
 Pkg.add("EpiAwarePackageTools")
 ```
+
+Either form installs the latest registered release.
 
 ## Related packages
 

@@ -1,6 +1,6 @@
 # [Getting started](@id getting-started)
 
-EpiAwarePackageTools (the kit) is the scaffolding toolkit for EpiAware Julia packages.
+EpiAwarePackageTools (*the kit*) is the scaffolding toolkit for EpiAware Julia packages.
 It writes and keeps in sync the standard CI, documentation build, quality checks, and AD-gradient harness a package would otherwise copy by hand.
 This page is a quickstart for a maintainer adopting the kit.
 If your package already uses it, skip to [Keeping a package in sync](#Keeping-a-package-in-sync).
@@ -57,6 +57,8 @@ See [Infrastructure and template sync](@ref infrastructure) for the full loop.
 ```julia
 scaffold_generate("path/to/NewPkg", "NewPkg")
 ```
+
+The first argument is the new package's directory and the second is its name.
 
 ## Learning more
 

@@ -227,11 +227,11 @@ registry's scenarios it supports and which are declared broken or skipped.
 One row per `backends(reg)` entry, with the scenario coverage count
 (`supported/total`) and the sorted names from the optional bookkeeping
 accessors (`broken_scenario_names`, `backend_broken_scenarios`,
-`backend_skip_scenarios`; a missing accessor means none — see
+`backend_skip_scenarios`; a missing accessor means none, see
 [`ADRegistry`](@ref)). Call it from a package's own docs page to publish the
 table: reading the registry at docs-build time keeps the broken-scenario
 declarations in one place, so the published table cannot drift from what the
-gradient tests mark broken. No managed page calls it — the kit reports
+gradient tests mark broken. No managed page calls it. The kit reports
 per-backend coverage in the README badge row instead.
 
 `scenario_kwargs` is forwarded to the registry's `scenarios` call, as in
@@ -314,7 +314,7 @@ a typo'd name fails loudly rather than silently running zero cases.
 
 For each selected `(scenario, backend)` pair already declared in
 `backend_skip_scenarios(reg)` for that backend, records `:skipped` without
-attempting the call — those skips exist for combinations that can crash
+attempting the call. Those skips exist for combinations that can crash
 the process rather than merely throw, so a diagnostic tool must not
 attempt them either. Otherwise prepares the backend with
 `DifferentiationInterface.prepare_gradient` at the scenario's `prep_args`

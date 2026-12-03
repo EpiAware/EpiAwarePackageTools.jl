@@ -63,7 +63,7 @@ Check that the given source trees are Runic-clean.
 `dirs` is a collection of directory paths; non-existent entries are skipped, and
 each existing directory is checked without modification. Passing a `Module`
 defaults to checking the `src`, `test`, `docs`, `benchmark`, and `ext`
-directories of the package that owns `mod`. Runic is unconfigurable — there is
+directories of the package that owns `mod`. Runic is unconfigurable. There is
 one canonical style, so no `style` argument and no per-package config file.
 
 The test passes when every directory is already formatted. Runic must be a
@@ -74,7 +74,7 @@ clashing with JET, run this from an isolated formatter environment (see the
 Pass `env` (the path to an isolated formatter project directory holding Runic)
 to run the check in a subprocess via that project's `runtests.jl`, exactly as
 [`test_jet`](@ref) isolates JET. The test then passes when the subprocess exits
-zero, and Runic need not be a dependency of the calling environment — the
+zero, and Runic need not be a dependency of the calling environment, which is the
 recommended layout when the test items share an environment with JET.
 `verbose`/`dirs` are ignored in `env` mode (the isolated `runtests.jl` owns
 that configuration).
@@ -175,7 +175,7 @@ function _docstring_content(mod::Module, name::Symbol)
     try
         # A documented submodule (e.g. a public `TestUtils`) stores its
         # docstring in its OWN meta keyed by its self-binding, not in the
-        # parent's meta, so look it up there — otherwise the check always
+        # parent's meta, so look it up there. Otherwise the check always
         # reports the submodule as undocumented and records a permanent
         # `@test_skip`.
         val = try

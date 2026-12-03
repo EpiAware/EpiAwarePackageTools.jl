@@ -37,9 +37,9 @@ Two groups are provided.
     `test/ad/run_selected.jl` driver.
 
 A [`scaffold`](@ref) helper writes the shipped standard configuration and test
-infrastructure into a package — root dev config, CI caller workflows +
+infrastructure into a package (root dev config, CI caller workflows +
 dependabot, and the QA/AD/benchmark test-infra drivers that call these
-helpers — so a package adopts the whole kit at once. [`scaffold_generate`](@ref) does the
+helpers), so a package adopts the whole kit at once. [`scaffold_generate`](@ref) does the
 same for a brand-new package, laying down its `Project.toml` and source module
 first. [`update`](@ref) re-applies the managed standard files (the scheduled
 template-sync entry point), leaving package-owned tests, AD scenarios, and QA
@@ -75,7 +75,7 @@ module EpiAwarePackageTools
 # All genuine module-scope `using`/`import` statements live here (the
 # `include`d files below run in this namespace, so this is
 # behaviour-preserving). Heavy call-time-only deps (Aqua, JET, Documenter)
-# are NOT here — see `_require_pkg` below.
+# are NOT here. See `_require_pkg` below.
 using Test: @testset, @test, @test_skip, @test_broken, detect_ambiguities
 using Markdown: Markdown
 using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS, TYPEDEF,
@@ -83,7 +83,7 @@ using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS, TYPEDEF,
 import Dates
 import Random
 import UUIDs
-# `Pkg.TOML` parses a target's Project.toml where a line scan will not do —
+# `Pkg.TOML` parses a target's Project.toml where a line scan will not do:
 # the `[extensions]` table's values are strings or arrays of strings (see
 # `_package_extensions`). Pkg is already a hard dependency of the kit.
 import Pkg
@@ -94,7 +94,7 @@ import Pkg
 # `Base.require(Base.PkgId(...))` boilerplate.
 #
 # The loaded module's methods live in a world age newer than the caller, so
-# every call must go through `Base.invokelatest` — documented once here
+# every call must go through `Base.invokelatest`. This is documented once here
 # rather than restated at each call site.
 function _require_pkg(uuid::AbstractString, name::AbstractString)
     return Base.require(Base.PkgId(Base.UUID(uuid), name))
@@ -129,8 +129,8 @@ export scaffold, scaffold_generate, scaffold_inputs, setup_checklist
 # `update` is `public`, not `export`ed: a scaffolded `docs/make.jl`
 # does `using EpiAwarePackageTools` alongside `using <ThePackage>`, so a
 # bare `export`ed `update` could collide with a package's own `update`
-# export and leave the name unbound in `Main`. `public` avoids this
-# — a `public`-not-`export`ed name is never brought into scope by a bare
+# export and leave the name unbound in `Main`. `public` avoids this:
+# a `public`-not-`export`ed name is never brought into scope by a bare
 # `using`. `scaffold_update` remains a `public` alias
 # (`const scaffold_update = update` in scaffold.jl) for existing callers.
 #

@@ -1165,7 +1165,7 @@ end
 # Reshape the raw `table.md` into grouped, capped, date-labelled per-suite
 # tables (see [`_embed_benchmark_history`](@ref)). Falls back to splicing the
 # table verbatim if it cannot be parsed, so a format change never blanks the
-# page — sanitising the header first so the fallback cannot emit an empty
+# page. It sanitises the header first so the fallback cannot emit an empty
 # anchor.
 function _render_ratio_table(
         io, md::AbstractString,
@@ -1282,7 +1282,7 @@ end
 _fmt_ratio(::Missing) = "n/a"
 _fmt_ratio(r::Real) = isfinite(r) ? string(round(r; digits = 2)) : "n/a"
 
-# Per-suite ratio series from the headline metric's `groups` — the shared
+# Per-suite ratio series from the headline metric's `groups`. This is the shared
 # input to both the summary table and the overall trend plot.
 function _suite_ratio_series_by_group(groups, ncol::Integer)
     return [
@@ -1366,7 +1366,7 @@ end
 # regenerated from the same `table.md` data as the summary table. Never fails
 # the docs build. The two failure modes are logged separately so a broken
 # render (`@warn`) is distinguishable from `Plots` not being installed in the
-# docs environment yet (`@info`) — the scaffold seeds `docs/Project.toml` with
+# docs environment yet (`@info`). The scaffold seeds `docs/Project.toml` with
 # it, but an already-scaffolded package must add it by hand.
 function _write_overall_trend_plot(
         dest_png::AbstractString, col_labels,
@@ -1676,7 +1676,7 @@ end
 
 # Whether `mod` itself carries a docstring. `api_bindings` excludes this one
 # binding from its split, so `build_api_pages` uses this to decide whether to
-# prepend a `@docs` block for `mod` to `public.md` — without which a
+# prepend a `@docs` block for `mod` to `public.md`. Without it, a
 # `checkdocs = :all` scan always flags it as missing from the manual.
 function _has_own_docstring(mod::Module)
     return haskey(Base.Docs.meta(mod), Base.Docs.Binding(mod, nameof(mod)))
@@ -1697,7 +1697,7 @@ end
 """
     api_owning_modules(mod) -> Set{Module}
 
-The external *owning* modules of the re-exported docstrings `mod` documents —
+The external *owning* modules of the re-exported docstrings `mod` documents:
 each module outside `mod`'s own module tree that records a docstring for one of
 the bindings [`api_bindings`](@ref) lists.
 
@@ -1890,7 +1890,7 @@ end
 # source URL and how it was installed. A git-tracked dependency links against
 # the revision it tracks; otherwise the installed version names its release tag
 # (registered packages tag `vX.Y.Z`). `nothing` when no GitHub source URL or no
-# ref can be found — the caller then leaves the package to Documenter.
+# ref can be found. The caller then leaves the package to Documenter.
 function _remote_spec(
         url::Union{Nothing, AbstractString},
         rev::Union{Nothing, AbstractString},
@@ -1940,7 +1940,7 @@ end
 """
     api_remotes(mods; extra_remotes = Dict()) -> Dict{String, Any}
 
-Documenter `remotes` entries for the owning modules `mods` — a
+Documenter `remotes` entries for the owning modules `mods`. This is a
 `pkgdir(mod) => (Remotes.GitHub(org, repo), ref)` mapping so Documenter can
 build source links for the docstrings those modules own.
 
@@ -2331,8 +2331,8 @@ function _render_tutorials(
     # red every docs build between the sync and the hand edit, over a page that
     # is deliberately gone. `update` warns about the dead entry separately.
     #
-    # Scoped to execution only. Stubbing needs no source — a stub is written
-    # from the `TUTORIAL_STUBS` heading — so the fast-build path below is left
+    # Scoped to execution only. Stubbing needs no source (a stub is written
+    # from the `TUTORIAL_STUBS` heading), so the fast-build path below is left
     # exactly as it was.
     #
     # A tutorial with its own environment is exempt. Declaring one is
@@ -2638,7 +2638,7 @@ quietly stubbing the page. Every tutorial not named here is built against
 still in its own subprocess. It defaults to `1`, one after another as
 before: memory rather than cores is what bounds a sampling tutorial, so
 raising it is a judgement about one package's own tutorials. The thread
-budget is divided rather than multiplied — each worker is launched with
+budget is divided rather than multiplied. Each worker is launched with
 `JULIA_NUM_THREADS ÷ workers` threads (at least one), so the total stays what
 a serial build already asked for. Under it, each tutorial's output is
 captured and printed as one block when it finishes rather than interleaved,
@@ -2683,7 +2683,7 @@ The owning modules of `mod`'s re-exported docstrings are auto-discovered (see
 blocks resolve; `extra_modules` adds any owner auto-discovery cannot
 reach. Documenter drives its missing-docstring completeness check off the same
 list, with no way to scope one without the other, so widening the resolution
-set disables the check — a package is never held responsible for a
+set disables the check. A package is never held responsible for a
 dependency's docstring hygiene, and `mod`'s own completeness is guaranteed by
 [`build_api_pages`](@ref) rendering every docstring it owns.
 

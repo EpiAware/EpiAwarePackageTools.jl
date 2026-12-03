@@ -6,7 +6,7 @@
 #
 # Deliberately dependency-free: unlike the QA helpers, which lazily
 # `Base.require` an optional dependency, this needs nothing beyond the
-# standard library and never shells out to `gh` or the GitHub API — the
+# standard library and never shells out to `gh` or the GitHub API. The
 # issue body is meant to be copied in by hand.
 
 # The checklist steps, parameterised by the resolved package name/repo slug.
@@ -87,7 +87,7 @@ enabling Codecov and adding its `CODECOV_TOKEN` secret, wiring a docs custom
 domain (when one was chosen), enabling GitHub Pages, adding the
 `DOCUMENTER_KEY` deploy key that lets TagBot push release tags over SSH,
 protecting `main`, and running the first Julia General Registry registration
-(via the managed `Register.yml` workflow — see its docstring in
+(via the managed `Register.yml` workflow; see its docstring in
 [`scaffold`](@ref)). This prints that checklist, followed by a ready-to-paste
 tracking-issue body.
 
@@ -99,7 +99,7 @@ naturally for the target package with no arguments in the common case
 This prints only: it never shells out to the `gh` CLI or calls the GitHub API,
 so it has no extra dependency and works offline. The suggested issue body is
 meant to be copied into a new issue by hand, or piped straight through, e.g.
-`gh issue create --body-file -`, if the `gh` CLI happens to be installed —
+`gh issue create --body-file -`, if the `gh` CLI happens to be installed.
 [`setup_checklist`](@ref) itself makes no such assumption.
 
 Returns `nothing`; everything is written to `io`.

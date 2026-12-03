@@ -3,6 +3,7 @@
 Every package that adopts the kit gets the same documentation skeleton.
 The top level follows the four kinds of documentation, then Benchmarks and Development.
 A reader who knows one EpiAware package's docs can find their way around another's.
+This page is for a maintainer adding pages to a package's docs or moving an older package onto the layout.
 
 ## The top-level groups
 
@@ -50,6 +51,8 @@ const TUTORIALS = [
 const HEAVY_TUTORIALS = ["transmission/renewal-then-delay.jl"]
 ```
 
+Notice that `HEAVY_TUTORIALS` names the Literate `.jl` source, while `TUTORIALS` names the rendered `.md` page.
+
 A tutorial page can be written by hand or generated from a Literate source beside it.
 The build finds Literate sources recursively and renders each page next to its source.
 Every list that names a tutorial uses its path relative to the tutorials folder: `LIGHT_TUTORIALS`, `HEAVY_TUTORIALS`, `FORCE_STUB_TUTORIALS`, `TUTORIAL_ENVIRONMENTS`, and the `.md` form in `TUTORIAL_STUBS`.
@@ -81,6 +84,8 @@ It is opt-in, like the README prose checks: call it from the package's own tests
 ```julia
 test_docs_layout(pkgdir(MyPackage))
 ```
+
+Pass the package root, not its `docs/` folder.
 
 [`test_docs_pages_in_sync`](@ref) checks that the managed `docs/pages.jl` matches what `update` would write from the current `docs/docs_config.jl`.
 A page added to the config between syncs is otherwise missing from the sidebar until the next sync.

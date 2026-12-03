@@ -147,14 +147,14 @@ Asserts there are no stale explicit imports, no implicit imports, that every
 explicit import is public in its source module, and that imports come from their
 owning module.
 
-  - `ignore` — a tuple of `Symbol`s for unavoidable non-public explicit
+  - `ignore`: a tuple of `Symbol`s for unavoidable non-public explicit
     imports (e.g. an upstream internal used by an extension); forwarded to
     `check_all_explicit_imports_are_public`.
-  - `implicit_ignore` — a tuple of names that are legitimately implicit and
+  - `implicit_ignore`: a tuple of names that are legitimately implicit and
     must not fail `check_no_implicit_imports`; defaults to `ignore`. The common
     case is a `@reexport using SomePkg`, which makes the bare module name
-    `SomePkg` an implicit import that no amount of explicit listing removes —
-    pass `implicit_ignore = (:SomePkg,)` so a reexporting package conforms.
+    `SomePkg` an implicit import that no amount of explicit listing removes.
+    Pass `implicit_ignore = (:SomePkg,)` so a reexporting package conforms.
 
 Package extensions are handled automatically: an extension imports its parent's
 (and its trigger's) internals by design, and ExplicitImports walks an extension
@@ -220,7 +220,7 @@ function _scan_scope!(
 end
 
 # `(line, statement text)` for every `using`/`import` in `path` that sits in
-# the file's own top-level (module) scope — see `_scan_scope!`.
+# the file's own top-level (module) scope. See `_scan_scope!`.
 function _toplevel_import_violations(path::AbstractString)
     parsed = Meta.parseall(read(path, String); filename = path)
     violations = Tuple{Int, String}[]
@@ -258,7 +258,7 @@ top-level module file, not scattered across `include`d source files.
 
 Walks every `.jl` file under `mod`'s package `src/` directory (as located
 via `pathof(mod)`) and parses it looking for a `using`/`import` that shares
-the file's own top-level scope — exactly the scope an `include`d file's
+the file's own top-level scope, exactly the scope an `include`d file's
 statements run in once spliced into the parent module. The main module
 file itself is exempt (that is precisely where imports should live). A
 nested `module`/`baremodule` block defined inside an included file (e.g. a
@@ -267,7 +267,7 @@ scope, so its own top-level `using`/`import` is exempt too.
 
 Lazy, call-time dependency loads (`_require_pkg(...)`, `Base.require(...)`
 inside a function body) are ordinary function calls, not `using`/`import`
-syntax — and Julia disallows `using`/`import` inside a function entirely —
+syntax (and Julia disallows `using`/`import` inside a function entirely),
 so they never trigger this check.
 """
 function test_import_centralisation(mod::Module)
@@ -309,7 +309,7 @@ Fuzz `f`'s eager validation of a named option.
 
 Calls `f(bad)` with `n` random names outside `valid` and asserts each call
 throws, with an error message naming the rejected value and listing every
-entry of `valid` (the convention `scaffold`'s own licence check follows) —
+entry of `valid` (the convention `scaffold`'s own licence check follows),
 so a caller who mistypes an option name gets an immediate, self-explaining
 failure rather than a value silently ignored and the mistake surfacing
 later, far from its cause.
@@ -365,9 +365,9 @@ end
 The standard EpiAware README section structure, in order, used as the default
 `required` set by [`test_readme_sections`](@ref).
 
-The order mirrors the sections the kit itself renders into a managed README —
-Contributing, then the citation section (`## How to cite`), then Code of
-conduct — so a freshly scaffolded package passes the `order = true` check out of
+The order mirrors the sections the kit itself renders into a managed README
+(Contributing, then the citation section (`## How to cite`), then Code of
+conduct), so a freshly scaffolded package passes the `order = true` check out of
 the box. The Contributing group therefore precedes the citing/license group by
 design; a README that hand-places a `## License` or `## Supporting and citing`
 section *above* Contributing must move it below to conform, rather than this
@@ -455,7 +455,7 @@ end
 
 # True when the `required` groups appear as an ordered *subsequence* of
 # `headings`. Extra package-owned headings may interleave anywhere, including
-# ones that also match a group — a `## License` above the managed block does
+# ones that also match a group. A `## License` above the managed block does
 # not stand in for `## How to cite` below it. A group absent from
 # `headings` is skipped here (reported by the presence check instead).
 # Greedy earliest-match is optimal for subsequence containment.
@@ -549,7 +549,7 @@ sit anywhere, including one whose heading also matches a `required` group (a
 managed `## How to cite` below it). When the README carries the managed
 markers, the sections inside the block are additionally required to be all
 present and in the order the kit renders them
-([`MANAGED_README_SECTIONS`](@ref)) — the block's internal order is the only
+([`MANAGED_README_SECTIONS`](@ref)). The block's internal order is the only
 section order the kit itself guarantees, since it appends the block to a README
 whose own sections it does not move.
 
@@ -563,7 +563,7 @@ overrides or extends the list via its `qa_config.jl` (pass its own `required`).
 
 A heading retired by a design change is reported as drift, naming the heading
 that replaced it, rather than only as a missing section
-([`STALE_README_HEADINGS`](@ref)) — today the old
+([`STALE_README_HEADINGS`](@ref)). Today that is the old
 `What packages work well with X?` against `## Related packages`.
 
 The H1 title and the managed badge block are checked here too: the README must
@@ -1162,7 +1162,7 @@ Assert the README at `path` reads as plain prose: no banned word, no
 overlong sentence.
 
 `path` is a README file or the directory containing a `README.md`. Only prose
-is in scope — fenced code blocks, tables (the managed badge table included),
+is in scope. Fenced code blocks, tables (the managed badge table included),
 HTML comments, inline code spans, link URLs, and bare URLs are all removed
 before the check runs, so a banned word inside an identifier or a URL is not a
 failure while the same word in a sentence is. Link text is kept: a reader reads

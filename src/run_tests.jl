@@ -5,8 +5,8 @@
 # `JuliaTestItems.toml` at the package root scopes discovery to `test/**`, and
 # the VS Code extension reads the same file, so editor and `Pkg.test` agree.
 #
-# `test/runtests.jl` is package-owned — `update` writes it once and never
-# overwrites it — so an adopting package still calls this function after it
+# `test/runtests.jl` is package-owned (`update` writes it once and never
+# overwrites it), so an adopting package still calls this function after it
 # syncs. It forwards to TestItemRunner's public entry point, rooted at
 # the package root so the config file and the default `using <Package>` import
 # both resolve. Removing it would break every existing adopter's suite.

@@ -2,18 +2,20 @@
 
 `scaffold` seeds a starting set of docs source pages once; after that they belong to the adopting package, not to the kit.
 This page explains which files are yours to rewrite and where to start.
+It is for a maintainer whose package has already been scaffolded.
 
 ## What's package-owned here
 
 `update` never rewrites these, no matter how many times it runs:
 
-- `tutorials/index.md` — the Tutorials overview, the quickstart a new user lands on first.
+- `tutorials/index.md`: the Tutorials overview, the quickstart a new user lands on first.
 - Any further page added under `docs/src/`.
-- `docs/docs_config.jl` — where the package names its pages for the navigation; see [Documentation layout](@ref docs-layout).
-- The README body (the badge block and the standard sections between their managed markers are rewritten on sync; everything else is package-owned).
-- `CITATION.cff` — your citation metadata (authors, DOI, version).
+- `docs/docs_config.jl`: where the package names its pages for the navigation; see [Documentation layout](@ref docs-layout).
+- The README body.
+  The badge block and the standard sections between their managed markers are rewritten on sync, and everything else is package-owned.
+- `CITATION.cff`: your citation metadata (authors, DOI, version).
   Seeded once so GitHub renders a "Cite this repository" widget, then never rewritten; edit it as the package is released.
-- `docs/src/extensions/*.md` — one page per package extension, seeded from the `[extensions]` your `Project.toml` declared at scaffold time.
+- `docs/src/extensions/*.md`: one page per package extension, seeded from the `[extensions]` your `Project.toml` declared at scaffold time.
   See [Documenting extensions](@ref documenting-extensions) below.
 
 See [Infrastructure and template sync](@ref infrastructure) for the full managed-versus-package-owned breakdown.
@@ -24,7 +26,8 @@ See [Infrastructure and template sync](@ref infrastructure) for the full managed
 - Add new pages in the folder of the group they belong to (tutorials, how-to guides, explanation, reference), then name them in `docs/docs_config.jl`; `update` writes them into `docs/pages.jl`.
 - Order the pages within a group as you list them; the kit owns the order of the groups themselves.
 
-The kit's own copies of these pages (the ones this documentation site renders) are the worked example: this site is a real adopter of the scaffold, seeded once and then hand-edited the same way any adopting package's docs would be.
+The kit's own copies of these pages are the worked example.
+This site is a real adopter of the scaffold, seeded once and then hand-edited the same way any adopting package's docs would be.
 
 ## [Documenting extensions](@id documenting-extensions)
 
@@ -32,7 +35,8 @@ A package that declares `[extensions]` gets an `Extensions` group in its nav whe
 The entry is labelled with the weakdep that triggers the extension, so a reader sees `Plots`, not `MyPackagePlotsExt`.
 
 Each page is yours: write what the extension adds and what a reader has to load to get it.
-The public-API block is seeded inert, shown as a code sample rather than run, because an extension module exists only once its weakdeps are loaded — a live `@autodocs` block would fail the docs build of a package whose docs environment does not carry them.
+The public-API block is seeded inert, shown as a code sample rather than run, because an extension module exists only once its weakdeps are loaded.
+A live `@autodocs` block would fail the docs build of a package whose docs environment does not carry them.
 To turn it on, add the weakdep to `docs/Project.toml` and replace the outer block with the one inside it.
 The docs build loads every trigger package the docs environment carries and adds the extension modules to Documenter, so their docstrings resolve.
 A trigger the environment lacks is skipped with a warning.
@@ -70,6 +74,8 @@ Literate = "98b081ad-f1c9-55d3-8b20-4c87d4299306"
 MyPackage = {path = "../.."}
 ```
 
+The `[sources]` entry is what lets the tutorial's `using MyPackage` load the local checkout.
+
 The build instantiates it before the tutorial runs.
 A missing directory, a `Project.toml` without `Literate`, or one that will not resolve fails the build with a message naming the environment.
 It does not fall back to the shared environment: a page that quietly becomes its stub shows the reader a fast-build notice where the content should be.
@@ -84,7 +90,7 @@ Nothing orders them: each runs in its own subprocess against its own project, wi
 A package with several of them can therefore run them at once.
 
 `HEAVY_TUTORIAL_WORKERS` in `docs/docs_config.jl` sets how many execute concurrently.
-It defaults to `1`, which is the behaviour every package had before the setting existed.
+It defaults to `1`, which runs them one at a time.
 
 The default stays serial because memory, not cores, is what bounds a sampling tutorial.
 Two concurrent Turing subprocesses can each hold several GB, and a runner that runs out of memory kills the build outright.
@@ -110,5 +116,6 @@ Raise it when the docs build is running long against a CI time limit, and watch 
 - The README standard sections (Contributing, How to cite, Code of conduct) between the `standard-sections` markers, so their wording stays consistent across adopters.
   Put package-specific prose outside the markers, and your citation details in `CITATION.cff`.
 
-Editing a managed file directly works until the next `update` or template-sync run reverts it — put customisation in the package-owned files above instead.
+Editing a managed file directly works until the next `update` or template-sync run reverts it.
+Put customisation in the package-owned files above instead.
 If a package genuinely has to own a managed file, add an `EPIAWARE_MANAGED_OVERRIDE` comment to it and the sync preserves it; see [Infrastructure and template sync](@ref infrastructure).

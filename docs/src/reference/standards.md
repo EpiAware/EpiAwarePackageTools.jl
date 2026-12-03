@@ -1,6 +1,7 @@
 # [Package standards](@id standards)
 
 The standards an EpiAware package is held to.
+It is for anyone writing or reviewing code or docs in an EpiAware package.
 Each is three lines: the rule, why it exists, and how it is enforced.
 
 The third line is the point of the page.
@@ -54,10 +55,12 @@ A freshly scaffolded README fails the placeholders check until its placeholder t
 
 ### 6. Prose is direct
 
-- Rule: UK English, short sentences, one sentence per line in Markdown, no adjective padding, and none of the banned filler words.
+- Rule: UK English, short sentences, one sentence per line in Markdown, no adjective padding, no em dashes (—), and none of the banned filler words.
+  Where an em dash would go, use a full stop, a comma, brackets, or a colon where one is genuinely needed.
 - Why: docs that pad get skipped, so their content is lost.
+  An em dash usually hides a second sentence or an aside, which standard 10 asks to split out.
 - Enforced by [`test_readme_prose`](@ref), which owns the banned-word list and the sentence-length limit for the README.
-  One sentence per line is not enforced, and prose elsewhere is reviewed by hand.
+  One sentence per line and the em-dash rule are not enforced, and prose elsewhere is reviewed by hand.
 
 ### 7. A page opens with its purpose and its reader
 
@@ -79,7 +82,8 @@ A freshly scaffolded README fails the placeholders check until its placeholder t
 
 ### 10. Asides get their own sentence
 
-- Rule: no rationale inside dashes or brackets in the middle of an instruction. Give it its own sentence, or a collapsed `!!! details` block when it is optional depth.
+- Rule: no rationale inside dashes or brackets in the middle of an instruction.
+  Give it its own sentence, or a collapsed `!!! details` block when it is optional depth.
 - Why: an aside buries the instruction it interrupts.
 - Not enforced, reviewed by hand.
 
@@ -91,20 +95,25 @@ A freshly scaffolded README fails the placeholders check until its placeholder t
 
 ### 12. Comments say why, not what
 
-- Rule: a comment records a decision or a constraint that is not visible in the code; it does not narrate the lines beneath it. Keep it short: if a comment needs a paragraph, the code under it usually needs simplifying instead.
+- Rule: a comment records a decision or a constraint that is not visible in the code; it does not narrate the lines beneath it.
+  Keep it short: if a comment needs a paragraph, the code under it usually needs simplifying instead.
 - Why: narration duplicates the code and then rots against it.
 - Not enforced, reviewed by hand.
 
 ### 13. Comments and docs carry no development history
 
-- Rule: a comment, a docstring or a docs page says what is true now. It carries no issue or pull request numbers, and no account of what the code used to do or which bug a change fixed. `git blame` and the pull request hold that.
-- Why: history and issue numbers in the source are a second copy of the repository's own record, and it is the copy that rots. A reader who wants the discussion finds it through the commit.
+- Rule: a comment, a docstring or a docs page says what is true now.
+  It carries no issue or pull request numbers, and no account of what the code used to do or which bug a change fixed.
+  `git blame` and the pull request hold that.
+- Why: history and issue numbers in the source are a second copy of the repository's own record, and it is the copy that rots.
+  A reader who wants the discussion finds it through the commit.
 - Not enforced, reviewed by hand.
 
 ### 14. Release notes live on the GitHub release
 
 - Rule: notes are written on the release itself, on top of TagBot's merged-PR list, and the docs page renders them by fetching the published releases at build time, as set out in [Release notes convention](@ref release-notes).
-- Why: a changelog file in the repo has to be kept in step with the tags by hand, and the shape it should take had already forked four ways across the org. The release is the one copy that cannot drift from what shipped.
+- Why: a changelog file in the repo has to be kept in step with the tags by hand, and the shape it should take had already forked four ways across the org.
+  The release is the one copy that cannot drift from what shipped.
 - Not enforced, reviewed by hand.
 
 ## Code and design
@@ -121,14 +130,17 @@ A freshly scaffolded README fails the placeholders check until its placeholder t
 
 ### 16. Source is machine formatted
 
-- Rule: [Runic](https://github.com/fredrikekre/Runic.jl), which is unconfigurable — there is one canonical style, so no per-package config file.
+- Rule: [Runic](https://github.com/fredrikekre/Runic.jl), which is unconfigurable.
+  There is one canonical style, so no per-package config file.
 - Why: no review time is spent on layout, and diffs stay about the change.
 - Enforced by the `runic` pre-commit hook and [`test_formatting`](@ref) (`task test-formatting`).
 
 ### 17. Extension points are `public`, not exported
 
-- Rule: export the first tier of usage only, the handful of names a user reaches for to do the package's main job. A binding that exists so a developer can extend the package, or whose name is generic enough to collide, is marked `public` and documented, not exported.
-- Why: a crowded export list stops saying which names matter, and a generic exported name collides on `using`. `public` still publishes the name and its docstring without putting it in every caller's namespace.
+- Rule: export the first tier of usage only, the handful of names a user reaches for to do the package's main job.
+  A binding that exists so a developer can extend the package, or whose name is generic enough to collide, is marked `public` and documented, not exported.
+- Why: a crowded export list stops saying which names matter, and a generic exported name collides on `using`.
+  `public` still publishes the name and its docstring without putting it in every caller's namespace.
 - Not enforced, reviewed by hand.
 
 ### 18. New variants arrive by dispatch
@@ -140,9 +152,9 @@ A freshly scaffolded README fails the placeholders check until its placeholder t
 An audit against this rule found two deviations in the kit itself.
 
 - `Template.ad::Symbol` and `Template.bench::Symbol` in `src/scaffold.jl`, read by `_ad_selected` and `_bench_selected`, gate every entry in `SCAFFOLD_TEMPLATES` through a `Symbol` switch; adding a new gating criterion means editing the struct and both selector chains.
-This is the primary deviation, and the mirror image of `ad_harness.jl`'s `ADRegistry`, which is duck-typed and method-based and stands as the worked example of the pattern this rule asks for.
+  This is the primary deviation, and the mirror image of `ad_harness.jl`'s `ADRegistry`, which is duck-typed and method-based and stands as the worked example of the pattern this rule asks for.
 - About eight private content generators in `src/scaffold.jl`, including the tutorial, benchmark and docs-dependency helpers, open with `ad || return ""` or `benchmarks || return ""`.
-This is a weaker deviation: real flag branching, but each function gates one fixed on/off feature rather than an extension point.
+  This is a weaker deviation: real flag branching, but each function gates one fixed on/off feature rather than an extension point.
 
 Not deviations: `_resolve_docs_subdomain` already dispatches on type rather than branching on a flag; `benchmarks.jl`'s `status::Symbol` is a closed three-state tag, not an extension point; `quality.jl`'s `expr.head in (...)` branches on someone else's API (Julia's own AST) rather than this package's; and an ordinary `::Bool` keyword option is not a deviation on its own.
 
@@ -166,6 +178,8 @@ Not deviations: `_resolve_docs_subdomain` already dispatches on type rather than
 
 ### 22. Interfaces are duck-typed, not type-constrained
 
-- Rule: a component asks for the methods it calls (e.g. `rand` and `logpdf` for "a distribution"), not a concrete type or a package's type hierarchy. The required methods are documented, typically in an `interfaces.jl`, with a conformance check a new implementation can run against itself. That latitude stops at performance: call sites stay type-stable regardless of which conforming type is passed in.
+- Rule: a component asks for the methods it calls (e.g. `rand` and `logpdf` for "a distribution"), not a concrete type or a package's type hierarchy.
+  The required methods are documented, typically in an `interfaces.jl`, with a conformance check a new implementation can run against itself.
+  That latitude stops at performance: call sites stay type-stable regardless of which conforming type is passed in.
 - Why: constraining to a concrete type locks out anything that satisfies the same contract another way; asking for the methods keeps the interface open without paying for it in dynamic dispatch.
 - Not enforced, reviewed by hand.
