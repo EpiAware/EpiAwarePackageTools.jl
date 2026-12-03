@@ -48,6 +48,11 @@ const QA_CONFIG = (
     # `placeholders = false`, `prose = false` or `bullets = false` here.
     readme = (; path = joinpath(@__DIR__, "..", "..")),
 
+    # Whether to check the managed docs/pages.jl is current with
+    # docs/docs_config.jl (`test_docs_pages_in_sync`). On by default; set
+    # `false`, with a comment saying why, to switch it off.
+    docs_pages_in_sync = true,
+
     # Package extensions to ambiguity-check. Each entry:
     #   (; name = :MyPkgSomeTriggerExt,
     #      triggers = ("SomeTrigger",),       # packages to load first
