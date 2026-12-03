@@ -2193,7 +2193,7 @@
                 @test any(
                     w -> occursin(":reversediff_compiled", w), res.warnings
                 )
-                @test any(w -> occursin("kit#415", w), res.warnings)
+                @test any(w -> occursin("behind a public README badge", w), res.warnings)
             end
             # The same boundary the other way round. Dropping `:reversediff`
             # while the `:reversediff_compiled` items remain must still warn,
@@ -5905,7 +5905,7 @@ end
             @test occursin("test/Project.toml", warning)
             @test !occursin("test/jet/Project.toml", warning)
             @test occursin("$(KIT_NAME) = \"$(KIT_COMPAT)\"", warning)
-            @test occursin("#361", warning)
+            @test occursin("blocks this package's own registration", warning)
             # A pin on the kit is not itself a reason to hold the floor: the
             # fix is to drop the pin, not to raise the package's compat.
             @test !_detect_unregistered_sources(dir)
@@ -5917,7 +5917,7 @@ end
             _fake_pkg(dir)
             res = scaffold(dir; ad = true)
             @test !any(w -> occursin(KIT_NAME, w), res.warnings)
-            @test !any(w -> occursin("#361", w), update(dir).warnings)
+            @test !any(w -> occursin("blocks this package's own registration", w), update(dir).warnings)
         end
     end
 
@@ -6269,7 +6269,7 @@ end
             # A freshly scaffolded package uses no undeclared stdlib (and has no
             # manifest yet either) — no warning.
             res = update(dir)
-            @test !any(w -> occursin("#263", w), res.warnings)
+            @test !any(w -> occursin("declared in neither test/Project.toml", w), res.warnings)
             # A contributor adds `using LinearAlgebra` without declaring it, in
             # an instantiated env (manifest present) that does not resolve it.
             # `scaffold` writes the `[workspace]` shape, so the resolve lands
@@ -6288,7 +6288,7 @@ end
                 _manifest(["Test", "Aqua", "JET"])
             )
             res2 = update(dir)
-            hit = filter(w -> occursin("#263", w), res2.warnings)
+            hit = filter(w -> occursin("declared in neither test/Project.toml", w), res2.warnings)
             @test length(hit) == 1
             @test occursin("LinearAlgebra", only(hit))
             # The kit never edits the package-owned test/Project.toml.

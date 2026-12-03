@@ -15,7 +15,7 @@
 # the managed `ad.yaml` matrix over time, but `scenarios.jl` and `ADFixtures`
 # are package-owned seeds a sync cannot extend, so a package can end up with a
 # CI job for a backend it has no test items for. Left to report green, that job
-# also uploads an empty coverage flag behind a public badge (kit#415).
+# also uploads an empty coverage flag behind a public badge.
 
 using TestItemRunner
 
@@ -38,6 +38,6 @@ else
             join(ARGS, ", ") * ". Add a test item for the backend in " *
             "test/ad/scenarios.jl and the matching entry to " *
             "ADFixtures.backends(), or drop the backend from the ad.yaml " *
-            "matrix. An empty run must not report green (kit#415)."
+            "matrix. An empty run must not report green."
     )
 end

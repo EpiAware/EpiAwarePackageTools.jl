@@ -1,8 +1,8 @@
 # Generic QA-helper wrappers that fill the gap left by `quality.jl`: docstring
 # format conventions, per-extension method-ambiguity checks, doctests, and code
-# formatting/linting. Each EpiAware package previously carried its own copy of
-# these checks; the package-specific parts (ignore lists, extension names,
-# allowed cross-references) are caller-supplied arguments, never baked in.
+# formatting/linting. These checks are shared across EpiAware packages.
+# The package-specific parts (ignore lists, extension names, allowed
+# cross-references) are caller-supplied arguments, never baked in.
 
 """
     test_doctest(mod)
@@ -177,7 +177,7 @@ function _docstring_content(mod::Module, name::Symbol)
         # docstring in its OWN meta keyed by its self-binding, not in the
         # parent's meta, so look it up there — otherwise the check always
         # reports the submodule as undocumented and records a permanent
-        # `@test_skip` (#124).
+        # `@test_skip`.
         val = try
             getfield(mod, name)
         catch
@@ -409,7 +409,7 @@ end
 
 # True when the qualified reference `Mod.name` resolves, as Documenter would:
 # the first component is `mod` itself or a module bound in `mod`, each further component but the last is a module, and the last is a
-# binding of that module. An unqualified name is not resolved here (#535).
+# binding of that module. An unqualified name is not resolved here.
 function _crossref_resolves(mod::Module, ref::AbstractString)
     parts = split(ref, '.')
     length(parts) >= 2 || return false

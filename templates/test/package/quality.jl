@@ -39,8 +39,8 @@ end
     using EpiAwarePackageTools
     include(joinpath(@__DIR__, "qa_config.jl"))
     # `readme` is a newer `QA_CONFIG` field; an adopter predating it has none.
-    # Default to the repo-root README with standard sections (#163) rather
-    # than erroring; warn so a typoed key doesn't silently revert (#188).
+    # Default to the repo-root README with standard sections rather
+    # than erroring; warn so a typoed key doesn't silently revert.
     cfg = if hasproperty(QA_CONFIG, :readme)
         QA_CONFIG.readme
     else
@@ -84,7 +84,7 @@ end
     include(joinpath(@__DIR__, "qa_config.jl"))
     # Always run through the isolated `test/formatter` environment, so its
     # managed Runic pin is the only pin and the shared test environment's
-    # Runic bound does not matter (#519). `QA_CONFIG.formatter_env`
+    # Runic bound does not matter. `QA_CONFIG.formatter_env`
     # overrides the path when set.
     env = if hasproperty(QA_CONFIG, :formatter_env)
         QA_CONFIG.formatter_env

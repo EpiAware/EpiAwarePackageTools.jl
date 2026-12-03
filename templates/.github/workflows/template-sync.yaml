@@ -10,7 +10,7 @@
 # than the kit defaults.
 #
 # The reusable runs `update` from the latest registered kit release (within the
-# bound in docs/Project.toml), the same one the docs resolve (#541).
+# bound in docs/Project.toml), the same one the docs resolve.
 # Failures and workflow-file drift are reported as an issue, so no App token is
 # needed. The `pull_request` trigger only keeps the `sync` check reporting
 # green on a Dependabot PR; the reusable does no work on a pull request.

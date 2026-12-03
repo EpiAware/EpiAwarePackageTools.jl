@@ -52,7 +52,7 @@ jobs:
   # cell for all of it. On a tag push GITHUB_SHA already points at the tagged
   # commit, so HEAD is the newest point either way. With no tags the revisions
   # are the pushed commit alone, so `revs` never carries a leading comma,
-  # which benchpkg rejects (#125).
+  # which benchpkg rejects.
   revs:
     runs-on: ubuntu-latest
     outputs:
@@ -71,7 +71,7 @@ jobs:
       # benchpkg installs the package into its own temp project, where Pkg
       # honours only the *active* project's `[sources]`. A dependency pinned
       # there by git url/rev (not yet registered) cannot resolve in that temp
-      # project and fails with "has no known versions!" (#216). Register each
+      # project and fails with "has no known versions!". Register each
       # such pin into a throwaway registry in this runner's depot instead:
       # registries are depot-level, so the dependency then resolves by name
       # in every environment on the runner. A package with no unregistered
@@ -183,7 +183,7 @@ jobs:
       # benchpkg installs the package into its own temp project, where Pkg
       # honours only the *active* project's `[sources]`. A dependency pinned
       # there by git url/rev (not yet registered) cannot resolve in that temp
-      # project and fails with "has no known versions!" (#216). Register each
+      # project and fails with "has no known versions!". Register each
       # such pin into a throwaway registry in this runner's depot instead:
       # registries are depot-level, so the dependency then resolves by name
       # in every environment on the runner. A package with no unregistered
@@ -218,7 +218,7 @@ jobs:
       # measured with the current suite definition, whose own parameters
       # set the budget. --url points
       # benchpkg at this repo directly so it resolves an unregistered
-      # package (#125); harmless once registered. --filter keeps this job's
+      # package; harmless once registered. --filter keeps this job's
       # group.
       #
       # benchmark/Project.toml declares ADFixtures as a path source at
@@ -227,7 +227,7 @@ jobs:
       # `/tmp/test/ADFixtures`, so stage it there before each revision. The
       # fixtures come from the revision being measured, so an API change
       # across tags does not run an old tag against new fixtures. A tag that
-      # predates the fixtures falls back to the pushed commit's (#539). A
+      # predates the fixtures falls back to the pushed commit's. A
       # no-op for a non-AD package (no `test/ADFixtures` at either).
       - name: Run benchmarks
         env:

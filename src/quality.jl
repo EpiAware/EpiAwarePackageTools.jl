@@ -5,7 +5,7 @@
 # Validate `env` is a usable isolated project (Project.toml + runtests.jl),
 # returning the runner path. Raises directly (not via @test) so a malformed
 # env fails immediately rather than as a Test.TestSetException. Shared by
-# test_jet's env path and _test_formatting_env in qa.jl (#58).
+# test_jet's env path and _test_formatting_env in qa.jl.
 function _validate_isolated_env(env::AbstractString, label::AbstractString)
     isdir(env) && isfile(joinpath(env, "Project.toml")) ||
         error("$label env $env has no Project.toml")
@@ -16,7 +16,7 @@ end
 
 # Instantiate `env` (already `_validate_isolated_env`-checked) and run
 # `runner` in a subprocess, returning whether it exited zero. Isolates a
-# heavy QA dependency (JET / Runic) from the test environment (#58);
+# heavy QA dependency (JET / Runic) from the test environment;
 # callers wrap the result in their own labelled @testset/@test.
 function _run_isolated_env(env::AbstractString, runner::AbstractString)
     err = _instantiate_isolated_env(env)
@@ -68,7 +68,7 @@ accepts them, so a package can relax a single check without re-listing the rest
 
 `stale_deps` also accepts a `NamedTuple` of keywords forwarded to
 `Aqua.test_stale_deps` (e.g. `stale_deps = (; ignore = [:LinearAlgebra])`), so
-a package that deliberately keeps a dependency ahead of using it (#217) can
+a package that deliberately keeps a dependency ahead of using it can
 allow just that one rather than disabling the whole check with `false`.
 
 Aqua must be a dependency of the calling test environment.
@@ -119,7 +119,7 @@ end
 # Names any loaded extension of `mod` imports in a way ExplicitImports would
 # flag. `find_submodules` only sees an extension when it happens to be
 # loaded, so folding these names into every check's `ignore` removes that
-# load-order dependence (#189); the actual pass/fail verdict still comes
+# load-order dependence; the actual pass/fail verdict still comes
 # from the `check_*` functions below.
 function _extension_ignore_names(EI, mod::Module)
     names = Symbol[]
@@ -158,10 +158,11 @@ owning module.
 
 Package extensions are handled automatically: an extension imports its parent's
 (and its trigger's) internals by design, and ExplicitImports walks an extension
-only when it is loaded, so the verdict used to flip with extension-load order
-(#189). The names a loaded extension imports are folded into every check's
+only when it is loaded, so the verdict would otherwise flip with
+extension-load order.
+The names a loaded extension imports are folded into every check's
 `ignore` here, so the verdict is independent of whether extensions are loaded and
-adopters no longer need to enumerate their extensions' import lists by hand.
+adopters do not need to enumerate their extensions' import lists by hand.
 
 ExplicitImports must be a dependency of the calling test environment.
 """
@@ -253,8 +254,7 @@ end
     test_import_centralisation(mod::Module)
 
 Assert every genuine `using`/`import` in `mod`'s package sits in the
-top-level module file, not scattered across `include`d source files (kit
-issue #105).
+top-level module file, not scattered across `include`d source files.
 
 Walks every `.jl` file under `mod`'s package `src/` directory (as located
 via `pathof(mod)`) and parses it looking for a `using`/`import` that shares
@@ -282,14 +282,14 @@ function test_import_centralisation(mod::Module)
         )
         if !isempty(offenders)
             for (path, line, text) in offenders
-                @error "Scattered top-level import (#105)" path line text
+                @error "Scattered top-level import" path line text
             end
         end
         @test isempty(offenders)
     end
 end
 
-# --- Eager option validation (kit#310) --------------------------------------
+# --- Eager option validation --------------------------------------
 
 # A name outside `valid`, matching its element flavour (Symbol vs
 # AbstractString) so it round-trips through the caller's own error
@@ -385,7 +385,7 @@ alternatives. Extend or relax it per package via the `required` keyword of
 const STANDARD_README_SECTIONS = [
     ("Why", "Overview", "Features", "About"),
     ("Getting started", "Usage", "Quickstart", "Quick start"),
-    # One bullet per sibling package (#292), placed after Getting started
+    # One bullet per sibling package, placed after Getting started
     # and before Documentation. Replaces "What packages work well with X?",
     # which `STALE_README_HEADINGS` reports as drift.
     ("Related packages",),
@@ -393,7 +393,7 @@ const STANDARD_README_SECTIONS = [
     ("Contributing",),
     # "Cite" accepts the managed `## How to cite` heading
     # (`_render_standard_sections`), so a fresh scaffold passes out of the
-    # box without a hand-authored License/Supporting section (#201).
+    # box without a hand-authored License/Supporting section.
     ("Citing", "Citation", "Cite", "License", "Supporting"),
 ]
 
@@ -407,7 +407,7 @@ The managed block is *appended* to a README that carries none of these sections
 yet, so a package-owned section (commonly `## License`) can end up above,
 between, or below the sections the kit writes. Only the order *within* the block
 is the kit's to guarantee, and that is what [`test_readme_sections`](@ref)
-checks when the markers are present (#236).
+checks when the markers are present.
 """
 const MANAGED_README_SECTIONS = [
     ("Contributing",), ("How to cite",), ("Code of conduct",),
@@ -424,7 +424,7 @@ says what is absent but not what to rename. Each entry is a
 `Regex => replacement` pair; the regex is matched against every `##`-level (and
 deeper) heading text, so a heading that carries the package name still matches.
 
-The one entry today is the pre-#292 `What packages work well with X?`, replaced
+The one entry today is the old `What packages work well with X?`, replaced
 by `## Related packages`.
 """
 const STALE_README_HEADINGS = [
@@ -455,8 +455,8 @@ end
 
 # True when the `required` groups appear as an ordered *subsequence* of
 # `headings`. Extra package-owned headings may interleave anywhere, including
-# ones that also match a group — a `## License` above the managed block no
-# longer stands in for `## How to cite` below it (#236). A group absent from
+# ones that also match a group — a `## License` above the managed block does
+# not stand in for `## How to cite` below it. A group absent from
 # `headings` is skipped here (reported by the presence check instead).
 # Greedy earliest-match is optimal for subsequence containment.
 function _sections_in_order(headings::Vector{String}, required)
@@ -491,7 +491,7 @@ end
 
 # True when git ignores `file`. False when `file` is tracked, not ignored, or
 # not inside a git repository (or git is unavailable), so the scans still run
-# there. Generated docs pages are gitignored (#565).
+# there. Generated docs pages are gitignored.
 function _git_ignored(file::AbstractString)
     git = Sys.which("git")
     git === nothing && return false
@@ -546,7 +546,7 @@ subsequence of the headings.
 Ordering is a subsequence, not an exact sequence: a package-owned section may
 sit anywhere, including one whose heading also matches a `required` group (a
 `## License` above the managed standard-sections block does not stand in for the
-managed `## How to cite` below it, #236). When the README carries the managed
+managed `## How to cite` below it). When the README carries the managed
 markers, the sections inside the block are additionally required to be all
 present and in the order the kit renders them
 ([`MANAGED_README_SECTIONS`](@ref)) — the block's internal order is the only
@@ -563,7 +563,7 @@ overrides or extends the list via its `qa_config.jl` (pass its own `required`).
 
 A heading retired by a design change is reported as drift, naming the heading
 that replaced it, rather than only as a missing section
-([`STALE_README_HEADINGS`](@ref)) — today the pre-#292
+([`STALE_README_HEADINGS`](@ref)) — today the old
 `What packages work well with X?` against `## Related packages`.
 
 The H1 title and the managed badge block are checked here too: the README must
@@ -614,12 +614,12 @@ function test_readme_sections(
         end
         # Drift against a renamed section: report the retired heading and what
         # replaced it, so the fix is a rename rather than a hunt for what is
-        # missing (#292).
+        # missing.
         @testset "stale headings" begin
             for (pattern, replacement) in stale
                 found = filter(h -> occursin(pattern, h), headings)
                 for h in found
-                    @error "Retired README heading (#292)" heading = h replacement
+                    @error "Retired README heading" heading = h replacement
                 end
                 @test isempty(found)
             end
@@ -631,7 +631,7 @@ function test_readme_sections(
             # When the managed markers are present, the block's internal order
             # is the kit's to guarantee, so check it directly: a package-owned
             # section outside the markers cannot mask a managed section that is
-            # missing from, or out of order inside, the block (#236).
+            # missing from, or out of order inside, the block.
             managed = _managed_block_headings(body)
             if managed !== nothing
                 @testset "managed section order" begin
@@ -796,7 +796,7 @@ function test_docs_layout(path::AbstractString; layout::Bool = true)
     end
 end
 
-# --- README placeholders, prose, and Why bullets (#292) ---------------------
+# --- README placeholders, prose, and Why bullets -----------------------
 #
 # None of these three checks is wired into the scaffolded quality testset:
 # most adopting READMEs don't meet the standard yet, so a package opts in
@@ -881,7 +881,7 @@ function test_readme_placeholders(
             @testset "$(pattern.pattern)" begin
                 found = [String(m.match) for m in eachmatch(pattern, body)]
                 for text in found
-                    @error "Unfilled README placeholder (#292)" file text
+                    @error "Unfilled README placeholder" file text
                 end
                 @test isempty(found)
             end
@@ -1230,8 +1230,8 @@ end
 
 # A bullet in the disfavoured feature-inventory form: a bold label followed by a
 # colon, in either placement of the colon (`**Label**: does X` or
-# `**Label:** does X`). #292's first requirement rules this out for the Why
-# section in favour of a sentence saying why a reader needs the package.
+# `**Label:** does X`). The Why section avoids this form in favour
+# of a sentence saying why a reader needs the package.
 const _BULLET_FEATURE_LABEL = r"""
 ^[-*+]\s+\*\*[^*]+\*\*\s*:   # **Label**: does X
 |
@@ -1252,7 +1252,7 @@ Assert the README's Why section is a short list of motivation sentences.
 
 `path` is a README file or the directory containing a `README.md`. The check
 reads the bullets under the Why (or Overview) heading, folding each bullet's
-wrapped continuation lines into it, and asserts three things (#292).
+wrapped continuation lines into it, and asserts three things.
 
   - No bullet opens with a bold label followed by a colon
     (`**Primary event censoring**: ...`). That form is a feature inventory; the
@@ -1298,7 +1298,7 @@ function test_readme_bullets(
             found = length(bullets)
             in_range = min_bullets <= found <= max_bullets
             in_range || @error(
-                "$label bullet count outside range (#292)",
+                "$label bullet count outside range",
                 found, min_bullets, max_bullets
             )
             @test in_range
@@ -1311,7 +1311,7 @@ function test_readme_bullets(
             for (line, text) in labelled
                 @error(
                     "$label bullet is a bold feature label rather than " *
-                        "a motivation sentence (#292)", line, text
+                        "a motivation sentence", line, text
                 )
             end
             @test isempty(labelled)
@@ -1325,7 +1325,7 @@ function test_readme_bullets(
             end
             for (line, sentences, text) in multi
                 @error(
-                    "$label bullet runs to more than one sentence (#292)",
+                    "$label bullet runs to more than one sentence",
                     line, sentences, text
                 )
             end
@@ -1383,7 +1383,7 @@ end
 _occurs_varinfo(t) = occursin("VarInfo", string(t))
 
 # Why JET should be skipped on this Julia, or `nothing` to run it. Pre-release
-# Julia and the experimental CI flag skip; a stable release never does (#563).
+# Julia and the experimental CI flag skip; a stable release never does.
 function _jet_skip_reason(;
         version::VersionNumber = VERSION,
         experimental::AbstractString = get(

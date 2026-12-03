@@ -184,10 +184,10 @@ A fix made once in the kit reaches every adopting package on its next sync.
 
 A sync converges the managed files and nothing else.
 Your README and the authored pages under `docs/src/` are package-owned, so
-prose describing the standard as it used to be survives every sync.
-This is the common way an adopting package ends up documenting something it no
-longer does: the kit moved the formatter to Runic, and a contributing guide
-still telling readers to run JuliaFormatter kept telling them so.
+prose describing an older version of the standard survives every sync.
+This is the common way an adopting package ends up documenting something it
+does not do. A contributing guide can keep telling readers to run
+JuliaFormatter after the standard moved to Runic.
 
 `update` scans that prose for names the standard has retired (the entries in
 `RETIRED_PATHS`, plus tools the standard has moved away from) and reports each

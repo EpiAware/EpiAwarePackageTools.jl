@@ -1,15 +1,13 @@
 # Compatibility shim for the scaffolded `test/runtests.jl` of packages that
 # adopted the kit before the managed `JuliaTestItems.toml`.
 #
-# `run_package_tests` used to be a transcription of `TestItemRunner.run_tests`
-# that reached into that package's internals to root discovery at `test/`
-# (#191). TestItemRunner 1.3 does that declaratively instead: the managed
+# TestItemRunner 1.3 roots discovery at `test/` declaratively: the managed
 # `JuliaTestItems.toml` at the package root scopes discovery to `test/**`, and
 # the VS Code extension reads the same file, so editor and `Pkg.test` agree.
 #
 # `test/runtests.jl` is package-owned — `update` writes it once and never
 # overwrites it — so an adopting package still calls this function after it
-# syncs. It now just forwards to TestItemRunner's public entry point, rooted at
+# syncs. It forwards to TestItemRunner's public entry point, rooted at
 # the package root so the config file and the default `using <Package>` import
 # both resolve. Removing it would break every existing adopter's suite.
 #
@@ -27,7 +25,7 @@ Run the `@testitem`s of the package whose `test/` tree is `testdir`.
 !!! warning "Deprecated"
     Call TestItemRunner's `@run_package_tests` directly instead. Discovery is
     scoped by the managed `JuliaTestItems.toml` at the package root, so this
-    function no longer does anything `@run_package_tests` does not:
+    function does nothing `@run_package_tests` does not:
 
     ```julia
     using TestItemRunner

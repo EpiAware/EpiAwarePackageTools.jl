@@ -3,16 +3,14 @@
 #src carries the `ad-backends` anchor. Lives under `docs/src/benchmarks/`
 #src with its own top-level "Benchmarks" nav group, alongside the
 #src performance-over-time page (when the package has one) — not nested
-#src inside Tutorials (#305, the shape EpiAwareADTools#28 asked for).
+#src inside Tutorials.
 #src
-#src There was a separate `ad-backends.jl` tutorial under Getting started
-#src carrying a support table and a how-to-choose narrative. It is retired:
-#src the support table duplicated the README's per-backend coverage badge
-#src row and this page's own per-backend scenario coverage, and the generic
-#src advice belongs to the ecosystem rather than to any one package
-#src (epiaware.github.io#28). Package pages across the org link to its
-#src `@ref ad-backends` anchor, so that anchor now lives on the "Choosing a
-#src backend" section below and must stay there.
+#src The page has no support table or how-to-choose narrative. A support
+#src table would duplicate the README's per-backend coverage badge row and
+#src this page's own per-backend scenario coverage, and generic advice
+#src belongs to the ecosystem rather than to any one package. Package pages
+#src across the org link to its `@ref ad-backends` anchor, which lives on
+#src the "Choosing a backend" section below and must stay there.
 #src
 #src Where the numbers come from is set by `AD_BENCHMARK_RESULTS`: unset, the
 #src page measures every (backend, scenario) pair itself; set, it reads the

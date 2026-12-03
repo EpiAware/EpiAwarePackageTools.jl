@@ -51,15 +51,15 @@ This is the same degradation the benchmark history page uses for its
 releases.
 A package with no header file gets the standard one.
 
-A header that still mentions `NEWS.md` predates this convention: it describes
-a file the page no longer renders, so the build warns, names the file, and
+A header that still mentions `NEWS.md` describes a file the page does not
+render, so the build warns, names the file, and
 uses the standard header instead.
 Rewriting that one file clears the warning.
 
 ## Packages with an existing NEWS.md
 
 A `NEWS.md` already in a repository is left alone.
-The kit no longer seeds one, reads one, or renders one, so the file is inert.
+The kit does not seed, read or render one, so the file is inert.
 Delete it once the published releases cover its contents, or keep it as a
 historical record.
 Either way, new entries go on the release.

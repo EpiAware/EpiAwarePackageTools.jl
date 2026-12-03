@@ -327,7 +327,7 @@ end
             @test !ispath(_dest(dir, "docs/src/getting-started"))
             # A fresh package is on the skeleton: nothing to migrate.
             @test _docs_layout_migration(dir) === nothing
-            @test !any(w -> occursin("#569", w), res.warnings)
+            @test !any(w -> occursin("still in the old layout", w), res.warnings)
             @test occursin(
                 "const TUTORIALS_SUBDIR = \"tutorials\"",
                 read(_dest(dir, "docs/docs_config.jl"), String)
@@ -525,7 +525,7 @@ end
             _legacy_pkg(dir)
             before = _snapshot(dir)
             local res
-            @test_logs (:warn, r"#569") match_mode = :any begin
+            @test_logs (:warn, r"still in the old layout") match_mode = :any begin
                 res = update(dir; ad = false, benchmarks = false)
             end
             # Nothing moved, deleted or rewritten, and no overview seeded.
@@ -551,7 +551,7 @@ end
                 l -> l == rendered || isfile(_dest(dir, "docs/src/" * l)),
                 leaves
             )
-            w = only(filter(m -> occursin("#569", m), res.warnings))
+            w = only(filter(m -> occursin("still in the old layout", m), res.warnings))
             for move in (
                     "docs/src/getting-started/index.md -> " *
                         "docs/src/tutorials/index.md",
@@ -593,7 +593,7 @@ end
             # A re-run says the same and still moves nothing.
             res2 = update(dir; ad = false, benchmarks = false)
             @test res2.pages == :unchanged
-            @test only(filter(m -> occursin("#569", m), res2.warnings)) == w
+            @test only(filter(m -> occursin("still in the old layout", m), res2.warnings)) == w
             @test _snapshot(dir) == before
         end
     end
@@ -664,7 +664,7 @@ end
             """
             write(cfg, text)
             res = update(dir; ad = false, benchmarks = false)
-            @test !any(w -> occursin("#569", w), res.warnings)
+            @test !any(w -> occursin("still in the old layout", w), res.warnings)
             @test _docs_layout_migration(dir) === nothing
             nav = Dict(include(_dest(dir, "docs/pages.jl")))
             @test nav["Tutorials"][1] == ("Overview" => "tutorials/index.md")
