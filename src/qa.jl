@@ -29,12 +29,15 @@ function test_doctest(mod::Module)
         "Documenter"
     )
     # A docstring `jldoctest` needs the package loaded. `build_docs` sets the
-    # same `DocTestSetup`; mirror it here, leaving a module's own setup alone.
-    if Base.invokelatest(Documenter.DocMeta.getdocmeta, mod, :DocTestSetup) ===
-            nothing
+    # same `DocTestSetup`; mirror it here, leaving any module that carries its
+    # own setup alone.
+    setup = Expr(:using, Expr(:., nameof(mod)))
+    for m in Base.invokelatest(Documenter.submodules, mod)
+        Base.invokelatest(Documenter.DocMeta.getdocmeta, m, :DocTestSetup) ===
+            nothing || continue
         Base.invokelatest(
-            Documenter.DocMeta.setdocmeta!, mod, :DocTestSetup,
-            Expr(:using, Expr(:., nameof(mod))); recursive = true, warn = false
+            Documenter.DocMeta.setdocmeta!, m, :DocTestSetup, setup;
+            recursive = false, warn = false
         )
     end
     # Bind `mod` into `Main` so `@meta CurrentModule` resolves under a
@@ -344,10 +347,23 @@ const _EXAMPLES_HEADING = r"^#+[ \t]*Examples?[ \t]*$"m
 const _EXAMPLE_FENCE = r"^[ \t]*```(?:jldoctest|julia)\b"m
 const _ATEXAMPLE_FENCE = r"^[ \t]*```@example\b"m
 
+# True when an `# Examples` section holds an example fence. The section ends at
+# the next heading, so a block under a later heading does not count. Lines
+# inside a fence are skipped, since a `# comment` there is not a heading.
 function _has_example(doc::AbstractString)
-    h = match(_EXAMPLES_HEADING, doc)
-    h === nothing && return false
-    return occursin(_EXAMPLE_FENCE, SubString(doc, h.offset))
+    in_section = false
+    in_fence = false
+    for line in eachline(IOBuffer(doc))
+        if occursin(r"^[ \t]*```", line)
+            if !in_fence && in_section && occursin(_EXAMPLE_FENCE, line)
+                return true
+            end
+            in_fence = !in_fence
+        elseif !in_fence && occursin(r"^#+[ \t]", line)
+            in_section = occursin(_EXAMPLES_HEADING, line)
+        end
+    end
+    return false
 end
 
 function _check_example(name, doc)

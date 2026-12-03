@@ -15,6 +15,7 @@ This page does not restate any of it.
 The README pitch and its equivalent on the getting-started overview page are what a user reads first, so they carry their own standard.
 The wording checks among them ([`test_readme_placeholders`](@ref), [`test_readme_prose`](@ref), [`test_readme_bullets`](@ref)) run in the managed quality testset by default.
 A package switches one off by setting `placeholders = false`, `prose = false` or `bullets = false` in the `readme` field of its `qa_config.jl`.
+A freshly scaffolded README fails the placeholders check until its placeholder text is filled in, which is intended.
 
 ### 1. The "Why" section is a list of motivation bullets
 

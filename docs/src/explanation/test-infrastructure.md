@@ -106,6 +106,9 @@ readme = (;
 
 The flags are `placeholders`, `prose` and `bullets`, each `true` when omitted.
 An older `qa_config.jl` with no flags gets all three checks.
+A freshly scaffolded README fails the placeholders check until its placeholder text is filled in.
+That is intended.
+The seeded skeleton already passes the bullets and prose checks.
 
 - Placeholders ([`test_readme_placeholders`](@ref)) fails when a README still
   carries the scaffold's unfilled placeholder text.

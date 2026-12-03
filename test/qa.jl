@@ -138,6 +138,29 @@
     f(x) = x
     end # module _ExAtExample
 
+    module _ExLaterHeading
+    export f
+    """
+        f(x)
+
+    Do a thing to `x`.
+
+    # Arguments
+      - `x`: the input.
+
+    # Examples
+
+    Call it.
+
+    # Notes
+
+    ```julia
+    f(1)
+    ```
+    """
+    f(x) = x
+    end # module _ExLaterHeading
+
     module _ExNoSection
     export f
     """
@@ -247,6 +270,8 @@
             @test check_flags(() -> test_docstring_format(_ExAtExample))
             # A fence outside an Examples section does not count.
             @test check_flags(() -> test_docstring_format(_ExNoSection))
+            # A fence under a later heading does not count either.
+            @test check_flags(() -> test_docstring_format(_ExLaterHeading))
             # Dropping the requirement drops the flag too.
             test_docstring_format(_ExAtExample; require_examples = false)
         end
@@ -285,14 +310,21 @@
                 pushfirst!(LOAD_PATH, dir)
                 return Base.require(Main, Symbol(name))
             end
-            ok = doc_pkg(
-                "DocOkPkg", "5a1b0c52-6f0e-4d8b-9a47-0b5c2f2a1e01", 4
-            )
-            bad = doc_pkg(
-                "DocBadPkg", "5a1b0c52-6f0e-4d8b-9a47-0b5c2f2a1e02", 5
-            )
-            @test !check_flags(() -> test_doctest(ok))
-            @test check_flags(() -> test_doctest(bad))
+            # Doctesting needs each package on `LOAD_PATH` while it runs, so
+            # restore the path once both cases are done.
+            load_path = copy(LOAD_PATH)
+            try
+                ok = doc_pkg(
+                    "DocOkPkg", "5a1b0c52-6f0e-4d8b-9a47-0b5c2f2a1e01", 4
+                )
+                bad = doc_pkg(
+                    "DocBadPkg", "5a1b0c52-6f0e-4d8b-9a47-0b5c2f2a1e02", 5
+                )
+                @test !check_flags(() -> test_doctest(ok))
+                @test check_flags(() -> test_doctest(bad))
+            finally
+                copy!(LOAD_PATH, load_path)
+            end
         end
 
         @testset "_docstring_content skips @template directives" begin
@@ -744,6 +776,10 @@
             mktempdir() do dir
                 write(joinpath(dir, "README.md"), fresh)
                 @test check_flags(() -> test_readme_placeholders(dir))
+                # The skeleton fails only the placeholder check, so a fresh
+                # scaffold needs no other README edit to pass the others.
+                @test !check_flags(() -> test_readme_bullets(dir))
+                @test !check_flags(() -> test_readme_prose(dir))
             end
 
             filled = replace(
