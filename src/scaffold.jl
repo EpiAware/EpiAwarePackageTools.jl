@@ -1268,6 +1268,13 @@ into a template:
     renders nothing, leaving the thread count unset. Survives a resync as above.
     The reusable ref the caller is pinned to must declare a `julia_threads`
     input.
+  - `ad_julia_versions` — an optional list of Julia versions for the managed
+    `ad.yaml` caller, as a vector of strings or a single string, for example
+    `["1", "lts"]`. Each backend then runs on each version, with coverage
+    from the first. Default `nothing` renders nothing, so the reusable's own
+    default (Julia `1`) applies. Survives a resync as above.
+    The reusable ref the caller is pinned to must declare a `julia_versions`
+    input.
   - `benchmark_julia_version` — the Julia version the managed benchmark
     workflows run on (`BENCHMARK_JULIA_VERSION`). Default `"1"`, or the value
     committed in the workflow.
@@ -1331,6 +1338,9 @@ function scaffold_inputs(
         downgrade_timeout::Union{Nothing, Integer} = nothing,
         test_julia_threads::Union{Nothing, Integer, AbstractString} = nothing,
         ad_julia_threads::Union{Nothing, Integer, AbstractString} = nothing,
+        ad_julia_versions::Union{
+            Nothing, AbstractString, AbstractVector{<:AbstractString},
+        } = nothing,
         benchmark_julia_version::Union{Nothing, AbstractString} = nothing,
         benchmark_threads::Union{Nothing, Integer} = nothing,
         benchmark_layout::Union{Nothing, AbstractString} = nothing,
@@ -1463,6 +1473,7 @@ function scaffold_inputs(
         DOWNGRADE_TIMEOUT_LINE = _downgrade_timeout_line(downgrade_timeout),
         TEST_JULIA_THREADS_LINE = _julia_threads_line(test_julia_threads),
         AD_JULIA_THREADS_LINE = _julia_threads_line(ad_julia_threads),
+        AD_JULIA_VERSIONS_LINE = _ad_julia_versions_line(ad_julia_versions),
         AD_SHARDS_LINE = _ad_shards_line(ad_shard_map),
         DOI = resolved_doi, ZENODO_BADGE = resolved_zenodo,
         TUTORIALS_SUBDIR = tutorials_subdir, AD_BUILD_COUNT = ad_build_count,
@@ -5174,6 +5185,28 @@ function _julia_threads_line(threads::Union{Nothing, Integer, AbstractString})
         "julia_threads must be a positive integer or `auto`, got " * repr(str)
     )
     return string("      julia_threads: '", str, "'\n")
+end
+
+# The optional `julia_versions:` input on the managed `ad.yaml` caller, a JSON
+# list of version strings in the reusable. Empty unless set, so the reusable's
+# own default applies. A single string is one version.
+function _ad_julia_versions_line(
+        versions::Union{
+            Nothing, AbstractString, AbstractVector{<:AbstractString},
+        }
+    )
+    versions === nothing && return ""
+    list = versions isa AbstractString ? [versions] : collect(versions)
+    stripped = String[strip(v) for v in list]
+    ok = !isempty(stripped) && all(!isempty, stripped) &&
+        all(v -> occursin(r"^[\w.+-]+$", v), stripped) &&
+        allunique(stripped)
+    ok || error(
+        "ad_julia_versions must be a non-empty list of distinct Julia " *
+            "version strings such as [\"1\", \"lts\"], got " * repr(versions)
+    )
+    json = join((string("\"", v, "\"") for v in stripped), ",")
+    return string("      julia_versions: '[", json, "]'\n")
 end
 
 # The opt-in `downgrade-compat` caller job spliced into `test.yaml` after the

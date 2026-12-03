@@ -7656,3 +7656,51 @@ end
         )
     end
 end
+
+@testitem "workflow templates: ad_julia_versions sets the AD Julia versions" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update, _ad_julia_versions_line
+    _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
+
+    # Unset renders nothing, so the reusable's own default applies.
+    @test _ad_julia_versions_line(nothing) == ""
+    @test _ad_julia_versions_line(["1", "lts"]) ==
+        "      julia_versions: '[\"1\",\"lts\"]'\n"
+    # A single string is one version.
+    @test _ad_julia_versions_line("pre") ==
+        "      julia_versions: '[\"pre\"]'\n"
+    @test_throws ErrorException _ad_julia_versions_line(String[])
+    @test_throws ErrorException _ad_julia_versions_line([""])
+    @test_throws ErrorException _ad_julia_versions_line(["1", "1"])
+    @test_throws ErrorException _ad_julia_versions_line(["1'"])
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        ad_path = _dest(dir, ".github/workflows/ad.yaml")
+        scaffold(dir; ad = true)
+        @test !occursin("julia_versions", read(ad_path, String))
+        scaffold(dir; force = true, ad = true, ad_julia_versions = ["1", "lts"])
+        ad = read(ad_path, String)
+        @test occursin("backends:", ad)
+        @test occursin(
+            "      julia_versions: '[\"1\",\"lts\"]'\n    secrets:", ad
+        )
+        # A bare resync keeps it.
+        update(dir)
+        @test occursin(
+            "julia_versions: '[\"1\",\"lts\"]'", read(ad_path, String)
+        )
+        @test_throws ErrorException scaffold_inputs(
+            dir; ad_julia_versions = String[]
+        )
+        @test_throws TypeError scaffold_inputs(
+            dir; ad_julia_versions = [1]
+        )
+    end
+end
