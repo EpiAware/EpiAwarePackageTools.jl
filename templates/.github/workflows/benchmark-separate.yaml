@@ -45,6 +45,9 @@ permissions:
 env:
   BENCHMARK_JULIA_VERSION: '{{BENCHMARK_JULIA_VERSION}}'
   JULIA_NUM_THREADS: '{{BENCHMARK_THREADS}}'
+  # Marks this layout so `update` keeps it. Without it the interleaved
+  # layout is the default.
+  BENCHMARK_LAYOUT: separate
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

@@ -43,6 +43,8 @@ env:
   JULIA_NUM_THREADS: '{{BENCHMARK_THREADS}}'
   BENCHMARK_HISTORY_TAGS: {{BENCHMARK_HISTORY_TAGS}}
   BENCHMARK_SPLIT: {{BENCHMARK_SPLIT}}
+  # Part of every cache key. Bump it to discard all cached results.
+  BENCHMARK_CACHE_EPOCH: 1
 
 jobs:
   # The grid: the revisions (the newest tags plus the pushed commit) and the
@@ -110,7 +112,7 @@ jobs:
             echo "revs=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
           fi
           if [ "$BENCHMARK_SPLIT" = "none" ]; then
-            echo 'matrix={"include":[{"group":"","slug":"all"}]}' \
+            echo 'matrix={"include":[{"group":"","slug":"all","load":true}]}' \
               >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -120,11 +122,14 @@ jobs:
             Pkg.instantiate()
             using BenchmarkTools
             include("benchmark/benchmarks.jl")
+            # The first cell also measures the load time, which no group owns.
             cells = [
                 "{\"group\":\"$(escape_string(string(k)))\"," *
-                "\"slug\":\"$(replace(string(k), r"[^A-Za-z0-9]+" => "_"))\"}"
-                for k in keys(SUITE)]
-            isempty(cells) && push!(cells, "{\"group\":\"\",\"slug\":\"all\"}")
+                "\"slug\":\"$(replace(string(k), r"[^A-Za-z0-9]+" => "_"))\"," *
+                "\"load\":$(i == 1)}"
+                for (i, k) in enumerate(keys(SUITE))]
+            isempty(cells) && push!(
+                cells, "{\"group\":\"\",\"slug\":\"all\",\"load\":true}")
             open(ENV["GITHUB_OUTPUT"], "a") do io
                 println(io, "matrix={\"include\":[", join(cells, ","), "]}")
             end'
@@ -153,17 +158,18 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: julia-actions/setup-julia@v3
+        id: setup-julia
+        with:
+          version: ${{ env.BENCHMARK_JULIA_VERSION }}
+
       - name: Restore cached results
         uses: actions/cache@v4
         with:
           path: results
-          key: bench-${{ matrix.slug }}-${{ env.BENCHMARK_JULIA_VERSION }}-${{ env.JULIA_NUM_THREADS }}-${{ hashFiles('benchmark/**', 'test/ADFixtures/**') }}-${{ github.sha }}
+          key: bench-${{ env.BENCHMARK_CACHE_EPOCH }}-${{ matrix.slug }}-${{ steps.setup-julia.outputs.julia-version }}-${{ env.JULIA_NUM_THREADS }}-${{ hashFiles('benchmark/**', 'test/ADFixtures/**') }}-${{ github.sha }}
           restore-keys: |
-            bench-${{ matrix.slug }}-${{ env.BENCHMARK_JULIA_VERSION }}-${{ env.JULIA_NUM_THREADS }}-${{ hashFiles('benchmark/**', 'test/ADFixtures/**') }}-
-
-      - uses: julia-actions/setup-julia@v3
-        with:
-          version: ${{ env.BENCHMARK_JULIA_VERSION }}
+            bench-${{ env.BENCHMARK_CACHE_EPOCH }}-${{ matrix.slug }}-${{ steps.setup-julia.outputs.julia-version }}-${{ env.JULIA_NUM_THREADS }}-${{ hashFiles('benchmark/**', 'test/ADFixtures/**') }}-
 
       - uses: julia-actions/cache@v3
 
@@ -209,8 +215,8 @@ jobs:
 
       # benchpkg benchmarks each revision against benchmark/benchmarks.jl.
       # --bench-on pins the benchmark script to HEAD so older revs are
-      # measured with the current suite definition. --tune re-tunes
-      # parameters per run to quieten noise on shared runners. --url points
+      # measured with the current suite definition, whose own parameters
+      # set the budget. --url points
       # benchpkg at this repo directly so it resolves an unregistered
       # package (#125); harmless once registered. --filter keeps this job's
       # group.
@@ -227,6 +233,7 @@ jobs:
         env:
           REVS: ${{ needs.revs.outputs.revs }}
           GROUP: ${{ matrix.group }}
+          LOAD: ${{ matrix.load }}
         run: |
           mkdir -p results
           for f in results/*.json; do
@@ -257,13 +264,19 @@ jobs:
             else
               echo "no test/ADFixtures to stage"
             fi
+            filter=""
+            if [ -n "$GROUP" ]; then
+              filter="/$GROUP/,/$GROUP"
+              if [ "$LOAD" = "true" ]; then
+                filter="$filter,time_to_load"
+              fi
+            fi
             benchpkg {{PACKAGE}} \
               --url="https://github.com/${{ github.repository }}" \
               --rev="$rev" \
               --bench-on="${{ github.sha }}" \
               --output-dir=results \
-              ${GROUP:+--filter="$GROUP"} \
-              --tune
+              ${filter:+--filter="$filter"}
           done
 
       - uses: actions/upload-artifact@v7

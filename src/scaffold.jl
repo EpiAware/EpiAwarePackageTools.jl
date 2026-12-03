@@ -5082,14 +5082,14 @@ function _detect_bench_setting(target_dir::AbstractString, rx::Regex)
     return nothing
 end
 
-# The layout of the committed `benchmark.yaml`: the interleaved one carries
-# `BENCHMARK_ROUNDS`, the separate-jobs one does not. No file means the
-# default.
+# The layout of the committed `benchmark.yaml`. Only the separate-jobs layout
+# is marked (`BENCHMARK_LAYOUT: separate`), so a file from before the option
+# existed, and a missing file, both get the default interleaved layout.
 function _detect_benchmark_layout(target_dir::AbstractString)
     f = joinpath(target_dir, ".github", "workflows", "benchmark.yaml")
     isfile(f) || return "interleaved"
-    return occursin(r"(?m)^  BENCHMARK_ROUNDS: \d+", read(f, String)) ?
-        "interleaved" : "separate"
+    return occursin(r"(?m)^  BENCHMARK_LAYOUT: separate\b", read(f, String)) ?
+        "separate" : "interleaved"
 end
 
 function _benchmark_options(
