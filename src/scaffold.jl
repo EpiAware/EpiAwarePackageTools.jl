@@ -5013,7 +5013,7 @@ function _detect_bench_setting(target_dir::AbstractString, rx::Regex)
         f = joinpath(target_dir, ".github", "workflows", name)
         isfile(f) || continue
         m = match(rx, read(f, String))
-        m === nothing || return String(m.captures[1])
+        m === nothing || return String(something(m.captures[1]))
     end
     return nothing
 end
