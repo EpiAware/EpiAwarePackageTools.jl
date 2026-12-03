@@ -112,7 +112,7 @@ jobs:
             echo "revs=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
           fi
           if [ "$BENCHMARK_SPLIT" = "none" ]; then
-            echo 'matrix={"include":[{"group":"","slug":"all","load":true}]}' \
+            echo 'matrix={"include":[{"group":"","backend":"","slug":"all","load":true}]}' \
               >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -122,14 +122,29 @@ jobs:
             Pkg.instantiate()
             using BenchmarkTools
             include("benchmark/benchmarks.jl")
+            # One cell per group, and one per backend in "AD gradients".
             # The first cell also measures the load time, which no group owns.
-            cells = [
-                "{\"group\":\"$(escape_string(string(k)))\"," *
-                "\"slug\":\"$(replace(string(k), r"[^A-Za-z0-9]+" => "_"))\"," *
-                "\"load\":$(i == 1)}"
-                for (i, k) in enumerate(keys(SUITE))]
-            isempty(cells) && push!(
-                cells, "{\"group\":\"\",\"slug\":\"all\",\"load\":true}")
+            slug(s) = replace(s, r"[^A-Za-z0-9]+" => "_")
+            cell(g, b, load) = "{\"group\":\"$(escape_string(g))\"," *
+                "\"backend\":\"$(escape_string(b))\"," *
+                "\"slug\":\"$(slug(isempty(b) ? g : g * "_" * b))\"," *
+                "\"load\":$(load)}"
+            cells = String[]
+            for k in keys(SUITE)
+                g = string(k)
+                bs = Set{String}()
+                if g == "AD gradients"
+                    for scen in values(SUITE[k])
+                        scen isa BenchmarkGroup || continue
+                        union!(bs, string.(keys(scen)))
+                    end
+                end
+                for b in (isempty(bs) ? [""] : sort!(collect(bs)))
+                    push!(cells, cell(g, b, isempty(cells)))
+                end
+            end
+            isempty(cells) && push!(cells,
+                "{\"group\":\"\",\"backend\":\"\",\"slug\":\"all\",\"load\":true}")
             open(ENV["GITHUB_OUTPUT"], "a") do io
                 println(io, "matrix={\"include\":[", join(cells, ","), "]}")
             end'
@@ -234,6 +249,8 @@ jobs:
           REVS: ${{ needs.revs.outputs.revs }}
           GROUP: ${{ matrix.group }}
           LOAD: ${{ matrix.load }}
+          # The seeded suite prepares only this AD backend when it is set.
+          BENCHMARK_AD_BACKEND: ${{ matrix.backend }}
         run: |
           mkdir -p results
           for f in results/*.json; do

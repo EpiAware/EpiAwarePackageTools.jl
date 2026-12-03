@@ -580,17 +580,15 @@ const WORKFLOWS_ORG = "EpiAware"
 # The single source of truth for the Runic bound, feeding the
 # `.pre-commit-config.yaml` hook `additional_dependencies` spec, the
 # `runic_version` input the `pre-commit.yaml` caller passes to
-# `runic-check.yml`, and the Runic compat entry of the test environment and
-# of the isolated `test/formatter` environment.
+# `runic-check.yml`, and the Runic compat entry of the isolated
+# `test/formatter` environment, the only environment that runs Runic.
 #
 # A floor, not an exact pin: the release whose style the managed trees carry.
 # Every environment resolves the newest Runic at or above it, so a Runic
-# release reaches every package without a lockstep bump of four files in
+# release reaches every package without a lockstep bump of three files in
 # every repo, and Dependabot has nothing to move in the formatter
-# environment. The downgrade job floors the test environment to exactly this
-# release, so the floor has to be one that formats the trees the way they
-# are committed. A Runic release that changes layout therefore moves the
-# floor here, alongside the reformat that goes with it.
+# environment. A Runic release that changes layout moves the floor here,
+# alongside the reformat that goes with it.
 #
 # The cost is that two environments built at different times around such a
 # release can hold different Runic versions, so one check disagrees with the
@@ -2818,7 +2816,11 @@ function _ad_bench_suite(ad::Bool)
             broken = Set(ADFixtures.broken_scenario_names())
             per_backend = ADFixtures.backend_broken_scenarios()
             skipped = ADFixtures.backend_skip_scenarios()
+            # The benchmark workflows give each backend its own runner and
+            # name it here, so the other backends are never prepared.
+            only = get(ENV, "BENCHMARK_AD_BACKEND", "")
             for entry in ADFixtures.backends()
+                isempty(only) || entry.name == only || continue
                 excluded = union(
                     broken,
                     get(per_backend, entry.name, Set{String}()),
@@ -6247,7 +6249,7 @@ function scaffold(
 end
 
 """
-    update(target_dir; ad = true, benchmarks = nothing,
+    update(target_dir; ad = nothing, benchmarks = nothing,
         downgrade_compat = nothing, unregistered_sources = nothing,
         freshen_reusable_refs = false, kwargs...)
 
@@ -6275,8 +6277,7 @@ cannot be left to its default by a package hosted elsewhere, so the managed
 the shared `EpiAware/.github` template-sync reusable, which re-passes it. Scaffold a package outside the EpiAware
 org with `org = "<owner>"` and every later sync keeps that owner.
 
-`ad` must match the value the package was scaffolded with (default `true`).
-`benchmarks`, `downgrade_compat` and `unregistered_sources` all default to
+`ad`, `benchmarks`, `downgrade_compat` and `unregistered_sources` all default to
 `nothing`, detecting the package's current state from the committed workflows
 and environments so a resync preserves an adopter's opt-in rather than
 stripping it, or reintroducing a job the package deliberately removed.
@@ -6352,13 +6353,14 @@ missing `docs/pages.jl` (e.g. deleted by hand) is written fresh rather than
 left absent, self-healing rather than requiring a full `scaffold` re-run.
 """
 function update(
-        target_dir::AbstractString; ad::Bool = true,
+        target_dir::AbstractString; ad::Union{Nothing, Bool} = nothing,
         benchmarks::Union{Nothing, Bool} = nothing,
         downgrade_compat::Union{Nothing, Bool} = nothing,
         unregistered_sources::Union{Nothing, Bool} = nothing,
         freshen_reusable_refs::Bool = false, ref_source = nothing, kwargs...
     )
     inputs = scaffold_inputs(target_dir; kwargs...)
+    ad = ad === nothing ? _detect_ad(target_dir) : ad
     bench = benchmarks === nothing ? _detect_benchmarks(target_dir) : benchmarks
     dg = downgrade_compat === nothing ?
         _detect_downgrade_compat(target_dir) : downgrade_compat
@@ -6371,6 +6373,11 @@ function update(
         freshen_reusable_refs = freshen_reusable_refs, ref_source = ref_source
     )
 end
+
+# Whether the package runs the AD harness: its managed `ad.yaml` is committed.
+# A bare `update` keeps that choice rather than turning AD on.
+_detect_ad(target_dir::AbstractString) =
+    isfile(joinpath(target_dir, ".github", "workflows", "ad.yaml"))
 
 """
     scaffold_update

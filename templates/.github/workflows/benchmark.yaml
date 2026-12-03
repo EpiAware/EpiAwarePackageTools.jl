@@ -117,7 +117,7 @@ jobs:
         id: groups
         run: |
           if [ "$BENCHMARK_SPLIT" = "none" ]; then
-            echo 'matrix={"include":[{"group":"","slug":"all"}]}' \
+            echo 'matrix={"include":[{"group":"","backend":"","slug":"all"}]}' \
               >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -127,11 +127,29 @@ jobs:
             Pkg.instantiate()
             using BenchmarkTools
             include("benchmark/benchmarks.jl")
-            cells = [
-                "{\"group\":\"$(escape_string(string(k)))\"," *
-                "\"slug\":\"$(replace(string(k), r"[^A-Za-z0-9]+" => "_"))\"}"
-                for k in keys(SUITE)]
-            isempty(cells) && push!(cells, "{\"group\":\"\",\"slug\":\"all\"}")
+            # One cell per group, and one per backend in "AD gradients".
+            slug(s) = replace(s, r"[^A-Za-z0-9]+" => "_")
+            cell(g, b) = "{\"group\":\"$(escape_string(g))\"," *
+                "\"backend\":\"$(escape_string(b))\"," *
+                "\"slug\":\"$(slug(isempty(b) ? g : g * "_" * b))\"}"
+            cells = String[]
+            for k in keys(SUITE)
+                g = string(k)
+                bs = Set{String}()
+                if g == "AD gradients"
+                    for scen in values(SUITE[k])
+                        scen isa BenchmarkGroup || continue
+                        union!(bs, string.(keys(scen)))
+                    end
+                end
+                if isempty(bs)
+                    push!(cells, cell(g, ""))
+                else
+                    append!(cells, [cell(g, b) for b in sort!(collect(bs))])
+                end
+            end
+            isempty(cells) && push!(cells,
+                "{\"group\":\"\",\"backend\":\"\",\"slug\":\"all\"}")
             open(ENV["GITHUB_OUTPUT"], "a") do io
                 println(io, "matrix={\"include\":[", join(cells, ","), "]}")
             end'
@@ -146,6 +164,7 @@ jobs:
       matrix: ${{ fromJSON(needs.groups.outputs.matrix) }}
     env:
       BENCHMARK_GROUP: ${{ matrix.group }}
+      BENCHMARK_AD_BACKEND: ${{ matrix.backend }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -226,6 +245,16 @@ jobs:
                   if !isempty(group)
                       suite = BenchmarkGroup()
                       haskey(SUITE, group) && (suite[group] = SUITE[group])
+                  end
+                  # A suite that ignores BENCHMARK_AD_BACKEND is pruned here.
+                  backend = get(ENV, "BENCHMARK_AD_BACKEND", "")
+                  if !isempty(backend) && haskey(suite, "AD gradients")
+                      for scen in values(suite["AD gradients"])
+                          scen isa BenchmarkGroup || continue
+                          for b in collect(keys(scen))
+                              string(b) == backend || delete!(scen, b)
+                          end
+                      end
                   end
                   results = run(suite; verbose = true, seconds = 1)
                   BenchmarkTools.save(ARGS[1], results)' \

@@ -249,6 +249,22 @@
             end
         end
 
+        @testset "a bare update keeps the committed AD choice" begin
+            mktempdir() do dir
+                _fake_pkg(dir; name = "NoAD")
+                scaffold(dir; ad = false)
+                update(dir)
+                @test !isfile(_dest(dir, ".github/workflows/ad.yaml"))
+                @test !isdir(joinpath(dir, "test", "ad"))
+            end
+            mktempdir() do dir
+                _fake_pkg(dir; name = "WithAD")
+                scaffold(dir)
+                update(dir)
+                @test isfile(_dest(dir, ".github/workflows/ad.yaml"))
+            end
+        end
+
         @testset "formatter version is single-sourced (#114)" begin
             mktempdir() do dir
                 _fake_pkg(dir; name = "FmtPkg")
@@ -288,11 +304,10 @@
                 # A caret bound, so the environment floats above the floor.
                 @test !occursin("Runic = \"=", fmt)
                 @test !occursin("{{", fmt)
-                # The test environment carries the same floor: the downgrade
-                # job floors it to exactly this release, which has to format
-                # the managed trees the way they are committed.
+                # Formatting runs only in test/formatter, so the shared test
+                # environment carries no second Runic pin.
                 tp = read(_dest(dir, "test/Project.toml"), String)
-                @test occursin("Runic = \"$ver\"", tp)
+                @test !occursin("Runic", tp)
                 @test !occursin("{{", tp)
             end
         end
