@@ -47,14 +47,7 @@ const QA_CONFIG = (
     # `test_readme_prose`, `test_readme_bullets`) run by default. Switch one
     # off deliberately, with a comment saying why, by adding
     # `placeholders = false`, `prose = false` or `bullets = false` here.
-    readme = (;
-        path = joinpath(@__DIR__, "..", ".."),
-        # The README's Why section is a bold-label feature inventory and
-        # uses the banned word "harness". Both wait on a README rewrite,
-        # which is outside this change.
-        bullets = false,
-        prose = false,
-    ),
+    readme = (; path = joinpath(@__DIR__, "..", "..")),
 
     # Package extensions to ambiguity-check. Each entry:
     #   (; name = :MyPkgSomeTriggerExt,
