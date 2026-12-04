@@ -36,6 +36,33 @@
     end
 end
 
+@testitem "min_merge works when BenchmarkTools is loaded lazily" begin
+    using Test
+    using BenchmarkTools
+
+    # The compare job loads only the kit, so the kit loads BenchmarkTools
+    # itself, in a newer world than the calling code.
+    mktempdir() do dir
+        files = map(1:2) do i
+            g = BenchmarkGroup()
+            g["x"] = BenchmarkTools.Trial(BenchmarkTools.Parameters())
+            push!(g["x"], 10.0 * i, 0.0, 0, 0)
+            f = joinpath(dir, "$i.json")
+            BenchmarkTools.save(f, g)
+            f
+        end
+        out = joinpath(dir, "out.json")
+        script = """
+        using EpiAwarePackageTools.Benchmarks: min_merge
+        min_merge($(repr(out)), $(repr(files)))
+        """
+        cmd = `$(Base.julia_cmd()) --startup-file=no
+            --project=$(Base.active_project()) -e $script`
+        @test success(pipeline(cmd; stderr = devnull))
+        @test minimum(BenchmarkTools.load(out)[1]["x"]).time == 10.0
+    end
+end
+
 @testitem "benchmark workflow options default and survive update" begin
     using Test
     using EpiAwarePackageTools

@@ -812,6 +812,15 @@ const KIT_UUID = "7aaea248-0d11-4a0d-a7dc-86da30abb951"
 # ever comes to depend on a new binding from a job that actually runs.
 const KIT_COMPAT = "0.4, 0.5"
 
+# The release series of the running kit, such as "0.5". A managed workflow
+# that loads the kit installs the newest registered release in this series,
+# so a patch release reaches adopters without a sync and nothing runs the
+# kit's unreleased `main`.
+function _kit_series()
+    v = something(pkgversion(@__MODULE__))
+    return string(v.major, ".", v.minor)
+end
+
 # The SPDX licence identifiers a package may select, each backed by a bundled
 # `templates/LICENSE.<spdx>` file carrying `{{YEAR}}`/`{{HOLDER}}` placeholders.
 # An explicit set, not any SPDX identifier: adding one is a decision about what
@@ -1506,6 +1515,7 @@ function scaffold_inputs(
         KIT_DEP_LINE = kit_dep, KIT_COMPAT_LINE = kit_compat,
         AD_ENV_COMPAT_SECTION = _ad_compat_section(ad_bs, ad_test_extra),
         ADFIXTURES_COMPAT_SECTION = _ad_compat_section(ad_bs),
+        KIT_SERIES = _kit_series(),
         RUNIC_VERSION = _RUNIC_VERSION,
         RUNIC_PRE_COMMIT_REV = _RUNIC_PRE_COMMIT_REV,
         # The `tests.yml` caller's Julia matrix, the reusable's own default.
