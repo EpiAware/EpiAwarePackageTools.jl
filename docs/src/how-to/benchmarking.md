@@ -108,6 +108,38 @@ Without `Plots` the plot becomes an `@info` note and the rest of the page still 
 
 :::
 
+### A scheduled tier for a slow grid
+
+A grid too slow for every push can run once a day instead.
+Name it as an extra tier.
+
+```julia
+update("."; benchmark_history_tiers = ["full"])
+```
+
+`benchmark-history.yaml` then times the `full` tier on a daily schedule, on the newest commit of `main` only.
+Pull requests and pushes never run it.
+Read `BENCHMARK_TIER` in `benchmark/benchmarks.jl` to add the slow part of the grid.
+It is empty for the default tier and `"full"` on the schedule.
+
+To have the AD comparison page read the tier, set `const AD_BENCHMARK_TIER = "full"` in `docs/docs_config.jl`.
+
+::: details Where a tier's results go
+
+The default tier writes `history/results/` as before.
+Each extra tier writes `history/tiers/<tier>/results/`, with `latest.json` and the file for the revision it timed.
+Neither run touches the other's files, so the AD comparison page always reads the tier it names.
+A scheduled run has its own concurrency group, so a long tier does not hold up a push.
+
+`EpiAwarePackageTools.DocsBuild.published_benchmark_results` reads one revision's file from the branch, for either tier.
+`load_ad_benchmarks` takes `scenarios` to keep only some scenarios, such as the registry's.
+
+The step that lists the benchmark groups sets `BENCHMARK_LIST_ONLY=true`.
+The seeded suite then adds a placeholder for each gradient rather than preparing it.
+A suite of your own can do the same.
+
+:::
+
 ### Unregistered `[sources]` dependencies
 
 Both workflows handle dependencies pinned by git url and revision in `[sources]` because they are not yet registered.
