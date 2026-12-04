@@ -3694,6 +3694,21 @@
             end
         end
 
+        @testset "no managed workflow installs the kit from git" begin
+            mktempdir() do dir
+                _fake_pkg(dir; name = "Wombat")
+                scaffold(dir; ad = true, benchmarks = true)
+                series = EpiAwarePackageTools._kit_series()
+                for f in readdir(joinpath(dir, ".github", "workflows"); join = true)
+                    txt = read(f, String)
+                    @test !occursin("EpiAwarePackageTools.jl\",", txt)
+                    @test !occursin("{{KIT_SERIES}}", txt)
+                end
+                bench = read(_dest(dir, ".github/workflows/benchmark.yaml"), String)
+                @test occursin("version = \"$series\"", bench)
+            end
+        end
+
         @testset "update keeps a Dependabot-widened compat bound" begin
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")
@@ -5010,8 +5025,8 @@
         end
 
         @testset "kit self-install stays at EpiAware for any org" begin
-            # The benchmark workflows install the kit itself, which lives at EpiAware/EpiAwarePackageTools.jl
-            # whatever org the adopting package lives in.
+            # The benchmark workflows install the kit's registered release,
+            # never a fork named after the adopting package's org.
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")
                 scaffold(dir; org = "seabbs", benchmarks = true)
@@ -5020,10 +5035,7 @@
                         ".github/workflows/benchmark-history.yaml",
                     )
                     txt = read(_dest(dir, f), String)
-                    @test occursin(
-                        "https://github.com/EpiAware/EpiAwarePackageTools.jl",
-                        txt
-                    )
+                    @test occursin("name = \"EpiAwarePackageTools\"", txt)
                     @test !occursin(
                         "github.com/seabbs/EpiAwarePackageTools", txt
                     )
