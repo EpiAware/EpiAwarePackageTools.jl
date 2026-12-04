@@ -56,7 +56,7 @@ Then read [Contributing](contributing.md).
 ## Working on the kit
 
 The kit's own files follow the same standard it writes into other packages.
-Three things differ from an ordinary package.
+Two things differ from an ordinary package.
 
 `templates/` holds the files `scaffold` and `update` write into a package.
 A `{{PLACEHOLDER}}` in a template is filled from the package's inputs, so a template `.jl` file is not valid Julia until it is rendered.
@@ -65,9 +65,3 @@ A `{{PLACEHOLDER}}` in a template is filled from the package's inputs, so a temp
 The kit is also scaffolded onto itself.
 After changing a template, run `EpiAwarePackageTools.update(".")` from the repository root and commit what it changes.
 CI fails when the kit's own copies drift from its templates.
-
-When you work in a worktree under `worktrees/`, filter on its path so only its own test items run.
-
-```sh
-julia --project=test -e 'using TestItemRunner; @run_package_tests filter = ti -> occursin("worktrees/my-branch/test/", ti.filename)'
-```

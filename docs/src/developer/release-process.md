@@ -44,5 +44,3 @@ The Version PR Reaper closes it once `main` reaches or passes that version.
 | Release Nudge | Weekly, or a manual run | Opens a `release-nudge` issue while `main` has unreleased changes |
 
 :::
-
-_This page is kept in sync by EpiAwarePackageTools._
