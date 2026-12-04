@@ -188,6 +188,36 @@
             @test byname("erroring", "ReverseDiff").status == :error
         end
 
+        @testset "a wrong small coordinate fails by default" begin
+            # One large coordinate used to hide a 50% error in a small one.
+            θ = [100.0, 1.0]
+            ref = [2.0e4, 1.0]
+            f_big(θ) = θ[1]^2 + 0.75 * θ[2]^2
+            s_hidden = DIT.Scenario{:gradient, :out}(
+                f_big, θ; name = "hidden", res1 = ref .* [0.01, 1.0]
+            )
+            hid_reg = (
+                scenarios = (; with_reference = true) -> [s_hidden],
+                backends = () -> [
+                    (name = "ForwardDiff", backend = AutoForwardDiff()),
+                ],
+            )
+            @test only(run_selected(hid_reg; verbose = false)).status ==
+                :mismatch
+            # A package can loosen the tolerance, per backend or for all.
+            loose = (; rtol = 0.5, atol = 1.0e-6)
+            for tol in (loose, Dict("ForwardDiff" => loose))
+                tol_reg = merge(hid_reg, (gradient_tolerance = () -> tol,))
+                @test only(run_selected(tol_reg; verbose = false)).status ==
+                    :pass
+            end
+            # An explicit keyword wins over the registry.
+            tol_reg = merge(hid_reg, (gradient_tolerance = () -> loose,))
+            @test only(
+                run_selected(tol_reg; rtol = 1.0e-6, verbose = false)
+            ).status == :mismatch
+        end
+
         @testset "prepares at zero(x), then evaluates at x (#568)" begin
             seen = Vector{Vector{Float64}}()
             f_rec = θ -> (push!(seen, copy(ReverseDiff.value(θ))); sum(abs2, θ))
