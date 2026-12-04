@@ -362,6 +362,9 @@ jobs:
   # single job would have, so the published folder is unchanged.
   history:
     needs: [revs, bench]
+    # One failed cell must not cost every other backend its numbers: merge
+    # the cells that finished and warn about the rest below.
+    if: ${{ !cancelled() && needs.revs.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -376,6 +379,17 @@ jobs:
         with:
           pattern: bench-*
           path: cells
+
+      # A failed cell uploads nothing, so its numbers are missing from this
+      # run. Name each one rather than publish the gap silently.
+      - name: Warn about missing cells
+        env:
+          MATRIX: ${{ needs.revs.outputs.matrix }}
+        run: |
+          for slug in $(jq -r '.include[].slug' <<< "$MATRIX"); do
+            [ -d "cells/bench-$slug" ] ||
+              echo "::warning::benchmark cell $slug produced no results"
+          done
 
       - name: Install AirspeedVelocity
         run: |
