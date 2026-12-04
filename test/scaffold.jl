@@ -7959,7 +7959,7 @@ end
                 wf
             )
             @test !occursin(r"(?m)^  pull_request:", wf)
-            m = match(r"(?ms)^permissions:\n((?:  .*\n)+)", wf)
+            m = match(r"(?m)^permissions:\n((?:  .*\n)+)", wf)
             @test m !== nothing
             perms = sort(strip.(split(strip(m.captures[1]), '\n')))
             @test perms == ["issues: write", "pull-requests: write"]
@@ -8063,13 +8063,15 @@ end
             fake_pkg(dir)
             own = mkpath(joinpath(dir, ".github", "ISSUE_TEMPLATE"))
             write(joinpath(own, "bug.md"), "---\nname: Bug\n---\n")
-            write(
-                joinpath(dir, ".github", "PULL_REQUEST_TEMPLATE.md"), "Ours\n"
-            )
+            own_pr = mkpath(joinpath(dir, ".github", "PULL_REQUEST_TEMPLATE"))
+            write(joinpath(own_pr, "change.md"), "Ours\n")
             scaffold(dir)
+            update(dir)
             for f in SEEDS
                 @test !isfile(_dest(dir, f))
             end
+            @test read(joinpath(own, "bug.md"), String) ==
+                "---\nname: Bug\n---\n"
             @test isfile(_dest(dir, WF))
         end
     end
@@ -8084,8 +8086,10 @@ end
         else
             mktempdir() do dir
                 scaffold(fake_pkg(dir))
-                files = [_dest(dir, f) for f in ALL if endswith(f, ".yml") ||
-                        endswith(f, ".yaml")]
+                files = [
+                    _dest(dir, f) for f in ALL if endswith(f, ".yml") ||
+                        endswith(f, ".yaml")
+                ]
                 @test success(
                     `$py -c "import sys, yaml; [yaml.safe_load(open(f)) for f in sys.argv[1:]]" $files`
                 )

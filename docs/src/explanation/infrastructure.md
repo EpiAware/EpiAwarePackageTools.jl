@@ -265,6 +265,30 @@ The body never contains a literal `@`, so it never pings anyone.
 
 :::
 
+## Authorship labels
+
+The kit seeds issue forms and a pull request template that ask how each was written.
+The managed `authorship-labels.yaml` workflow then labels each issue and pull request `bot`, `ai-supported` or `human`.
+The forms and template are package-owned, so edit them as you like.
+A repo that already has its own issue or pull request templates keeps them, and gets only the workflow.
+Pass `authorship_labels = false` to `scaffold` or `update` to turn the feature off.
+The choice is recorded in `template-sync.yaml`, so later syncs keep it.
+
+::: details How each label is chosen
+
+Exactly one label applies, and an edit moves it.
+
+- `bot` when the author's account type is `Bot`, the login ends in `[bot]` or `-bot`, or the body contains "This was opened by a bot".
+- `ai-supported` when the issue form answer to "How was this issue written?" is "By me, with AI support (I have read and understood it)", or the pull request's "AI tools were used" box is ticked.
+- `human` otherwise.
+
+The workflow runs on `pull_request_target`, so pull requests from forks are labelled too.
+It never checks out or runs the pull request's code.
+It reads the event payload and calls the labels API, with only `issues: write` and `pull-requests: write`.
+A missing label is created on first use.
+
+:::
+
 ## How the kit applies this to itself
 
 The kit manages its own repository like an adopter's, with `ad = false` because it is a tooling package.

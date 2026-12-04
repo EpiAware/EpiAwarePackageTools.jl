@@ -14,6 +14,9 @@
 # Failures and workflow-file drift are reported as an issue, so no App token is
 # needed. The `pull_request` trigger only keeps the `sync` check reporting
 # green on a Dependabot PR; the reusable does no work on a pull request.
+#
+# Kit options the shared sync takes no input for, read back by `update`:
+# authorship_labels: true
 
 name: Template sync
 

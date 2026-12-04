@@ -29,6 +29,11 @@ const cases = [
   ],
   ["bot wins over AI", { user: user("x-bot"), body: form(AI) }, "bot"],
   ["AI dropdown", { user: user("ada"), body: form(AI) }, "ai-supported"],
+  [
+    "AI dropdown, CRLF line endings",
+    { user: user("ada"), body: form(AI).replaceAll("\n", "\r\n") },
+    "ai-supported",
+  ],
   ["human dropdown", { user: user("ada"), body: form(HUMAN) }, "human"],
   [
     "AI checkbox",
