@@ -11,7 +11,8 @@ This page lists which files you edit and how.
 - Any other page under `docs/src/`.
 - `docs/docs_config.jl`, which names your pages for the navigation (see [Documentation layout](@ref docs-layout)).
 - The README body, outside the badge block and the standard-section markers.
-- `CITATION.cff`, your citation metadata, which GitHub uses for its "Cite this repository" widget. Update it as you release.
+- `CITATION.cff`, your citation metadata, which GitHub uses for its "Cite this repository" widget.
+  Update it as you release.
 - `docs/src/extensions/*.md`, one page per extension (see [below](@ref documenting-extensions)).
 
 See [Infrastructure and template sync](@ref infrastructure) for the full split.
@@ -20,7 +21,8 @@ See [Infrastructure and template sync](@ref infrastructure) for the full split.
 
 - Replace the quickstart in `tutorials/index.md` with real install steps and a runnable first example.
 - Add a page in the folder of its group (tutorials, how-to, explanation, reference), then list it in `docs/docs_config.jl`. `update` writes it into `docs/pages.jl`.
-- Pages appear in the order you list them. The kit fixes the order of the groups.
+- Pages appear in the order you list them.
+  The kit fixes the order of the groups.
 
 This site is itself a scaffolded adopter, so its pages are a worked example.
 
@@ -94,7 +96,8 @@ Raise it when the docs build nears a CI time limit, and watch memory above `2` o
 ::: details Memory, threads and output
 
 Each heavy tutorial runs in its own subprocess with no shared state, so order does not matter.
-Memory is the limit. A Turing subprocess can hold several GB, and running out kills the build.
+Memory is the limit.
+A Turing subprocess can hold several GB, and running out kills the build.
 Each worker gets `JULIA_NUM_THREADS ÷ workers` threads, at least one, so total thread use matches a serial build.
 This trades threads within a tutorial, such as chains under `MCMCThreads()`, for running tutorials side by side.
 It pays off when there are more tutorials than chains to spread across cores.
@@ -109,7 +112,8 @@ A failure does not stop the others, and every failure is listed at the end.
 - `docs/pages.jl`, generated from `docs/docs_config.jl`.
 - The VitePress theme and components under `docs/src/.vitepress/` and `docs/src/components/`.
 - The API reference pages, generated from docstrings on every build.
-- The README standard sections (Contributing, How to cite, Code of conduct) between the `standard-sections` markers. Put your own prose outside the markers and citation details in `CITATION.cff`.
+- The README standard sections (Contributing, How to cite, Code of conduct) between the `standard-sections` markers.
+  Put your own prose outside the markers and citation details in `CITATION.cff`.
 
 `update` and template sync revert edits to these files.
 To own one anyway, add an `EPIAWARE_MANAGED_OVERRIDE` comment to it and sync keeps it (see [Infrastructure and template sync](@ref infrastructure)).

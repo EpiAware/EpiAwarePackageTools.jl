@@ -14,7 +14,8 @@ A new README fails the placeholders check until its placeholder text is filled i
 ### 1. The "Why" section is a list of motivation bullets
 
 Write bullets saying why a user needs the package, not a feature inventory (`**Name**: does X`) or paragraphs.
-[`test_readme_bullets`](@ref) checks shape, count (3 to 6 by default) and one sentence per bullet. Whether a bullet states real motivation is reviewed by hand.
+[`test_readme_bullets`](@ref) checks shape, count (3 to 6 by default) and one sentence per bullet.
+Whether a bullet states real motivation is reviewed by hand.
 
 ::: details Why
 
@@ -25,7 +26,8 @@ A reader deciding whether to install needs a reason to care before a list of par
 ### 2. The headline example earns its place
 
 Show real executed values, with no placeholders or bare booleans, and use the package's natural-syntax macro over the functional form.
-[`test_readme_placeholders`](@ref) catches unfilled text, and the docs build runs the README's `julia` blocks (`README_EXECUTE`). Whether the example makes the package's point is reviewed by hand.
+[`test_readme_placeholders`](@ref) catches unfilled text, and the docs build runs the README's `julia` blocks (`README_EXECUTE`).
+Whether the example makes the package's point is reviewed by hand.
 
 ::: details Why
 
@@ -36,7 +38,8 @@ Where the package has a nested or compositional concept, the example should show
 
 ### 3. No internal-facing caveats in the pitch
 
-Keep scope apologies ("we don't support X") and org-internal detail out of the Why section and the first example. Put them in a FAQ if anywhere.
+Keep scope apologies ("we don't support X") and org-internal detail out of the Why section and the first example.
+Put them in a FAQ if anywhere.
 Reviewed by hand.
 
 ::: details Why
@@ -48,7 +51,9 @@ A first-time reader should not meet an apology before a benefit.
 ### 4. A "Related packages" section
 
 Give one sentence per sibling package with a real relationship, linked to its live docs.
-[`test_readme_sections`](@ref) requires the section through `STANDARD_README_SECTIONS` and reports the old "What packages work well with X?" heading as drift. Documenter linkcheck checks the links. Which siblings belong is reviewed by hand.
+[`test_readme_sections`](@ref) requires the section through `STANDARD_README_SECTIONS` and reports the old "What packages work well with X?" heading as drift.
+Documenter linkcheck checks the links.
+Which siblings belong is reviewed by hand.
 
 ::: details Why, and which link
 
@@ -118,7 +123,8 @@ The code shows how, and that sentence shows why.
 
 ### 10. Asides get their own sentence
 
-Do not put rationale inside dashes or brackets in an instruction. Give it its own sentence, or a `!!! details` block if it is optional depth.
+Do not put rationale inside dashes or brackets in an instruction.
+Give it its own sentence, or a `!!! details` block if it is optional depth.
 Reviewed by hand.
 
 ::: details Why
@@ -165,7 +171,8 @@ A reader who wants the discussion finds it through the commit.
 
 ### 14. Release notes live on the GitHub release
 
-Write notes on the release itself, above TagBot's merged-PR list. The docs page fetches them at build time, as set out in [Release notes convention](@ref release-notes).
+Write notes on the release itself, above TagBot's merged-PR list.
+The docs page fetches them at build time, as set out in [Release notes convention](@ref release-notes).
 Reviewed by hand.
 
 ::: details Why
@@ -179,7 +186,8 @@ The release is the one copy that cannot drift from what shipped.
 
 ### 15. Public API is documented and its examples run
 
-Every public binding has a docstring in the standard shape with an `# Examples` section, written as a `jldoctest`, or a plain `julia` block when it needs fixtures a doctest cannot set up. Never use `@example` in a docstring.
+Every public binding has a docstring in the standard shape with an `# Examples` section, written as a `jldoctest`, or a plain `julia` block when it needs fixtures a doctest cannot set up.
+Never use `@example` in a docstring.
 Enforced by [`test_docstring_format`](@ref), Aqua's undocumented-names check in [`test_aqua`](@ref), and [`test_doctest`](@ref).
 
 ::: details Why
@@ -203,7 +211,8 @@ No review time goes on layout, and diffs stay about the change.
 
 ### 17. Extension points are `public`, not exported
 
-Export only the names a user needs for the package's main job. Mark extension points and collision-prone generic names `public` and document them.
+Export only the names a user needs for the package's main job.
+Mark extension points and collision-prone generic names `public` and document them.
 Reviewed by hand.
 
 ::: details Why
@@ -215,7 +224,8 @@ A crowded export list stops saying which names matter, and a generic exported na
 
 ### 18. New variants arrive by dispatch
 
-A new variant of a component is a new type plus one or two methods, with no edit to existing source. A component that branches on a flag or `Symbol` is a known deviation.
+A new variant of a component is a new type plus one or two methods, with no edit to existing source.
+A component that branches on a flag or `Symbol` is a known deviation.
 Reviewed by hand.
 
 ::: details Why, and the kit's own deviations
@@ -224,7 +234,10 @@ It makes "does this change respect the design?" a reviewable test rather than a 
 
 The kit has two deviations:
 
-  - `Template.ad::Symbol` and `Template.bench::Symbol` in `src/scaffold.jl`, read by `_ad_selected` and `_bench_selected`, gate every `SCAFFOLD_TEMPLATES` entry through a `Symbol` switch. A new gating criterion means editing the struct and both selectors. This is the main deviation. `ad_harness.jl`'s `ADRegistry` is duck-typed and method-based, and is the worked example of the pattern.
+  - `Template.ad::Symbol` and `Template.bench::Symbol` in `src/scaffold.jl`, read by `_ad_selected` and `_bench_selected`, gate every `SCAFFOLD_TEMPLATES` entry through a `Symbol` switch.
+    A new gating criterion means editing the struct and both selectors.
+    This is the main deviation.
+    `ad_harness.jl`'s `ADRegistry` is duck-typed and method-based, and is the worked example of the pattern.
   - About eight private content generators in `src/scaffold.jl`, including the tutorial, benchmark and docs-dependency helpers, open with `ad || return ""` or `benchmarks || return ""`. This is weaker, since each gates one fixed feature rather than an extension point.
 
 These are not deviations: `_resolve_docs_subdomain`, which dispatches on type; `benchmarks.jl`'s `status::Symbol`, a closed three-state tag; `quality.jl`'s `expr.head in (...)`, which branches on Julia's AST rather than this package's API; and an ordinary `::Bool` keyword.
@@ -233,8 +246,10 @@ These are not deviations: `_resolve_docs_subdomain`, which dispatches on type; `
 
 ### 19. Package hygiene has one implementation
 
-The kit is the only implementation of the shared checks and templates. A package differs through `qa_config.jl` and its docs config, not by forking a managed file.
-Enforced by template sync, which rewrites managed files on `update` (see [Infrastructure and template sync](@ref infrastructure)). A check reimplemented outside a managed file is reviewed by hand.
+The kit is the only implementation of the shared checks and templates.
+A package differs through `qa_config.jl` and its docs config, not by forking a managed file.
+Enforced by template sync, which rewrites managed files on `update` (see [Infrastructure and template sync](@ref infrastructure)).
+A check reimplemented outside a managed file is reviewed by hand.
 
 ::: details Why
 
@@ -245,7 +260,8 @@ A forked copy drifts, and the drift is invisible until the two disagree.
 ### 20. Named options are validated where they enter
 
 Check a named option where it enters and reject a bad one there.
-[`test_option_validation`](@ref) checks an entry point once a package adds it to its tests. It is not in the generic quality testset.
+[`test_option_validation`](@ref) checks an entry point once a package adds it to its tests.
+It is not in the generic quality testset.
 
 ::: details Why
 
@@ -256,7 +272,8 @@ A bad option that propagates surfaces as a confusing failure far from its cause.
 ### 21. Composed objects are conformant and queryable
 
 A composition agrees with itself (sampling matches density, leaf protocols are complete) or fails loudly, and can report how it will be evaluated with no silent fallback.
-Not enforced yet. Per-package checks are being added across the ecosystem.
+Not enforced yet.
+Per-package checks are being added across the ecosystem.
 
 ::: details Why
 

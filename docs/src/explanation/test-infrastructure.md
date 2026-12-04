@@ -88,7 +88,8 @@ A new README fails the placeholders check until you fill in its placeholder text
 ::: details Check details
 
 The placeholder patterns come from the seeded README skeleton, so a new scaffold placeholder is checked without a code change.
-The prose check reads prose only. It skips code fences, tables, inline code and link URLs.
+The prose check reads prose only.
+It skips code fences, tables, inline code and link URLs.
 The seeded skeleton passes the bullets and prose checks.
 A `qa_config.jl` with no flags gets all three checks.
 You can also call the checks from your own tests, for example to pass a different `banned` list.
