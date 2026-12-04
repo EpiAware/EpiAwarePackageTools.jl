@@ -1051,13 +1051,14 @@ end
             @test _read(dir, contributing) == fresh_co
             @test _dest(dir, contributing) in res.updated
             # A second sync is a fixed point.
+            before = Dict(rel => _read(dir, rel) for rel in (index, release))
             res = update(dir; ad = false, benchmarks = false)
-            @test isempty(
-                filter(p -> occursin("developer", p), res.updated)
-            )
             @test isempty(
                 filter(p -> occursin("developer", p), res.created)
             )
+            for (rel, text) in before
+                @test _read(dir, rel) == text
+            end
         end
     end
 

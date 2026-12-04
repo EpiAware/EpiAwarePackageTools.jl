@@ -265,6 +265,17 @@ const SCAFFOLD_TEMPLATES = Template[
         "docs/src/components/stargazers.data.ts",
         "docs/src/components/stargazers.data.ts", true, true
     ),
+    # The org-standard developer pages of the "Development" docs group. Managed
+    # only while they carry `_MANAGED_DEV_PAGE_MARKER`: a page a package wrote
+    # itself at the same path is left alone (see `_apply`).
+    Template(
+        "docs/src/developer/contributing.md",
+        "docs/src/developer/contributing.md", true, true
+    ),
+    Template(
+        "docs/src/developer/release-process.md",
+        "docs/src/developer/release-process.md", true, true
+    ),
     # The AD backend-comparison benchmark. Managed so the body stays
     # kit-current; everything package-specific it reports (scenarios,
     # backends, broken/skip declarations) is read at docs-build time from the
@@ -315,6 +326,13 @@ const SCAFFOLD_TEMPLATES = Template[
     Template(
         "docs/src/tutorials/index.md",
         "docs/src/tutorials/index.md", false, true
+    ),
+    # The Development group's overview: how to work on the package. Seeded
+    # once and then the package's own. Unlike the other skeletons, `update`
+    # also seeds it when absent, because the managed nav always names it.
+    Template(
+        "docs/src/developer/index.md",
+        "docs/src/developer/index.md", false, true
     ),
     # The optional Literate/tutorial + README-rewrite config `make.jl` reads,
     # and the release-notes page header. Substituted so `BENCHMARK_PAGE`
@@ -3696,6 +3714,43 @@ const _LEGACY_OVERVIEW = "getting-started/index.md"
 # Where the kit seeds the Tutorials overview (its `SCAFFOLD_TEMPLATES` dest).
 const _OVERVIEW_DEST = "docs/src/tutorials/index.md"
 
+# --- the Development group's pages ------------------------------------------
+#
+# The kit writes the three pages the "Development" group names. The overview
+# is package-owned: seeded once, by `update` too, since the managed nav
+# always names it. Contributing and Release process are the org standard, so
+# they are managed. But many packages wrote their own pages at these paths
+# before the kit seeded any, and a sync must not replace them. So the kit
+# refreshes a managed developer page only while it carries
+# `_MANAGED_DEV_PAGE_MARKER`, a visible closing line, and leaves any other
+# file at that path alone, `force` included. Deleting the line makes the page
+# the package's own. A visible line rather than an HTML comment, because the
+# docs build's typography pass turns `--` into a dash and shows the comment.
+const _DEV_OVERVIEW_DEST = "docs/src/developer/index.md"
+const _DEV_MANAGED_DESTS = (
+    "docs/src/developer/contributing.md",
+    "docs/src/developer/release-process.md",
+)
+const _MANAGED_DEV_PAGE_MARKER =
+    "This page is kept in sync by EpiAwarePackageTools"
+
+# The opening of the managed Contributing page. A package in the org that
+# owns the shared `.github` repo, or one that opts into the org branding,
+# follows that org's contributing guide. Any other package points at ColPrac
+# alone rather than at a guide its org may not have.
+function _contributing_guide(pkg, org, org_branding::Bool)
+    name = pkg === nothing ? "This package" : string("`", pkg, "`")
+    colprac = "[ColPrac](https://github.com/SciML/ColPrac)"
+    if org_branding || org == WORKFLOWS_ORG
+        return string(
+            name, " follows the ", WORKFLOWS_ORG, " [contributing guide](",
+            "https://github.com/", WORKFLOWS_ORG,
+            "/.github/blob/main/CONTRIBUTING.md) and ", colprac, "."
+        )
+    end
+    return string(name, " follows ", colprac, ".")
+end
+
 # The package-named groups after Tutorials: the `docs_config.jl` constant, the
 # nav label and the folder under `docs/src` its pages live in.
 const _DOCS_GROUPS = (
@@ -3816,18 +3871,21 @@ function _extensions_nav_entries(target_dir::AbstractString, cfg = nothing)
     ]
 end
 
-# The "Development" group: a fixed skeleton (Overview, Contributing, Release
-# process, Developer FAQ) around the package's one varying leaf
-# (`DEVELOPMENT_EXTEND_PAGE`). Empty, so left out, when the leaf is unset.
-function _development_nav_entries(extend_leaf)
-    extend_leaf === nothing && return Any[]
-    return Any[
+# The "Development" group: Overview, Contributing, the package's own
+# `DEVELOPMENT_EXTEND_PAGE` leaf when set, and Release process. The kit seeds
+# all three fixed pages (see `_DEV_OVERVIEW_DEST` and `_DEV_MANAGED_DESTS`),
+# so the group is always there. A package that wrote a `developer/faq.md`
+# keeps it as a last "Developer FAQ" entry; the kit seeds no FAQ.
+function _development_nav_entries(target_dir::AbstractString, extend_leaf)
+    entries = Any[
         "Overview" => "developer/index.md",
         "Contributing" => "developer/contributing.md",
-        extend_leaf,
-        "Release process" => "developer/release-process.md",
-        "Developer FAQ" => "developer/faq.md",
     ]
+    extend_leaf === nothing || push!(entries, extend_leaf)
+    push!(entries, "Release process" => "developer/release-process.md")
+    isfile(_dest_path(target_dir, "docs/src/developer/faq.md")) &&
+        push!(entries, "Developer FAQ" => "developer/faq.md")
+    return entries
 end
 
 # Add a top-level group unless it has no pages.
@@ -3877,7 +3935,7 @@ function _docs_nav(target_dir::AbstractString, cfg; benchmarks::Bool, ad::Bool)
     _push_group!(
         nav, "Development",
         _development_nav_entries(
-            _docs_cfg(cfg, :DEVELOPMENT_EXTEND_PAGE, nothing)
+            target_dir, _docs_cfg(cfg, :DEVELOPMENT_EXTEND_PAGE, nothing)
         )
     )
     push!(nav, "Release notes" => "release-notes.md")
@@ -5796,6 +5854,9 @@ function _apply(
                 "      - \"/benchmark\"\n" : "",
             BENCH_DOCS_COMPAT = _bench_docs_compat(benchmarks),
             ORG_FOOTER_MESSAGE = _org_footer_message(org_branding),
+            CONTRIBUTING_GUIDE = _contributing_guide(
+                inputs.PACKAGE, inputs.ORG, org_branding
+            ),
         )
     )
     src_dir = _templates_dir()
@@ -5813,13 +5874,23 @@ function _apply(
         nothing
     end
     for t in SCAFFOLD_TEMPLATES
-        managed_only && !t.managed && continue
         _ad_selected(t, ad) || continue
         _bench_selected(t, benchmarks) || continue
-        from = joinpath(src_dir, _template_src(t, inputs))
-        isfile(from) || error("missing bundled template $(t.src) at $from")
         to = _dest_path(target_dir, t.dest)
         exists = isfile(to)
+        # `update` writes no package-owned file, except the developer
+        # overview when it is missing: the managed nav always names it.
+        managed_only && !t.managed &&
+            (t.dest != _DEV_OVERVIEW_DEST || exists) && continue
+        from = joinpath(src_dir, _template_src(t, inputs))
+        isfile(from) || error("missing bundled template $(t.src) at $from")
+        # A developer page the package wrote itself, without the managed
+        # line, is the package's, whatever `force` says.
+        if exists && t.dest in _DEV_MANAGED_DESTS &&
+                !occursin(_MANAGED_DEV_PAGE_MARKER, read(to, String))
+            push!(preserved, to)
+            continue
+        end
         # A committed file carrying an ownership marker is preserved rather
         # than overwritten; `force` still re-lays it. The fresh render
         # is passed in so a template that itself carried the marker literal
@@ -6536,10 +6607,13 @@ reachable as [`scaffold_update`](@ref).
 This is the entry point the scheduled template-sync workflow calls: it rewrites
 every managed standard file from the bundled templates, leaving package-owned
 files (unit tests, `qa_config.jl`, AD scenarios, `benchmarks.jl`, `LICENSE`)
-untouched, so a deliberate licence change is never reverted. `CITATION.cff` is
-the one exception: it is seeded when absent, because the managed "How to cite"
-section links to it on every sync and an adopter predating citation seeding
-would otherwise carry a link `update` could never make resolve.
+untouched, so a deliberate licence change is never reverted. `CITATION.cff` and
+`docs/src/developer/index.md` are the exceptions: each is seeded when absent,
+because the managed "How to cite" section and the managed "Development" nav
+group link to them on every sync. The managed developer pages
+(`developer/contributing.md`, `developer/release-process.md`) are refreshed
+only while they carry the kit's closing "kept in sync" line, so a page a
+package wrote itself at that path is left alone.
 Placeholder inputs resolve exactly as in [`scaffold`](@ref); pass the same
 overrides to keep substitution stable across a sync. `org` is the one that
 cannot be left to its default by a package hosted elsewhere, so the managed

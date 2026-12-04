@@ -216,12 +216,12 @@ const BENCHMARK_PAGES = Pair{String, Any}[]
 # Benchmarks and before Development, in list order.
 const PACKAGE_SECTIONS = Pair{String, Any}[]
 
-# The one package-specific leaf in the managed "Development" group's fixed
-# skeleton (Overview, Contributing, this leaf, Release process, Developer
-# FAQ) — e.g. `"Adding a workaround" => "developer/adding-a-tool.md"`,
-# relative to `docs/src`. The group appears only when this is set: a package
-# with nothing of its own to document under Development gets no group. Leave
-# `nothing` to opt out; the four fixed pages (`developer/index.md`,
-# `developer/contributing.md`, `developer/release-process.md`,
-# `developer/faq.md`) are then the package's own to write, at those paths.
+# The managed "Development" group is always there: Overview
+# (`developer/index.md`, seeded once and then yours), Contributing and
+# Release process (`developer/contributing.md` and
+# `developer/release-process.md`, kept in sync by the kit). Set this to add
+# one page of the package's own after Contributing, e.g.
+# `"Adding a workaround" => "developer/adding-a-tool.md"`, relative to
+# `docs/src`. A `developer/faq.md` you write is listed last. To own a managed
+# page, delete its closing "kept in sync" line and `update` leaves it alone.
 const DEVELOPMENT_EXTEND_PAGE = nothing
