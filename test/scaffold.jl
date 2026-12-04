@@ -7829,3 +7829,289 @@ end
         end
     end
 end
+
+# The issue forms, pull request template and authorship-labelling workflow:
+# rendered, parameterised, gated by `authorship_labels`, and recovered by a
+# bare `update` so the choice survives a sync.
+@testitem "authorship labels: templates and workflow" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
+    rd(dir, rel) = read(_dest(dir, rel), String)
+    function fake_pkg(dir; name = "FakePkg")
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"$name\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        return dir
+    end
+
+    const FORMS = [
+        ".github/ISSUE_TEMPLATE/bug_report.yml",
+        ".github/ISSUE_TEMPLATE/feature_request.yml",
+        ".github/ISSUE_TEMPLATE/scientific_improvement.yml",
+    ]
+    const SEEDS = vcat(
+        FORMS, [
+            ".github/ISSUE_TEMPLATE/config.yml",
+            ".github/pull_request_template.md",
+        ]
+    )
+    const WF = ".github/workflows/authorship-labels.yaml"
+    const ALL = vcat(SEEDS, [WF])
+    const HOW = "How was this issue written?"
+    const HUMAN = "By me, without AI tools"
+    const AI = "By me, with AI support (I have read and understood it)"
+    const DETAIL = "AI-supported detail (tools and models used, logs, analysis)"
+
+    # A `{{PLACEHOLDER}}` left unfilled, ignoring GitHub's `${{ }}`.
+    unfilled(txt) = occursin(r"(?<!\$)\{\{", txt)
+
+    @testset "scaffold writes the forms, PR template and workflow" begin
+        mktempdir() do dir
+            scaffold(fake_pkg(dir); org = "SomeOrg")
+            for f in ALL
+                @test isfile(_dest(dir, f))
+                @test !unfilled(rd(dir, f))
+            end
+            for f in FORMS
+                txt = rd(dir, f)
+                @test occursin(HOW, txt)
+                @test occursin(HUMAN, txt)
+                @test occursin(AI, txt)
+                @test occursin(DETAIL, txt)
+                @test occursin("type: dropdown", txt)
+                @test occursin("required: true", txt)
+                @test occursin("dropdown", lowercase(txt))
+            end
+            @test occursin(r"labels:\s*\[\s*\"?bug\"?\s*\]", rd(dir, FORMS[1]))
+            @test occursin(
+                r"labels:\s*\[\s*\"?enhancement\"?\s*\]", rd(dir, FORMS[2])
+            )
+            @test occursin(
+                r"labels:\s*\[\s*\"?enhancement\"?\s*\]", rd(dir, FORMS[3])
+            )
+            cfg = rd(dir, ".github/ISSUE_TEMPLATE/config.yml")
+            @test occursin("blank_issues_enabled: false", cfg)
+            @test occursin(
+                "https://github.com/SomeOrg/FakePkg.jl/security", cfg
+            )
+            @test occursin("discourse.julialang.org", cfg)
+            @test !occursin("EpiAware", cfg)
+            pr = rd(dir, ".github/pull_request_template.md")
+            @test occursin("Closes #", pr)
+            @test occursin("- [ ] No AI tools were used", pr)
+            @test occursin(
+                "- [ ] AI tools were used (name the tools and models " *
+                    "below, and what they did)", pr
+            )
+            @test occursin(
+                "<details><summary>AI-supported detail</summary>", pr
+            )
+            # No Development docs section and no CONTRIBUTING file: the
+            # README's managed Contributing section.
+            @test occursin(
+                "https://github.com/SomeOrg/FakePkg.jl#contributing", pr
+            )
+        end
+    end
+
+    @testset "contributing link follows the docs and the repo" begin
+        mktempdir() do dir
+            fake_pkg(dir)
+            write(joinpath(dir, "CONTRIBUTING.md"), "# Contributing\n")
+            scaffold(dir)
+            @test occursin(
+                "https://github.com/EpiAware/FakePkg.jl/blob/main/" *
+                    "CONTRIBUTING.md",
+                rd(dir, ".github/pull_request_template.md")
+            )
+        end
+        mktempdir() do dir
+            fake_pkg(dir)
+            mkpath(joinpath(dir, "docs"))
+            write(
+                joinpath(dir, "docs", "docs_config.jl"),
+                "const DEVELOPMENT_EXTEND_PAGE = " *
+                    "\"Extending\" => \"developer/extending.md\"\n"
+            )
+            scaffold(dir)
+            pr = rd(dir, ".github/pull_request_template.md")
+            @test occursin(
+                "https://epiaware.org/FakePkg.jl/dev/developer/" *
+                    "contributing", pr
+            )
+        end
+    end
+
+    @testset "the workflow is minimal and never runs PR code" begin
+        mktempdir() do dir
+            scaffold(fake_pkg(dir))
+            wf = rd(dir, WF)
+            @test occursin("MANAGED by EpiAwarePackageTools.scaffold", wf)
+            @test occursin(r"(?m)^  issues:\n    types: \[opened, edited\]", wf)
+            @test occursin(
+                r"(?m)^  pull_request_target:\n    types: \[opened, edited\]",
+                wf
+            )
+            @test !occursin(r"(?m)^  pull_request:", wf)
+            m = match(r"(?ms)^permissions:\n((?:  .*\n)+)", wf)
+            @test m !== nothing
+            perms = sort(strip.(split(strip(m.captures[1]), '\n')))
+            @test perms == ["issues: write", "pull-requests: write"]
+            # Only the top-level block: no job widens it.
+            @test length(collect(eachmatch(r"permissions:", wf))) == 1
+            @test !occursin("actions/checkout", wf)
+            @test !occursin("head.sha", wf)
+            @test !occursin("head.ref", wf)
+            @test occursin(r"actions/github-script@[0-9a-f]{40}\b", wf)
+            for l in ("bot", "ai-supported", "human")
+                @test occursin("'$l'", wf)
+            end
+            @test occursin(AI, wf)
+        end
+    end
+
+    @testset "authorship_labels = false writes none of it" begin
+        mktempdir() do dir
+            scaffold(fake_pkg(dir); authorship_labels = false)
+            for f in ALL
+                @test !isfile(_dest(dir, f))
+            end
+            sync = rd(dir, ".github/workflows/template-sync.yaml")
+            @test occursin("# authorship_labels: false", sync)
+            # A bare update recovers the opt-out.
+            update(dir)
+            update(dir)
+            for f in ALL
+                @test !isfile(_dest(dir, f))
+            end
+        end
+    end
+
+    @testset "turning it off removes the workflow and unedited seeds" begin
+        mktempdir() do dir
+            scaffold(fake_pkg(dir))
+            @test occursin(
+                "# authorship_labels: true",
+                rd(dir, ".github/workflows/template-sync.yaml")
+            )
+            edited = _dest(dir, FORMS[1])
+            write(edited, read(edited, String) * "# our own field\n")
+            res = update(dir; authorship_labels = false)
+            @test !isfile(_dest(dir, WF))
+            @test _dest(dir, WF) in res.removed
+            @test isfile(edited)
+            for f in SEEDS[2:end]
+                @test !isfile(_dest(dir, f))
+            end
+            update(dir)
+            @test !isfile(_dest(dir, WF))
+        end
+    end
+
+    @testset "seeds are package-owned; the workflow is managed" begin
+        mktempdir() do dir
+            scaffold(fake_pkg(dir))
+            bug = _dest(dir, FORMS[1])
+            write(bug, "name: Our bug form\n")
+            rm(_dest(dir, FORMS[2]))
+            wf = _dest(dir, WF)
+            before = read(wf, String)
+            write(wf, "drifted\n")
+            update(dir)
+            @test read(bug, String) == "name: Our bug form\n"
+            # A form the package deleted stays deleted.
+            @test !isfile(_dest(dir, FORMS[2]))
+            @test read(wf, String) == before
+            # Idempotent.
+            snap = Dict(f => rd(dir, f) for f in ALL if isfile(_dest(dir, f)))
+            update(dir)
+            for (f, txt) in snap
+                @test rd(dir, f) == txt
+            end
+        end
+    end
+
+    @testset "an adopter predating the feature gets it on update" begin
+        mktempdir() do dir
+            scaffold(fake_pkg(dir))
+            rm(joinpath(dir, ".github", "ISSUE_TEMPLATE"); recursive = true)
+            rm(_dest(dir, ".github/pull_request_template.md"))
+            rm(_dest(dir, WF))
+            sync = _dest(dir, ".github/workflows/template-sync.yaml")
+            write(
+                sync,
+                replace(
+                    read(sync, String),
+                    r"(?m)^# authorship_labels: \w+\n" => ""
+                )
+            )
+            update(dir)
+            for f in ALL
+                @test isfile(_dest(dir, f))
+            end
+        end
+    end
+
+    @testset "a repo with its own issue templates keeps them alone" begin
+        mktempdir() do dir
+            fake_pkg(dir)
+            own = mkpath(joinpath(dir, ".github", "ISSUE_TEMPLATE"))
+            write(joinpath(own, "bug.md"), "---\nname: Bug\n---\n")
+            write(
+                joinpath(dir, ".github", "PULL_REQUEST_TEMPLATE.md"), "Ours\n"
+            )
+            scaffold(dir)
+            for f in SEEDS
+                @test !isfile(_dest(dir, f))
+            end
+            @test isfile(_dest(dir, WF))
+        end
+    end
+
+    @testset "rendered YAML parses" begin
+        py = Sys.which("python3")
+        ok = py !== nothing &&
+            success(pipeline(`$py -c "import yaml"`; stderr = devnull))
+        if !ok
+            @warn "python3 with PyYAML not found; skipping the YAML parse check"
+            @test_skip false
+        else
+            mktempdir() do dir
+                scaffold(fake_pkg(dir))
+                files = [_dest(dir, f) for f in ALL if endswith(f, ".yml") ||
+                        endswith(f, ".yaml")]
+                @test success(
+                    `$py -c "import sys, yaml; [yaml.safe_load(open(f)) for f in sys.argv[1:]]" $files`
+                )
+            end
+        end
+    end
+
+    @testset "the labelling rules (node)" begin
+        node = Sys.which("node")
+        if node === nothing
+            @warn "node not found; skipping the authorship labelling test"
+            @test_skip false
+        else
+            harness = joinpath(@__DIR__, "authorship_labels_behaviour.mjs")
+            root = pkgdir(EpiAwarePackageTools)
+            for path in (
+                    joinpath(root, "templates", split(WF, '/')...),
+                    joinpath(root, split(WF, '/')...),
+                )
+                @test success(
+                    pipeline(
+                        `$node $harness $path`;
+                        stdout = stdout, stderr = stderr
+                    )
+                )
+            end
+        end
+    end
+end
