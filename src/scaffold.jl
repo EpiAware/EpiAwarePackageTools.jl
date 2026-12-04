@@ -1310,6 +1310,15 @@ into a template:
   - `benchmark_history_tags` — how many of the newest tags
     `benchmark-history.yaml` benchmarks besides the pushed commit. Default `5`,
     or the committed value.
+  - `benchmark_history_tiers` — the benchmark tiers `benchmark-history.yaml`
+    times, as a vector of names or a comma-separated string. `"default"`, the
+    tier pushes and tags time, is always included. Each other name is an
+    extra tier, timed on the pushed commit once a day on a schedule only,
+    never on a pull request, with `BENCHMARK_TIER` set to its name. Its
+    results go to `history/tiers/<name>/results/` on the `benchmarks` branch,
+    so they never replace the default tier's. Names are lowercase letters,
+    digits and `_`, starting with a letter. Default `["default"]`, or the
+    committed value.
   - `benchmark_regression_threshold` — an opt-in gate on the pull request
     comparison: a ratio above 1 (`1.2` means 20% slower) at or above which a
     benchmark's PR/base minimum time fails the check, after the comment is
@@ -1369,6 +1378,9 @@ function scaffold_inputs(
         benchmark_split::Union{Nothing, AbstractString} = nothing,
         benchmark_rounds::Union{Nothing, Integer} = nothing,
         benchmark_history_tags::Union{Nothing, Integer} = nothing,
+        benchmark_history_tiers::Union{
+            Nothing, AbstractString, AbstractVector{<:AbstractString},
+        } = nothing,
         benchmark_regression_threshold::Union{Nothing, Real} = nothing,
         ad_backends::Union{Nothing, AbstractString, AbstractVector} = nothing,
         ad_shards::Union{Nothing, AbstractDict} = nothing
@@ -1470,7 +1482,8 @@ function scaffold_inputs(
     bench_opts = _benchmark_options(
         target_dir, benchmark_julia_version, benchmark_threads,
         benchmark_layout, benchmark_split, benchmark_rounds,
-        benchmark_history_tags, benchmark_regression_threshold
+        benchmark_history_tags, benchmark_regression_threshold,
+        benchmark_history_tiers
     )
     # The managed `.gitignore` tracks the package's tutorial subdir, and the
     # ad=true `codecov.yml` gate holds the status notification until all flag
@@ -1529,6 +1542,7 @@ function scaffold_inputs(
         BENCHMARK_SPLIT = bench_opts.split,
         BENCHMARK_ROUNDS = string(bench_opts.rounds),
         BENCHMARK_HISTORY_TAGS = string(bench_opts.history_tags),
+        BENCHMARK_HISTORY_TIERS = join(bench_opts.history_tiers, ","),
         BENCHMARK_REGRESSION_THRESHOLD_LINE = _bench_threshold_line(
             bench_opts.regression_threshold
         ),
@@ -2958,6 +2972,9 @@ function _ad_bench_suite(ad::Bool)
             # The benchmark workflows give each backend its own runner and
             # name it here, so the other backends are never prepared.
             only = get(ENV, "BENCHMARK_AD_BACKEND", "")
+            # The history workflow sets this when it reads only the group
+            # names, so each gradient gets a placeholder and none is prepared.
+            list_only = get(ENV, "BENCHMARK_LIST_ONLY", "") == "true"
             for entry in ADFixtures.backends()
                 isempty(only) || entry.name == only || continue
                 excluded = union(
@@ -2967,6 +2984,12 @@ function _ad_bench_suite(ad::Bool)
                 )
                 for scen in ADFixtures.scenarios()
                     scen.name in excluded && continue
+                    if list_only
+                        haskey(grad, scen.name) ||
+                            (grad[scen.name] = BenchmarkGroup())
+                        grad[scen.name][entry.name] = @benchmarkable nothing
+                        continue
+                    end
                     prep = try
                         DI.prepare_gradient(
                             scen.f, entry.backend, scen.x, scen.contexts...
@@ -5483,6 +5506,25 @@ const _BENCH_DEFAULT_JULIA = "1"
 const _BENCH_DEFAULT_THREADS = 1
 const _BENCH_DEFAULT_ROUNDS = 2
 const _BENCH_DEFAULT_HISTORY_TAGS = 5
+# The tier pushes and tags time. A suite sees it as an empty `BENCHMARK_TIER`.
+const _BENCH_DEFAULT_TIER = "default"
+
+# The history tiers as given (a vector or a comma-separated string), with the
+# default tier first and each name once.
+function _benchmark_history_tiers(tiers)
+    names = tiers isa AbstractString ? split(tiers, ",") : tiers
+    out = String[_BENCH_DEFAULT_TIER]
+    for n in names
+        name = String(strip(n))
+        isempty(name) && continue
+        occursin(r"^[a-z][a-z0-9_]*$", name) || error(
+            "benchmark_history_tiers: $(repr(name)) is not a tier name; ",
+            "use lowercase letters, digits and `_`, starting with a letter"
+        )
+        name in out || push!(out, name)
+    end
+    return out
+end
 
 # The first capture of `rx` in the managed benchmark workflows, or `nothing`.
 function _detect_bench_setting(target_dir::AbstractString, rx::Regex)
@@ -5507,7 +5549,8 @@ end
 
 function _benchmark_options(
         target_dir::AbstractString, julia_version, threads, layout, split,
-        rounds, history_tags, regression_threshold = nothing
+        rounds, history_tags, regression_threshold = nothing,
+        history_tiers = nothing
     )
     ver = something(
         julia_version,
@@ -5564,9 +5607,18 @@ function _benchmark_options(
         "benchmark_regression_threshold must be a ratio above 1, got ",
         repr(threshold)
     )
+    tiers = _benchmark_history_tiers(
+        something(
+            history_tiers,
+            _detect_bench_setting(
+                target_dir, r"(?m)^  BENCHMARK_HISTORY_TIERS: ([a-z0-9_,]+)"
+            ),
+            _BENCH_DEFAULT_TIER
+        )
+    )
     return (
         julia_version = String(ver), threads = nthreads, rounds = nrounds,
-        history_tags = ntags,
+        history_tags = ntags, history_tiers = tiers,
         layout = String(layout), split = String(split),
         regression_threshold = threshold,
     )
@@ -5618,7 +5670,7 @@ end
 # push/tags/dispatch triggers by default, or a `workflow_dispatch`-only block
 # when the package has parked the workflow. Self-heals to the full triggers
 # once the park is removed.
-function _benchmark_history_triggers(parked::Bool)
+function _benchmark_history_triggers(parked::Bool, scheduled::Bool = false)
     parked && return string(
         "  # push/tags parked until this package is registered: an\n",
         "  # unregistered `[sources]`-pinned dependency never resolves in\n",
@@ -5626,10 +5678,17 @@ function _benchmark_history_triggers(parked::Bool)
         "  # fails. Restore the push/tags triggers once registered.\n",
         "  workflow_dispatch:"
     )
+    # The extra tiers run on this schedule alone, on the default branch.
+    schedule = scheduled ? string(
+            "  # The extra tiers (`benchmark_history_tiers`) run once a day.\n",
+            "  schedule:\n",
+            "    - cron: '23 2 * * *'\n"
+        ) : ""
     return string(
         "  push:\n",
         "    branches: [main]\n",
         "    tags: ['v*']\n",
+        schedule,
         "  workflow_dispatch:"
     )
 end
@@ -5766,7 +5825,8 @@ function _apply(
                 downgrade_compat, inputs.DOWNGRADE_TIMEOUT_LINE
             ),
             BENCHMARK_HISTORY_TRIGGERS = _benchmark_history_triggers(
-                _detect_benchmark_history_parked(target_dir)
+                _detect_benchmark_history_parked(target_dir),
+                inputs.BENCHMARK_HISTORY_TIERS != _BENCH_DEFAULT_TIER
             ),
             # The AD-comparison page's registration in the sibling
             # `docs/src/benchmarks/` pipeline, not the Tutorials one; its nav

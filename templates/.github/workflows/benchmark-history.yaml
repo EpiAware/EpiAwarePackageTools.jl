@@ -15,6 +15,12 @@ name: Benchmark history
 # timeline accumulates. Triggers are disjoint from `benchmark.yaml`, so the
 # two never run on the same event.
 #
+# A package can list extra tiers (`benchmark_history_tiers`), for a grid too
+# slow for every push. Those run on the schedule alone, on the pushed commit
+# only, each with `BENCHMARK_TIER` set to its name, and deploy to their own
+# `history/tiers/<tier>/` folder. A push or tag times the default tier, with
+# `BENCHMARK_TIER` empty, and never touches that folder.
+#
 # Every Julia process here runs uninstrumented. Code-coverage counters
 # slow the code they instrument, so a job that publishes timings
 # collects no coverage and calls no action that adds a coverage flag of
@@ -30,18 +36,21 @@ permissions:
 # Serialise history deploys so concurrent pushes/tags don't race on the
 # `benchmarks` branch. Not keyed on ref, so a tag push and a main push queue
 # rather than clobber; cancel-in-progress: false keeps every recorded point.
+# A scheduled run has a group of its own, so a long extra tier never holds up
+# a push. It deploys to a folder no other run writes.
 concurrency:
-  group: benchmark-history-deploy
+  group: benchmark-history-${{ github.event_name == 'schedule' && 'tiers' || 'deploy' }}
   cancel-in-progress: false
 
 # The Julia version and thread count the benchmarks run on, and how many of
-# the newest tags join the pushed commit in the grid. Set them with the
-# `benchmark_julia_version`, `benchmark_threads` and `benchmark_history_tags`
-# scaffold options.
+# the newest tags join the pushed commit in the grid, and the tiers timed.
+# Set them with the `benchmark_julia_version`, `benchmark_threads`,
+# `benchmark_history_tags` and `benchmark_history_tiers` scaffold options.
 env:
   BENCHMARK_JULIA_VERSION: '{{BENCHMARK_JULIA_VERSION}}'
   JULIA_NUM_THREADS: '{{BENCHMARK_THREADS}}'
   BENCHMARK_HISTORY_TAGS: {{BENCHMARK_HISTORY_TAGS}}
+  BENCHMARK_HISTORY_TIERS: {{BENCHMARK_HISTORY_TIERS}}
   BENCHMARK_SPLIT: {{BENCHMARK_SPLIT}}
   # Part of every cache key. Bump it to discard all cached results.
   BENCHMARK_CACHE_EPOCH: 1
@@ -52,12 +61,14 @@ jobs:
   # cell for all of it. On a tag push GITHUB_SHA already points at the tagged
   # commit, so HEAD is the newest point either way. With no tags the revisions
   # are the pushed commit alone, so `revs` never carries a leading comma,
-  # which benchpkg rejects.
+  # which benchpkg rejects. A scheduled run instead times each extra tier on
+  # the pushed commit alone, with a cell per tier and group.
   revs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.grid.outputs.matrix }}
       revs: ${{ steps.grid.outputs.revs }}
+      tiers: ${{ steps.grid.outputs.tiers }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -101,53 +112,83 @@ jobs:
             println(isempty(done) ? "no unregistered [sources] deps" :
                     "registered: " * join(done, ", "))'
 
+      # A cell's `tier` is the `BENCHMARK_TIER` it runs with, empty for the
+      # default tier. Its slug, and so its artifact, starts with the tier.
+      # Each tier lists its groups in a process of its own, as its suite may
+      # define other groups. `BENCHMARK_LIST_ONLY` tells a suite that honours
+      # it that only the group names are read, so it need not prepare its
+      # gradients.
       - name: Collect revs (last tags + HEAD)
         id: grid
+        env:
+          BENCHMARK_LIST_ONLY: 'true'
         run: |
-          names=$(git tag --sort=-v:refname | head -n "$BENCHMARK_HISTORY_TAGS" |
-                  paste -sd, -)
-          if [ -n "$names" ]; then
-            echo "revs=${names},${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-          else
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
             echo "revs=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+            tiers=$(echo "$BENCHMARK_HISTORY_TIERS" | tr ',' '\n' |
+                    grep -vx default | paste -sd' ' -)
+          else
+            names=$(git tag --sort=-v:refname | head -n "$BENCHMARK_HISTORY_TAGS" |
+                    paste -sd, -)
+            if [ -n "$names" ]; then
+              echo "revs=${names},${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+            else
+              echo "revs=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+            fi
+            tiers=default
           fi
-          if [ "$BENCHMARK_SPLIT" = "none" ]; then
-            echo 'matrix={"include":[{"group":"","backend":"","slug":"all","load":true}]}' \
-              >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          julia --project=benchmark -e '
-            using Pkg
-            Pkg.develop(path = pwd())
-            Pkg.instantiate()
-            using BenchmarkTools
-            include("benchmark/benchmarks.jl")
-            # One cell per group, and one per backend in "AD gradients".
-            # The first cell also measures the load time, which no group owns.
-            slug(s) = replace(s, r"[^A-Za-z0-9]+" => "_")
-            cell(g, b, load) = "{\"group\":\"$(escape_string(g))\"," *
-                "\"backend\":\"$(escape_string(b))\"," *
-                "\"slug\":\"$(slug(isempty(b) ? g : g * "_" * b))\"," *
-                "\"load\":$(load)}"
-            cells = String[]
-            for k in keys(SUITE)
-                g = string(k)
-                bs = Set{String}()
-                if g == "AD gradients"
-                    for scen in values(SUITE[k])
-                        scen isa BenchmarkGroup || continue
-                        union!(bs, string.(keys(scen)))
+          echo "tiers=${tiers}" >> "$GITHUB_OUTPUT"
+          cells=""
+          for tier in $tiers; do
+            if [ "$tier" = "default" ]; then
+              export BENCHMARK_TIER="" prefix=""
+            else
+              export BENCHMARK_TIER="$tier" prefix="$tier-"
+            fi
+            if [ "$BENCHMARK_SPLIT" = "none" ]; then
+              tiercells="{\"group\":\"\",\"backend\":\"\",\"slug\":\"${prefix}all\",\"load\":true,\"tier\":\"${BENCHMARK_TIER}\"}"
+            else
+              export CELLS_FILE="$RUNNER_TEMP/cells-$tier"
+              julia --project=benchmark -e '
+                using Pkg
+                Pkg.develop(path = pwd())
+                Pkg.instantiate()
+                using BenchmarkTools
+                include("benchmark/benchmarks.jl")
+                # One cell per group, and one per backend in "AD gradients".
+                # The first cell also measures the load time, which no group
+                # owns.
+                tier = get(ENV, "BENCHMARK_TIER", "")
+                prefix = isempty(tier) ? "" : tier * "-"
+                slug(s) = prefix * replace(s, r"[^A-Za-z0-9]+" => "_")
+                cell(g, b, load) = "{\"group\":\"$(escape_string(g))\"," *
+                    "\"backend\":\"$(escape_string(b))\"," *
+                    "\"slug\":\"$(slug(isempty(b) ? g : g * "_" * b))\"," *
+                    "\"load\":$(load),\"tier\":\"$(tier)\"}"
+                cells = String[]
+                for k in keys(SUITE)
+                    g = string(k)
+                    bs = Set{String}()
+                    if g == "AD gradients"
+                        for scen in values(SUITE[k])
+                            scen isa BenchmarkGroup || continue
+                            union!(bs, string.(keys(scen)))
+                        end
+                    end
+                    for b in (isempty(bs) ? [""] : sort!(collect(bs)))
+                        push!(cells, cell(g, b, isempty(cells)))
                     end
                 end
-                for b in (isempty(bs) ? [""] : sort!(collect(bs)))
-                    push!(cells, cell(g, b, isempty(cells)))
-                end
-            end
-            isempty(cells) && push!(cells,
-                "{\"group\":\"\",\"backend\":\"\",\"slug\":\"all\",\"load\":true}")
-            open(ENV["GITHUB_OUTPUT"], "a") do io
-                println(io, "matrix={\"include\":[", join(cells, ","), "]}")
-            end'
+                isempty(cells) && push!(cells,
+                    "{\"group\":\"\",\"backend\":\"\"," *
+                    "\"slug\":\"$(prefix)all\",\"load\":true," *
+                    "\"tier\":\"$(tier)\"}")
+                write(ENV["CELLS_FILE"], join(cells, ","))'
+              tiercells=$(cat "$CELLS_FILE")
+            fi
+            cells="${cells:+$cells,}${tiercells}"
+          done
+          echo "matrix={\"include\":[${cells}]}" >> "$GITHUB_OUTPUT"
 
   # One group per job. The cache holds this group's per-revision results. It
   # is keyed on the Julia version, threads and the suite and fixture sources,
@@ -251,6 +292,8 @@ jobs:
           LOAD: ${{ matrix.load }}
           # The seeded suite prepares only this AD backend when it is set.
           BENCHMARK_AD_BACKEND: ${{ matrix.backend }}
+          # Empty for the default tier, else the extra tier this cell times.
+          BENCHMARK_TIER: ${{ matrix.tier }}
         run: |
           mkdir -p results
           for f in results/*.json; do
@@ -330,6 +373,7 @@ jobs:
       # Each revision has one result file per group, which are disjoint, so
       # a deep merge of the JSON objects puts them back together.
       - name: Merge groups
+        if: ${{ github.event_name != 'schedule' }}
         env:
           REVS: ${{ needs.revs.outputs.revs }}
         run: |
@@ -341,10 +385,31 @@ jobs:
               > "results/$(basename "${files[0]}")"
           done
 
+      # A scheduled run merges each extra tier's groups the same way, into
+      # that tier's own folder, with `latest.json` the copy the AD comparison
+      # page reads when the package names the tier. Only the newest revision
+      # is kept, so the folder does not grow.
+      - name: Merge and publish extra tiers
+        if: ${{ github.event_name == 'schedule' }}
+        env:
+          TIERS: ${{ needs.revs.outputs.tiers }}
+        run: |
+          for tier in $TIERS; do
+            files=(cells/bench-"$tier"-*/*"@$GITHUB_SHA.json")
+            [ -f "${files[0]}" ] ||
+              { echo "no results for tier $tier"; continue; }
+            out="public/tiers/$tier/results"
+            mkdir -p "$out"
+            jq -s 'reduce .[] as $x ({}; . * $x)' "${files[@]}" \
+              > "$out/$(basename "${files[0]}")"
+            cp "$out/$(basename "${files[0]}")" "$out/latest.json"
+          done
+
       # benchpkgplot auto-flattens the BenchmarkGroup into one PNG per
       # leaf benchmark (SVG is unsupported). benchpkgtable emits a
       # markdown ratio summary linked from the index.
       - name: Plot timeline and table
+        if: ${{ github.event_name != 'schedule' }}
         run: |
           mkdir -p public
           benchpkgplot {{PACKAGE}} \
@@ -367,6 +432,7 @@ jobs:
       # alone, so benchpkg is free to change how it spells the rest of the
       # name.
       - name: Publish raw results
+        if: ${{ github.event_name != 'schedule' }}
         run: |
           cp -r results public/results
           head_file=""
@@ -383,6 +449,7 @@ jobs:
 
       # Minimal index so the published folder lists the generated plots.
       - name: Write index page
+        if: ${{ github.event_name != 'schedule' }}
         run: |
           {
             echo "# {{PACKAGE}}.jl benchmark history"
@@ -398,11 +465,26 @@ jobs:
 
       # Deploy to a dedicated `benchmarks` branch, deliberately not
       # gh-pages: Documenter force-pushes gh-pages on every docs build,
-      # which would clobber anything written there.
+      # which would clobber anything written there. `clean` drops revisions
+      # that have left the window, and keeps the extra tiers' folder, which
+      # only a scheduled run writes.
       - name: Deploy to benchmarks branch
+        if: ${{ github.event_name != 'schedule' }}
         uses: JamesIves/github-pages-deploy-action@v4
         with:
           branch: benchmarks
           folder: public
           target-folder: history
+          clean: true
+          clean-exclude: |
+            tiers/
+
+      # A scheduled run replaces the extra tiers' folder and nothing else.
+      - name: Deploy extra tiers to benchmarks branch
+        if: ${{ github.event_name == 'schedule' && hashFiles('public/tiers/**') != '' }}
+        uses: JamesIves/github-pages-deploy-action@v4
+        with:
+          branch: benchmarks
+          folder: public/tiers
+          target-folder: history/tiers
           clean: true

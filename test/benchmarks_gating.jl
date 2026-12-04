@@ -434,7 +434,13 @@ end
                 findfirst("jobs:", history)[1] - 1
             ),
         ]
-        @test occursin("group: benchmark-history-deploy", block)
+        # A push or tag run is in the deploy group; only a scheduled run of
+        # the extra tiers, which deploys to its own folder, is not.
+        @test occursin(
+            "group: benchmark-history-\${{ github.event_name == 'schedule' " *
+                "&& 'tiers' || 'deploy' }}",
+            block
+        )
         @test occursin("cancel-in-progress: false", block)
         # The revision this run measured, named so a checkout can find it.
         @test occursin("public/results/latest.json", history)
