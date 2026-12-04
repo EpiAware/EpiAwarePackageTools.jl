@@ -49,7 +49,10 @@
 
     # A repo whose `benchmarks` branch carries a published run, laid out the
     # way `benchmark-history.yaml` deploys it.
-    function benchmarks_branch_repo(gradients; extra = Pair{String, String}[])
+    # `files` adds further published files, as branch path => gradients.
+    function benchmarks_branch_repo(
+            gradients; extra = Pair{String, String}[], files = Pair[]
+        )
         root = mktempdir()
         run(pipeline(`git -C $root init -q`; stderr = devnull))
         run(`git -C $root symbolic-ref HEAD refs/heads/benchmarks`)
@@ -57,6 +60,9 @@
             joinpath(root, "history", "results", "latest.json"), gradients;
             extra = extra
         )
+        for (path, g) in files
+            write_results(joinpath(root, path), g)
+        end
         run(`git -C $root add -A`)
         run(
             pipeline(
@@ -425,6 +431,114 @@ end
         @test _export_ad_benchmark_results(docs, nothing, mktempdir()) ===
             nothing
         @test !haskey(ENV, "AD_BENCHMARK_RESULTS")
+    finally
+        if saved === nothing
+            delete!(ENV, "AD_BENCHMARK_RESULTS")
+        else
+            ENV["AD_BENCHMARK_RESULTS"] = saved
+        end
+    end
+end
+
+@testitem "AD benchmarks: a scenario filter keeps the named scenarios" setup = [
+    ADResultFixtures,
+] begin
+    using EpiAwarePackageTools: load_ad_benchmarks
+
+    file = write_results(
+        joinpath(mktempdir(), "results.json"),
+        Dict(
+            "AR" => Dict("ForwardDiff" => leaf(1000.0, 2048)),
+            "MA" => Dict(
+                "ForwardDiff" => leaf(2000.0, 2048),
+                "Mooncake" => leaf(3000.0, 2048)
+            )
+        )
+    )
+    r = load_ad_benchmarks(
+        file, ["ForwardDiff", "Mooncake"]; scenarios = ["AR"]
+    )
+    @test [row.scenario for row in r.rows] == ["AR"]
+    @test r.backends == ["ForwardDiff"]
+    @test r.missing_backends == ["Mooncake"]
+    # No filter keeps every scenario.
+    all = load_ad_benchmarks(file, ["ForwardDiff", "Mooncake"])
+    @test sort!(unique(row.scenario for row in all.rows)) == ["AR", "MA"]
+end
+
+@testitem "AD benchmarks: where a revision's history file lives" begin
+    using EpiAwarePackageTools.DocsBuild: history_results_path
+
+    @test history_results_path("Wombat", "abc123") ==
+        "history/results/results_Wombat@abc123.json"
+    @test history_results_path("Wombat", "abc123"; tier = "default") ==
+        "history/results/results_Wombat@abc123.json"
+    @test history_results_path("Wombat", "abc123"; tier = "full") ==
+        "history/tiers/full/results/results_Wombat@abc123.json"
+    @test history_results_path("Wombat"; tier = "full") ==
+        "history/tiers/full/results/latest.json"
+    @test history_results_path("Wombat") == "history/results/latest.json"
+end
+
+@testitem "AD benchmarks: one revision's file is read from the branch" setup = [
+    ADResultFixtures,
+] begin
+    using EpiAwarePackageTools: load_ad_benchmarks
+    using EpiAwarePackageTools.DocsBuild: published_benchmark_results
+
+    root = benchmarks_branch_repo(
+        Dict("AR" => Dict("ForwardDiff" => leaf(1000.0, 2048)));
+        files = [
+            "history/results/results_Wombat@abc123.json" =>
+                Dict("AR" => Dict("ForwardDiff" => leaf(4000.0, 2048))),
+            "history/tiers/full/results/results_Wombat@abc123.json" =>
+                Dict("AR" => Dict("ForwardDiff" => leaf(5000.0, 2048))),
+        ]
+    )
+    write(joinpath(root, "Project.toml"), "name = \"Wombat\"\n")
+    time_of(f) = only(load_ad_benchmarks(f, ["ForwardDiff"]).rows).time_us
+    @test time_of(published_benchmark_results(root, "abc123")) ≈ 4.0
+    @test time_of(
+        published_benchmark_results(root, "abc123"; tier = "full")
+    ) ≈ 5.0
+    @test time_of(
+        published_benchmark_results(root, "abc123"; package = "Wombat")
+    ) ≈ 4.0
+    @test published_benchmark_results(root, "fff000") === nothing
+end
+
+@testitem "AD benchmarks: the page reads the tier the package names" setup = [
+    ADResultFixtures,
+] begin
+    using EpiAwarePackageTools: load_ad_benchmarks
+    using EpiAwarePackageTools.DocsBuild: published_ad_benchmark_results,
+        _with_ad_benchmark_results
+
+    root = benchmarks_branch_repo(
+        Dict("AR" => Dict("ForwardDiff" => leaf(1000.0, 2048)));
+        files = [
+            "history/tiers/full/results/latest.json" => Dict(
+                "AR" => Dict("ForwardDiff" => leaf(7000.0, 2048)),
+                "Big" => Dict("ForwardDiff" => leaf(8000.0, 2048))
+            ),
+        ]
+    )
+    time_of(f) = first(load_ad_benchmarks(f, ["ForwardDiff"]).rows).time_us
+    @test time_of(published_ad_benchmark_results(root)) ≈ 1.0
+    @test time_of(published_ad_benchmark_results(root; tier = "default")) ≈
+        1.0
+    @test time_of(published_ad_benchmark_results(root; tier = "full")) ≈ 7.0
+    @test published_ad_benchmark_results(root; tier = "none") === nothing
+
+    saved = get(ENV, "AD_BENCHMARK_RESULTS", nothing)
+    try
+        delete!(ENV, "AD_BENCHMARK_RESULTS")
+        path = _with_ad_benchmark_results(
+            mktempdir(), nothing, root; tier = "full"
+        ) do
+            ENV["AD_BENCHMARK_RESULTS"]
+        end
+        @test time_of(path) ≈ 7.0
     finally
         if saved === nothing
             delete!(ENV, "AD_BENCHMARK_RESULTS")
