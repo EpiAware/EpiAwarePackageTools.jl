@@ -223,6 +223,8 @@ end
             hist = rd(dir, "benchmark-history.yaml")
             @test occursin("BENCHMARK_HISTORY_TIERS: default\n", hist)
             @test !occursin("schedule:", hist)
+            # Dispatch keeps its plain form, with no tier input.
+            @test occursin(r"(?m)^  workflow_dispatch:\n\n", hist)
             # The default tier's deploy keeps the extra tiers' folder.
             @test occursin("tiers/", hist)
             @test occursin("public/results/latest.json", hist)
@@ -242,6 +244,11 @@ end
             hist = rd(dir, "benchmark-history.yaml")
             @test occursin("BENCHMARK_HISTORY_TIERS: default,full\n", hist)
             @test occursin(r"(?m)^  schedule:\n    - cron: ", hist)
+            # A maintainer can time one extra tier by hand.
+            @test occursin(
+                r"(?m)^  workflow_dispatch:\n    inputs:\n      tier:\n", hist
+            )
+            @test occursin("DISPATCH_TIER: \${{ inputs.tier }}", hist)
             @test occursin("BENCHMARK_TIER: \${{ matrix.tier }}", hist)
             @test occursin("history/tiers", hist)
             # The pull request comparison never runs an extra tier.
@@ -257,6 +264,7 @@ end
             hist = rd(dir, "benchmark-history.yaml")
             @test occursin("BENCHMARK_HISTORY_TIERS: default\n", hist)
             @test !occursin("schedule:", hist)
+            @test !occursin(r"(?m)^    inputs:", hist)
             @test_throws Exception update(dir; benchmark_history_tiers = ["Full"])
             @test_throws Exception update(
                 dir; benchmark_history_tiers = ["a b"]
@@ -289,6 +297,7 @@ end
             @test occursin("BENCHMARK_HISTORY_TIERS: default,full\n", hist)
             @test !occursin(r"(?m)^  push:", hist)
             @test !occursin("schedule:", hist)
+            @test !occursin(r"(?m)^    inputs:", hist)
         end
     end
 end

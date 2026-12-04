@@ -434,11 +434,11 @@ end
                 findfirst("jobs:", history)[1] - 1
             ),
         ]
-        # A push or tag run is in the deploy group; only a scheduled run of
-        # the extra tiers, which deploys to its own folder, is not.
+        # A push or tag run is in the deploy group; only a run of the extra
+        # tiers, scheduled or by hand, which deploys to its own folder, is not.
         @test occursin(
-            "group: benchmark-history-\${{ github.event_name == 'schedule' " *
-                "&& 'tiers' || 'deploy' }}",
+            "group: benchmark-history-\${{ (github.event_name == 'schedule' " *
+                "|| inputs.tier) && 'tiers' || 'deploy' }}",
             block
         )
         @test occursin("cancel-in-progress: false", block)
