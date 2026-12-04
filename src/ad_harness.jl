@@ -332,8 +332,9 @@ Test a partially-supported backend by running every scenario through
 [`check_broken`].
 
 Each scenario the backend supports passes; the rest are marked `@test_broken`.
-Tolerances resolve as in [`test_working_backend`](@ref). Use this for a backend that cannot run the full `test_differentiation` sweep
-without crashing.
+Tolerances resolve as in [`test_working_backend`](@ref). Use this for a
+backend that cannot run the full `test_differentiation` sweep without
+crashing.
 """
 function test_partial_backend(
         reg, name::AbstractString;
