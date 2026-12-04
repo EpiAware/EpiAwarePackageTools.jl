@@ -142,14 +142,24 @@
         end
     end
 
-    @testset "DEVELOPMENT_EXTEND_PAGE gates the whole Development group" begin
+    @testset "Development shows by default; DEVELOPMENT_EXTEND_PAGE adds a leaf" begin
         mktempdir() do dir
             _fake_pkg(dir)
             scaffold(dir)
-            @test !occursin(
-                "\"Development\"",
-                read(_dest(dir, "docs/pages.jl"), String)
+            pgs = read(_dest(dir, "docs/pages.jl"), String)
+            @test occursin(
+                "\"Development\" => [\n" *
+                    "        \"Overview\" => \"developer/index.md\",\n" *
+                    "        \"Contributing\" => \"developer/contributing.md\",\n" *
+                    "        \"Release process\" => " *
+                    "\"developer/release-process.md\",\n    ]",
+                pgs
             )
+            # Every page the group names is on disk, and no FAQ is seeded.
+            for page in ("index", "contributing", "release-process")
+                @test isfile(_dest(dir, "docs/src/developer/$page.md"))
+            end
+            @test !isfile(_dest(dir, "docs/src/developer/faq.md"))
             cfg = _dest(dir, "docs/docs_config.jl")
             _set_cfg(
                 cfg, "DEVELOPMENT_EXTEND_PAGE",
@@ -164,10 +174,15 @@
                     "        \"Adding a workaround\" => " *
                     "\"developer/adding-a-tool.md\",\n" *
                     "        \"Release process\" => " *
-                    "\"developer/release-process.md\",\n" *
-                    "        \"Developer FAQ\" => \"developer/faq.md\",\n    ]",
+                    "\"developer/release-process.md\",\n    ]",
                 pgs
             )
+            # A package that writes its own developer FAQ keeps it in the nav.
+            write(_dest(dir, "docs/src/developer/faq.md"), "# FAQ\n")
+            update(dir)
+            nav = Dict(include(_dest(dir, "docs/pages.jl")))
+            @test last(nav["Development"]) ==
+                ("Developer FAQ" => "developer/faq.md")
         end
     end
 
@@ -226,8 +241,7 @@
             # `_MANAGED_PAGES_MARKER`, and a "Tools" group (real content, in
             # the shape EpiAwareADTools.jl's actual pages.jl carries) the
             # generated base has no slot for without `PACKAGE_SECTIONS`.
-            # "Development" here has no `DEVELOPMENT_EXTEND_PAGE` set yet
-            # either, so it is also unreproduced.
+            # "Development" is reproduced: the base carries it by default.
             bespoke = """
             # PACKAGE-OWNED — scaffold writes this once and never overwrites it.
             pages = [
@@ -262,7 +276,6 @@
             @test read(pgs, String) == bespoke
             w = only(filter(m -> occursin("pages.jl", m), res.warnings))
             @test occursin("Tools", w)
-            @test occursin("Development", w)
             @test occursin("PACKAGE_SECTIONS", w)
             @test occursin("docs_config.jl", w)
             # "Getting started"/"API reference" (still placed by the base,
@@ -270,7 +283,7 @@
             at_risk = split(
                 match(r"reproduced: ([^.]*)\.", w).captures[1], ", "
             )
-            @test sort(at_risk) == ["Development", "Tools"]
+            @test at_risk == ["Tools"]
 
             # A further sync leaves it preserved too -- `force` does not
             # reach it either, unlike every other package-owned skeleton.
@@ -318,8 +331,10 @@ end
             res = scaffold(dir; ad = false, benchmarks = false)
             pgs = _dest(dir, "docs/pages.jl")
             # Groups with no pages are left out.
-            @test labels(pgs) ==
-                ["Home", "Tutorials", "Reference", "Release notes"]
+            @test labels(pgs) == [
+                "Home", "Tutorials", "Reference", "Development",
+                "Release notes",
+            ]
             nav = include(pgs)
             @test nav[2] ==
                 ("Tutorials" => Any["Overview" => "tutorials/index.md"])
@@ -949,6 +964,123 @@ end
             @test test_docs_pages_in_sync(dir) === nothing
             rm(pages)
             @test test_docs_pages_in_sync(dir) === nothing
+        end
+    end
+end
+
+@testitem "default developer pages: seeded, managed and never clobbered" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update, _MANAGED_DEV_PAGE_MARKER
+    _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
+    _read(dir, rel) = read(_dest(dir, rel), String)
+
+    function _fake_pkg(dir; name = "Wombat")
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"$name\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        return dir
+    end
+
+    index = "docs/src/developer/index.md"
+    contributing = "docs/src/developer/contributing.md"
+    release = "docs/src/developer/release-process.md"
+
+    @testset "scaffold writes the three pages with real commands" begin
+        mktempdir() do dir
+            _fake_pkg(dir)
+            scaffold(dir; ad = false, benchmarks = false)
+            ov = _read(dir, index)
+            # The overview is package-owned and carries no managed marker.
+            @test !occursin(_MANAGED_DEV_PAGE_MARKER, ov)
+            @test occursin("Wombat", ov)
+            @test !occursin("{{", ov)
+            for cmd in (
+                    "task test-fast", "task format", "task precommit",
+                    "julia --project=test test/runtests.jl skip_quality",
+                    "--project=test/formatter", "pre-commit install",
+                )
+                @test occursin(cmd, ov)
+            end
+            co = _read(dir, contributing)
+            @test occursin(_MANAGED_DEV_PAGE_MARKER, co)
+            @test occursin(
+                "https://github.com/EpiAware/.github/blob/main/CONTRIBUTING.md",
+                co
+            )
+            @test occursin("https://github.com/SciML/ColPrac", co)
+            @test occursin("github.com/EpiAware/Wombat.jl", co)
+            @test !occursin("{{", co)
+            rp = _read(dir, release)
+            @test occursin(_MANAGED_DEV_PAGE_MARKER, rp)
+            for term in ("/version", "/register", "TagBot", "release notes")
+                @test occursin(term, rp)
+            end
+            @test !occursin("{{", rp)
+        end
+    end
+
+    @testset "a non-EpiAware org gets no EpiAware guide link" begin
+        mktempdir() do dir
+            _fake_pkg(dir)
+            scaffold(dir; org = "Acme", ad = false, benchmarks = false)
+            co = _read(dir, contributing)
+            @test !occursin("EpiAware/.github", co)
+            @test occursin("github.com/Acme/Wombat.jl", co)
+            @test occursin("https://github.com/SciML/ColPrac", co)
+        end
+    end
+
+    @testset "update seeds what is missing and refreshes managed pages" begin
+        mktempdir() do dir
+            _fake_pkg(dir)
+            scaffold(dir; ad = false, benchmarks = false)
+            fresh_co = _read(dir, contributing)
+            rm(_dest(dir, "docs/src/developer"); recursive = true)
+            res = update(dir; ad = false, benchmarks = false)
+            for rel in (index, contributing, release)
+                @test isfile(_dest(dir, rel))
+            end
+            @test _dest(dir, index) in res.created
+            # A stale managed page is brought back in line.
+            write(_dest(dir, contributing), fresh_co * "\nStale line.\n")
+            res = update(dir; ad = false, benchmarks = false)
+            @test _read(dir, contributing) == fresh_co
+            @test _dest(dir, contributing) in res.updated
+            # A second sync is a fixed point.
+            res = update(dir; ad = false, benchmarks = false)
+            @test isempty(
+                filter(p -> occursin("developer", p), res.updated)
+            )
+            @test isempty(
+                filter(p -> occursin("developer", p), res.created)
+            )
+        end
+    end
+
+    @testset "a package's own developer pages are never overwritten" begin
+        mktempdir() do dir
+            _fake_pkg(dir)
+            scaffold(dir; ad = false, benchmarks = false)
+            own = Dict(
+                index => "# Overview\n\nOurs.\n",
+                contributing => "# Contributing\n\nOurs too.\n",
+                release => "# Release process\n\nAlso ours.\n",
+            )
+            for (rel, text) in own
+                write(_dest(dir, rel), text)
+            end
+            update(dir; ad = false, benchmarks = false)
+            for (rel, text) in own
+                @test _read(dir, rel) == text
+            end
+            # Nor does `force` reach a page without the managed marker.
+            scaffold(dir; force = true, ad = false, benchmarks = false)
+            @test _read(dir, contributing) == own[contributing]
+            @test _read(dir, release) == own[release]
         end
     end
 end
