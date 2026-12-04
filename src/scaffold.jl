@@ -265,9 +265,9 @@ const SCAFFOLD_TEMPLATES = Template[
         "docs/src/components/stargazers.data.ts",
         "docs/src/components/stargazers.data.ts", true, true
     ),
-    # The org-standard developer pages of the "Development" docs group. Managed
-    # only while they carry `_MANAGED_DEV_PAGE_MARKER`: a page a package wrote
-    # itself at the same path is left alone (see `_apply`).
+    # The standard developer pages of the "Development" docs group. Managed
+    # unless listed in `DEVELOPMENT_OWNED_PAGES`, and a page a package wrote
+    # itself at the same path is left alone (see `_dev_page_is_kits`).
     Template(
         "docs/src/developer/contributing.md",
         "docs/src/developer/contributing.md", true, true
@@ -3718,21 +3718,55 @@ const _OVERVIEW_DEST = "docs/src/tutorials/index.md"
 #
 # The kit writes the three pages the "Development" group names. The overview
 # is package-owned: seeded once, by `update` too, since the managed nav
-# always names it. Contributing and Release process are the org standard, so
-# they are managed. But many packages wrote their own pages at these paths
-# before the kit seeded any, and a sync must not replace them. So the kit
-# refreshes a managed developer page only while it carries
-# `_MANAGED_DEV_PAGE_MARKER`, a visible closing line, and leaves any other
-# file at that path alone, `force` included. Deleting the line makes the page
-# the package's own. A visible line rather than an HTML comment, because the
-# docs build's typography pass turns `--` into a dash and shows the comment.
+# always names it. Contributing and Release process are managed and
+# re-rendered on every sync, unless the package lists the file name in
+# `DEVELOPMENT_OWNED_PAGES` in `docs/docs_config.jl`. A listed page is
+# seeded once if missing and then left alone.
+#
+# Many packages wrote their own pages at these paths before the kit seeded
+# any, and a sync must not replace them. An unlisted page whose heading is
+# not the kit's is kept, and `update` warns with the line to add to keep it
+# for good. The heading carries the kit's `@id` anchor, so a kit render is
+# recognised without any marker on the page.
 const _DEV_OVERVIEW_DEST = "docs/src/developer/index.md"
 const _DEV_MANAGED_DESTS = (
     "docs/src/developer/contributing.md",
     "docs/src/developer/release-process.md",
 )
-const _MANAGED_DEV_PAGE_MARKER =
-    "This page is kept in sync by EpiAwarePackageTools"
+
+# The file names a package owns under `docs/src/developer/`, read from its
+# committed `docs/docs_config.jl`. Empty when absent or unset.
+function _dev_owned_pages(target_dir::AbstractString)
+    cfg = _read_docs_config(target_dir)
+    pages = _docs_cfg_list(cfg, :DEVELOPMENT_OWNED_PAGES)
+    return Set(String[String(p) for p in pages])
+end
+
+# Whether the page at `to` is a render of the kit's template: its first line
+# (the heading with the kit's `@id`) matches the fresh render's.
+function _dev_page_is_kits(to::AbstractString, rendered::AbstractString)
+    first_line(text) = first(split(text, '\n'; limit = 2))
+    return first_line(read(to, String)) == first_line(rendered)
+end
+
+# The `update` warning for unlisted developer pages kept because the package
+# wrote them: which files, and the `docs_config.jl` line that keeps them.
+function _dev_owned_warning(kept::Vector{String}, owned::Set{String})
+    names = sort!(unique(vcat(collect(owned), basename.(kept))))
+    list = join(("\"" * n * "\"" for n in names), ", ")
+    return string(
+        "docs: ", join(kept, " and "), " ",
+        length(kept) == 1 ? "is" : "are",
+        " the package's own, not the kit's managed page, so ",
+        length(kept) == 1 ? "it was" : "they were",
+        " kept. To keep ", length(kept) == 1 ? "it" : "them",
+        ", add `const DEVELOPMENT_OWNED_PAGES = [", list,
+        "]` to docs/docs_config.jl. To take the kit's ",
+        length(kept) == 1 ? "page instead, delete the file" :
+            "pages instead, delete the files",
+        " and run `update` again."
+    )
+end
 
 # The opening of the managed Contributing page. A package in the org that
 # owns the shared `.github` repo, or one that opts into the org branding,
@@ -3749,6 +3783,18 @@ function _contributing_guide(pkg, org, org_branding::Bool)
         )
     end
     return string(name, " follows ", colprac, ".")
+end
+
+# The see-also line under the Contributing page's "Use of AI tools" section,
+# under the same condition as `_contributing_guide`'s org link. Empty
+# otherwise: the section stands on its own.
+function _contributing_ai_see_also(org, org_branding::Bool)
+    (org_branding || org == WORKFLOWS_ORG) || return ""
+    return string(
+        "See also the ", WORKFLOWS_ORG, " [policy on AI tools](",
+        "https://github.com/", WORKFLOWS_ORG,
+        "/.github/blob/main/CONTRIBUTING.md#use-of-ai-tools).\n"
+    )
 end
 
 # The package-named groups after Tutorials: the `docs_config.jl` constant, the
@@ -5857,6 +5903,9 @@ function _apply(
             CONTRIBUTING_GUIDE = _contributing_guide(
                 inputs.PACKAGE, inputs.ORG, org_branding
             ),
+            CONTRIBUTING_AI_SEE_ALSO = _contributing_ai_see_also(
+                inputs.ORG, org_branding
+            ),
         )
     )
     src_dir = _templates_dir()
@@ -5873,6 +5922,9 @@ function _apply(
     else
         nothing
     end
+    # Read before the loop, which may re-lay `docs/docs_config.jl`.
+    dev_owned = _dev_owned_pages(target_dir)
+    dev_kept = String[]
     for t in SCAFFOLD_TEMPLATES
         _ad_selected(t, ad) || continue
         _bench_selected(t, benchmarks) || continue
@@ -5884,12 +5936,17 @@ function _apply(
             (t.dest != _DEV_OVERVIEW_DEST || exists) && continue
         from = joinpath(src_dir, _template_src(t, inputs))
         isfile(from) || error("missing bundled template $(t.src) at $from")
-        # A developer page the package wrote itself, without the managed
-        # line, is the package's, whatever `force` says.
-        if exists && t.dest in _DEV_MANAGED_DESTS &&
-                !occursin(_MANAGED_DEV_PAGE_MARKER, read(to, String))
-            push!(preserved, to)
-            continue
+        # A developer page the package owns, by listing it or by having
+        # written it itself, is left alone, whatever `force` says.
+        if exists && t.dest in _DEV_MANAGED_DESTS
+            if basename(t.dest) in dev_owned
+                push!(preserved, to)
+                continue
+            elseif !_dev_page_is_kits(to, _render(from, t.substitute, inputs))
+                push!(preserved, to)
+                push!(dev_kept, t.dest)
+                continue
+            end
         end
         # A committed file carrying an ownership marker is preserved rather
         # than overwritten; `force` still re-lays it. The fresh render
@@ -5945,6 +6002,8 @@ function _apply(
         _emit(from, to, t.substitute, inputs; freshener = freshener)
         push!(exists ? updated : created, to)
     end
+    isempty(dev_kept) ||
+        push!(warnings, _dev_owned_warning(dev_kept, dev_owned))
     # The managed docs nav base, spliced with the package's own extension
     # points read fresh from `docs/docs_config.jl` (already written above for
     # a fresh/forced scaffold, package-owned and untouched otherwise) --
@@ -6612,8 +6671,9 @@ untouched, so a deliberate licence change is never reverted. `CITATION.cff` and
 because the managed "How to cite" section and the managed "Development" nav
 group link to them on every sync. The managed developer pages
 (`developer/contributing.md`, `developer/release-process.md`) are refreshed
-only while they carry the kit's closing "kept in sync" line, so a page a
-package wrote itself at that path is left alone.
+unless listed in `DEVELOPMENT_OWNED_PAGES` in `docs/docs_config.jl`. A page a
+package wrote itself at one of those paths is kept, with a warning naming the
+line to add.
 Placeholder inputs resolve exactly as in [`scaffold`](@ref); pass the same
 overrides to keep substitution stable across a sync. `org` is the one that
 cannot be left to its default by a package hosted elsewhere, so the managed

@@ -219,9 +219,14 @@ const PACKAGE_SECTIONS = Pair{String, Any}[]
 # The managed "Development" group is always there: Overview
 # (`developer/index.md`, seeded once and then yours), Contributing and
 # Release process (`developer/contributing.md` and
-# `developer/release-process.md`, kept in sync by the kit). Set this to add
-# one page of the package's own after Contributing, e.g.
+# `developer/release-process.md`, re-rendered by the kit on every sync). Set
+# this to add one page of the package's own after Contributing, e.g.
 # `"Adding a workaround" => "developer/adding-a-tool.md"`, relative to
-# `docs/src`. A `developer/faq.md` you write is listed last. To own a managed
-# page, delete its closing "kept in sync" line and `update` leaves it alone.
+# `docs/src`. A `developer/faq.md` you write is listed last.
 const DEVELOPMENT_EXTEND_PAGE = nothing
+
+# The managed developer pages this package writes itself, by file name under
+# `docs/src/developer/`, e.g. `["contributing.md"]` to set its own
+# contributing guide or AI policy, in or outside EpiAware. A listed page is
+# seeded once if missing and then never re-rendered.
+const DEVELOPMENT_OWNED_PAGES = String[]
