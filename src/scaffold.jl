@@ -5678,18 +5678,31 @@ function _benchmark_history_triggers(parked::Bool, scheduled::Bool = false)
         "  # fails. Restore the push/tags triggers once registered.\n",
         "  workflow_dispatch:"
     )
-    # The extra tiers run on this schedule alone, on the default branch.
+    # The extra tiers run on this schedule, on the default branch, or by
+    # hand through the dispatch's `tier` input. Empty, a dispatch times the
+    # default tier as a push does.
     schedule = scheduled ? string(
             "  # The extra tiers (`benchmark_history_tiers`) run once a day.\n",
             "  schedule:\n",
             "    - cron: '23 2 * * *'\n"
         ) : ""
+    dispatch = scheduled ? string(
+            "  workflow_dispatch:\n",
+            "    inputs:\n",
+            "      tier:\n",
+            "        description: >-\n",
+            "          An extra tier to time instead of the default one.\n",
+            "          Leave empty to time the default tier.\n",
+            "        required: false\n",
+            "        default: ''\n",
+            "        type: string"
+        ) : "  workflow_dispatch:"
     return string(
         "  push:\n",
         "    branches: [main]\n",
         "    tags: ['v*']\n",
         schedule,
-        "  workflow_dispatch:"
+        dispatch
     )
 end
 

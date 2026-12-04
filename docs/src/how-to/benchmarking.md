@@ -92,7 +92,7 @@ The branch needs no cleanup workflow.
 Pull request results stay as job artifacts, which GitHub expires, and only pushes to `main`, tags and manual dispatch write the branch.
 Each deploy replaces the published folder, so the branch does not grow.
 Writers share the `benchmark-history-deploy` concurrency group without cancelling, so a tag push and a `main` push queue rather than lose commits.
-Anything else that writes the branch must join that group.
+Anything else that writes the branch must join that group, except a run of the extra tiers, which uses its own group and writes only `history/tiers/`.
 
 Raw per-revision results are under `history/results/`, with `latest.json` for the revision the run measured.
 The AD comparison docs page reads its gradient numbers from there.
@@ -119,6 +119,7 @@ update("."; benchmark_history_tiers = ["full"])
 
 `benchmark-history.yaml` then times the `full` tier on a daily schedule, on the newest commit of `main` only.
 Pull requests and pushes never run it.
+To time it by hand, run the workflow from the Actions tab with `tier` set to `full`.
 Read `BENCHMARK_TIER` in `benchmark/benchmarks.jl` to add the slow part of the grid.
 It is empty for the default tier and `"full"` on the schedule.
 
@@ -129,7 +130,8 @@ To have the AD comparison page read the tier, set `const AD_BENCHMARK_TIER = "fu
 The default tier writes `history/results/` as before.
 Each extra tier writes `history/tiers/<tier>/results/`, with `latest.json` and the file for the revision it timed.
 Neither run touches the other's files, so the AD comparison page always reads the tier it names.
-A scheduled run has its own concurrency group, so a long tier does not hold up a push.
+A run of the extra tiers has its own concurrency group, so a long tier does not hold up a push.
+A run by hand replaces only the folder of the tier it names.
 
 `EpiAwarePackageTools.DocsBuild.published_benchmark_results` reads one revision's file from the branch, for either tier.
 `load_ad_benchmarks` takes `scenarios` to keep only some scenarios, such as the registry's.
