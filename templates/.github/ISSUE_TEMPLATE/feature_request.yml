@@ -6,7 +6,7 @@ body:
     id: problem
     attributes:
       label: Is your feature request related to a problem?
-      description: A clear and concise description of what the problem is, in your own words. For example, "I'm always frustrated when ...".
+      description: A clear and concise description of what the problem is, written by you or with AI help and edited by you. For example, "I'm always frustrated when ...".
     validations:
       required: true
   - type: textarea

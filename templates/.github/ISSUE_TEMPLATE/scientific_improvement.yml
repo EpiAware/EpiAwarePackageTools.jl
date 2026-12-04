@@ -6,7 +6,7 @@ body:
     id: improvement
     attributes:
       label: Describe the improvement that needs to be made
-      description: In your own words. For example, update a parameter estimate, tweak the prior, or modify the model.
+      description: Written by you or with AI help and edited by you. For example, update a parameter estimate, tweak the prior, or modify the model.
     validations:
       required: true
   - type: textarea

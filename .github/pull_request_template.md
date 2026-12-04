@@ -1,6 +1,6 @@
 ## Description
 
-<!-- In your own words, briefly describe the change and why it is needed. -->
+<!-- A short summary of the change and why it is needed, written by you or with AI help and edited by you. Put other AI-written text in the dropdown below. -->
 
 Closes #
 
@@ -16,7 +16,7 @@ Agreed in:
 
 <details><summary>AI-supported detail</summary>
 
-<!-- Tools and models used, what they did, and any AI-written logs or analysis. -->
+<!-- Tools and models used, what they did, and any other AI-written text, such as a full description, logs or analysis. -->
 
 </details>
 

@@ -22,8 +22,8 @@ We welcome contributions made with AI support.
 A person must read and understand every issue, pull request, review and comment before it is posted.
 That person is responsible for it.
 Issues written with AI support are welcome.
-Write the main text of an issue or pull request yourself, for the people who will read it.
-Put AI-supported detail, such as logs, analysis or a generated summary, in a clearly labelled dropdown (`<details><summary>AI-supported detail</summary>`).
+Start each issue or pull request with a short summary for the people who will read it, written by you or with AI help and edited by you.
+Put other AI-written text, such as a full description, logs or analysis, in a clearly labelled dropdown below it (`<details><summary>AI-supported detail</summary>`), and name the AI model used.
 Before opening a pull request, agree the change with a maintainer on an issue.
 If AI tools will write a substantial part of the change, say so on that issue.
 Wait for the maintainer to agree to that use before you open the pull request.
