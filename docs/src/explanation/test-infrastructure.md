@@ -43,7 +43,8 @@ Each check in `test/package/quality.jl` is a `:quality` `@testitem` that calls a
 - [`test_import_centralisation`](@ref) so `using` and `import` sit in the module file.
 - [`test_docstring_format`](@ref) for the docstring conventions.
 - [`test_readme_sections`](@ref) for the standard README sections.
-- [`test_docs_pages_in_sync`](@ref) so `docs/pages.jl` matches `docs/docs_config.jl`. Turn it off with `docs_pages_in_sync = false` in `qa_config.jl`.
+- [`test_docs_pages_in_sync`](@ref) so `docs/pages.jl` matches `docs/docs_config.jl`.
+  Turn it off with `docs_pages_in_sync = false` in `qa_config.jl`.
 - [`test_doctest`](@ref) so docstring examples run.
 - [`test_formatting`](@ref) so source matches the pinned formatter.
 - [`test_linting`](@ref) for JET static analysis.

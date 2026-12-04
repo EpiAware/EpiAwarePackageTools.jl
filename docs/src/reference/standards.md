@@ -79,7 +79,8 @@ Two copies of one list drift apart.
 ### 6. Prose is direct
 
 Use UK English, short sentences, one sentence per line in Markdown, no padding adjectives and none of the banned words.
-[`test_readme_prose`](@ref) checks banned words and sentence length in the README. One sentence per line, and prose elsewhere, are reviewed by hand.
+[`test_readme_prose`](@ref) checks banned words and sentence length in the README.
+One sentence per line, and prose elsewhere, are reviewed by hand.
 
 ::: details Why
 
@@ -238,7 +239,8 @@ The kit has two deviations:
     A new gating criterion means editing the struct and both selectors.
     This is the main deviation.
     `ad_harness.jl`'s `ADRegistry` is duck-typed and method-based, and is the worked example of the pattern.
-  - About eight private content generators in `src/scaffold.jl`, including the tutorial, benchmark and docs-dependency helpers, open with `ad || return ""` or `benchmarks || return ""`. This is weaker, since each gates one fixed feature rather than an extension point.
+  - About eight private content generators in `src/scaffold.jl`, including the tutorial, benchmark and docs-dependency helpers, open with `ad || return ""` or `benchmarks || return ""`.
+    This is weaker, since each gates one fixed feature rather than an extension point.
 
 These are not deviations: `_resolve_docs_subdomain`, which dispatches on type; `benchmarks.jl`'s `status::Symbol`, a closed three-state tag; `quality.jl`'s `expr.head in (...)`, which branches on Julia's AST rather than this package's API; and an ordinary `::Bool` keyword.
 
