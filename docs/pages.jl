@@ -48,5 +48,10 @@ pages = [
         "Internal API" => "lib/internals.md",
         "Package standards" => "reference/standards.md",
     ],
+    "Development" => [
+        "Overview" => "developer/index.md",
+        "Contributing" => "developer/contributing.md",
+        "Release process" => "developer/release-process.md",
+    ],
     "Release notes" => "release-notes.md",
 ]
