@@ -971,7 +971,7 @@ end
 @testitem "default developer pages: seeded, managed and never clobbered" begin
     using Test
     using EpiAwarePackageTools
-    using EpiAwarePackageTools: update, _MANAGED_DEV_PAGE_MARKER
+    using EpiAwarePackageTools: update
     _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
     _read(dir, rel) = read(_dest(dir, rel), String)
 
@@ -985,17 +985,30 @@ end
         return dir
     end
 
+    function _set_cfg(cfg, name, value_src)
+        write(
+            cfg,
+            replace(
+                read(cfg, String),
+                Regex("(?m)^const $(name) = .*\$") => "const $(name) = " *
+                    value_src
+            )
+        )
+        return cfg
+    end
+
     index = "docs/src/developer/index.md"
     contributing = "docs/src/developer/contributing.md"
     release = "docs/src/developer/release-process.md"
+    owned_warning(res) = filter(
+        w -> occursin("DEVELOPMENT_OWNED_PAGES", w), res.warnings
+    )
 
     @testset "scaffold writes the three pages with real commands" begin
         mktempdir() do dir
             _fake_pkg(dir)
             scaffold(dir; ad = false, benchmarks = false)
             ov = _read(dir, index)
-            # The overview is package-owned and carries no managed marker.
-            @test !occursin(_MANAGED_DEV_PAGE_MARKER, ov)
             @test occursin("Wombat", ov)
             @test !occursin("{{", ov)
             for cmd in (
@@ -1006,31 +1019,41 @@ end
                 @test occursin(cmd, ov)
             end
             co = _read(dir, contributing)
-            @test occursin(_MANAGED_DEV_PAGE_MARKER, co)
             @test occursin(
                 "https://github.com/EpiAware/.github/blob/main/CONTRIBUTING.md",
                 co
             )
             @test occursin("https://github.com/SciML/ColPrac", co)
             @test occursin("github.com/EpiAware/Wombat.jl", co)
+            @test occursin("## Use of AI tools", co)
+            @test occursin("CONTRIBUTING.md#use-of-ai-tools", co)
+            @test occursin("DEVELOPMENT_OWNED_PAGES", co)
             @test !occursin("{{", co)
             rp = _read(dir, release)
-            @test occursin(_MANAGED_DEV_PAGE_MARKER, rp)
             for term in ("/version", "/register", "TagBot", "release notes")
                 @test occursin(term, rp)
             end
             @test !occursin("{{", rp)
+            # No visible ownership line on any page.
+            for text in (ov, co, rp)
+                @test !occursin("kept in sync by EpiAwarePackageTools", text)
+            end
         end
     end
 
-    @testset "a non-EpiAware org gets no EpiAware guide link" begin
+    @testset "a non-EpiAware org gets a page that stands on its own" begin
         mktempdir() do dir
             _fake_pkg(dir)
             scaffold(dir; org = "Acme", ad = false, benchmarks = false)
+            cfg = read(_dest(dir, "docs/docs_config.jl"), String)
+            @test occursin("const ORG_BRANDING = false", cfg)
             co = _read(dir, contributing)
-            @test !occursin("EpiAware/.github", co)
+            @test occursin("## Use of AI tools", co)
+            @test occursin("responsible", co)
+            @test !occursin("github.com/EpiAware", co)
             @test occursin("github.com/Acme/Wombat.jl", co)
             @test occursin("https://github.com/SciML/ColPrac", co)
+            @test !occursin("{{", co)
         end
     end
 
@@ -1045,11 +1068,12 @@ end
                 @test isfile(_dest(dir, rel))
             end
             @test _dest(dir, index) in res.created
-            # A stale managed page is brought back in line.
+            # A stale kit page is brought back in line, without a warning.
             write(_dest(dir, contributing), fresh_co * "\nStale line.\n")
             res = update(dir; ad = false, benchmarks = false)
             @test _read(dir, contributing) == fresh_co
             @test _dest(dir, contributing) in res.updated
+            @test isempty(owned_warning(res))
             # A second sync is a fixed point.
             before = Dict(rel => _read(dir, rel) for rel in (index, release))
             res = update(dir; ad = false, benchmarks = false)
@@ -1062,7 +1086,34 @@ end
         end
     end
 
-    @testset "a package's own developer pages are never overwritten" begin
+    @testset "DEVELOPMENT_OWNED_PAGES hands a page to the package" begin
+        mktempdir() do dir
+            _fake_pkg(dir)
+            scaffold(dir; ad = false, benchmarks = false)
+            cfg = _dest(dir, "docs/docs_config.jl")
+            @test occursin(
+                "const DEVELOPMENT_OWNED_PAGES = String[]",
+                read(cfg, String)
+            )
+            _set_cfg(cfg, "DEVELOPMENT_OWNED_PAGES", "[\"contributing.md\"]")
+            # Listed and missing: seeded once.
+            rm(_dest(dir, contributing))
+            update(dir; ad = false, benchmarks = false)
+            @test isfile(_dest(dir, contributing))
+            # Listed and edited, even keeping the kit's heading: left alone.
+            edited = _read(dir, contributing) * "\nOur own policy.\n"
+            write(_dest(dir, contributing), edited)
+            res = update(dir; ad = false, benchmarks = false)
+            @test _read(dir, contributing) == edited
+            @test isempty(owned_warning(res))
+            # An unlisted page is still the kit's.
+            write(_dest(dir, release), _read(dir, release) * "\nStale.\n")
+            update(dir; ad = false, benchmarks = false)
+            @test !occursin("Stale.", _read(dir, release))
+        end
+    end
+
+    @testset "an unlisted page the package wrote is kept, with a warning" begin
         mktempdir() do dir
             _fake_pkg(dir)
             scaffold(dir; ad = false, benchmarks = false)
@@ -1074,14 +1125,29 @@ end
             for (rel, text) in own
                 write(_dest(dir, rel), text)
             end
-            update(dir; ad = false, benchmarks = false)
+            res = update(dir; ad = false, benchmarks = false)
             for (rel, text) in own
                 @test _read(dir, rel) == text
             end
-            # Nor does `force` reach a page without the managed marker.
+            w = only(owned_warning(res))
+            @test occursin(contributing, w)
+            @test occursin(release, w)
+            @test occursin(
+                "const DEVELOPMENT_OWNED_PAGES = " *
+                    "[\"contributing.md\", \"release-process.md\"]", w
+            )
+            # Nor does `force` reach it.
             scaffold(dir; force = true, ad = false, benchmarks = false)
             @test _read(dir, contributing) == own[contributing]
             @test _read(dir, release) == own[release]
+            # Listing them ends the warning.
+            _set_cfg(
+                _dest(dir, "docs/docs_config.jl"), "DEVELOPMENT_OWNED_PAGES",
+                "[\"contributing.md\", \"release-process.md\"]"
+            )
+            res = update(dir; ad = false, benchmarks = false)
+            @test isempty(owned_warning(res))
+            @test _read(dir, contributing) == own[contributing]
         end
     end
 end
