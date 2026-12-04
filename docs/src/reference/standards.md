@@ -1,171 +1,297 @@
 # [Package standards](@id standards)
 
 The standards an EpiAware package is held to.
-Each is three lines: the rule, why it exists, and how it is enforced.
-
-The third line is the point of the page.
-It names the check that catches a breach, or says the rule is reviewed by hand, so what CI will catch and what a reviewer has to catch is visible in one place.
-Adding a check later replaces an enforcement line here rather than adding to it.
-
-What each check does, and how a package configures it, lives with the check: see [Test infrastructure](@ref test-infrastructure) and the API reference.
-This page does not restate any of it.
+Each gives the rule and what enforces it, so you can see what CI catches and what a reviewer must catch.
+Expand "Why" for the rationale.
+How each check works and is configured is in [Test infrastructure](@ref test-infrastructure) and the API reference.
 
 ## Overview page and README
 
-The README pitch and its equivalent on the getting-started overview page are what a user reads first, so they carry their own standard.
-The wording checks among them ([`test_readme_placeholders`](@ref), [`test_readme_prose`](@ref), [`test_readme_bullets`](@ref)) run in the managed quality testset by default.
-A package switches one off by setting `placeholders = false`, `prose = false` or `bullets = false` in the `readme` field of its `qa_config.jl`.
-A freshly scaffolded README fails the placeholders check until its placeholder text is filled in, which is intended.
+The README checks ([`test_readme_placeholders`](@ref), [`test_readme_prose`](@ref), [`test_readme_bullets`](@ref)) run in the quality testset by default.
+Turn one off with `placeholders = false`, `prose = false` or `bullets = false` in the `readme` field of `qa_config.jl`.
+A new README fails the placeholders check until its placeholder text is filled in.
 
 ### 1. The "Why" section is a list of motivation bullets
 
-- Rule: bullets stating why a user needs the package, not a feature inventory (`**Name**: does X`) and not prose paragraphs.
-- Why: a reader deciding whether to install needs a reason to care before a list of parts.
-- Enforced by [`test_readme_bullets`](@ref) for bullet shape, count (3 to 6 by default) and one sentence per bullet; whether a bullet states real motivation is not enforced, reviewed by hand.
+Write bullets saying why a user needs the package, not a feature inventory (`**Name**: does X`) or paragraphs.
+[`test_readme_bullets`](@ref) checks shape, count (3 to 6 by default) and one sentence per bullet.
+Whether a bullet states real motivation is reviewed by hand.
+
+::: details Why
+
+A reader deciding whether to install needs a reason to care before a list of parts.
+
+:::
 
 ### 2. The headline example earns its place
 
-- Rule: real executed values, no placeholders and no bare booleans, showing genuine depth where the package has a nested or compositional concept, and using the package's natural-syntax macro in preference to the functional form.
-- Why: a flat call with placeholder output shows the syntax and hides the reason the package exists.
-- Enforced by [`test_readme_placeholders`](@ref) for unfilled scaffold text, and by the docs build, which runs the README's `julia` blocks as examples (`README_EXECUTE`) so a broken one fails the build; whether the example lands the package's point is not enforced, reviewed by hand.
+Show real executed values, with no placeholders or bare booleans, and use the package's natural-syntax macro over the functional form.
+[`test_readme_placeholders`](@ref) catches unfilled text, and the docs build runs the README's `julia` blocks (`README_EXECUTE`).
+Whether the example makes the package's point is reviewed by hand.
+
+::: details Why
+
+A flat call with placeholder output shows the syntax and hides the reason the package exists.
+Where the package has a nested or compositional concept, the example should show that depth.
+
+:::
 
 ### 3. No internal-facing caveats in the pitch
 
-- Rule: scope apologies ("we don't support X") and org-internal detail stay out of the Why section and the first example; put them in a FAQ if anywhere.
-- Why: a first-time reader should not meet an apology before a benefit.
-- Not enforced, reviewed by hand.
+Keep scope apologies ("we don't support X") and org-internal detail out of the Why section and the first example.
+Put them in a FAQ if anywhere.
+Reviewed by hand.
+
+::: details Why
+
+A first-time reader should not meet an apology before a benefit.
+
+:::
 
 ### 4. A "Related packages" section
 
-- Rule: one bullet per sibling package with a real relationship, one sentence each, linked to that sibling's live docs (`/stable/` once released, `/dev/` while not, the repo when no site is deployed).
-- Why: the ecosystem is only navigable if each package points at its neighbours.
-- The section is required by [`test_readme_sections`](@ref), through `STANDARD_README_SECTIONS`.
-  The old "What packages work well with X?" heading is reported as drift.
-- Link validity is checked by the Documenter linkcheck on the generated home page.
-  Which siblings belong is reviewed by hand.
+Give one sentence per sibling package with a real relationship, linked to its live docs.
+[`test_readme_sections`](@ref) requires the section through `STANDARD_README_SECTIONS` and reports the old "What packages work well with X?" heading as drift.
+Documenter linkcheck checks the links.
+Which siblings belong is reviewed by hand.
+
+::: details Why, and which link
+
+The ecosystem is only navigable if each package points at its neighbours.
+Link to `/stable/` once released, `/dev/` before that, and the repo when no site is deployed.
+Linkcheck runs on the generated home page.
+
+:::
 
 ### 5. The overview page does not repeat the home page
 
-- Rule: where a package has both a README-derived home page and a getting-started overview, the overview cross-links to the home page's Related packages section instead of repeating it.
-- Why: two copies of one list drift apart.
-- Not enforced, reviewed by hand.
+Where a package has both a README-derived home page and a getting-started overview, the overview links to the home page's Related packages section instead of repeating it.
+Reviewed by hand.
+
+::: details Why
+
+Two copies of one list drift apart.
+
+:::
 
 ## Prose and comments
 
 ### 6. Prose is direct
 
-- Rule: UK English, short sentences, one sentence per line in Markdown, no adjective padding, and none of the banned filler words.
-- Why: docs that pad get skipped, so their content is lost.
-- Enforced by [`test_readme_prose`](@ref), which owns the banned-word list and the sentence-length limit for the README.
-  One sentence per line is not enforced, and prose elsewhere is reviewed by hand.
+Use UK English, short sentences, one sentence per line in Markdown, no padding adjectives and none of the banned words.
+[`test_readme_prose`](@ref) checks banned words and sentence length in the README.
+One sentence per line, and prose elsewhere, are reviewed by hand.
+
+::: details Why
+
+Docs that pad get skipped, so their content is lost.
+`test_readme_prose` owns the banned-word list and the sentence-length limit.
+
+:::
 
 ### 7. A page opens with its purpose and its reader
 
-- Rule: the first lines of a docs page say what it is for and who it is for, and point a reader who needs something else to the right page.
-- Why: a reader knows at once whether to stay, and an expert can skip ahead.
-- Not enforced, reviewed by hand.
+A page's first lines say what it is for and who it is for, and point other readers elsewhere.
+Reviewed by hand.
+
+::: details Why
+
+A reader knows at once whether to stay, and an expert can skip ahead.
+
+:::
 
 ### 8. What the reader needs is stated before it is needed
 
-- Rule: a tutorial or how-to guide lists what it assumes before its first step, such as an existing `Project.toml` or a working `test/` folder.
-- Why: a reader who meets a missing prerequisite halfway has wasted the steps before it.
-- Not enforced, reviewed by hand.
+A tutorial or how-to guide lists its prerequisites before the first step, such as an existing `Project.toml` or a working `test/` folder.
+Reviewed by hand.
+
+::: details Why
+
+A reader who meets a missing prerequisite halfway has wasted the steps before it.
+
+:::
 
 ### 9. Each code block is followed by what to notice
 
-- Rule: after a code block, one sentence says what the reader should take from it.
-- Why: the code shows how, and that sentence shows why.
-- Not enforced, reviewed by hand.
+After a code block, one sentence says what the reader should take from it.
+Reviewed by hand.
+
+::: details Why
+
+The code shows how, and that sentence shows why.
+
+:::
 
 ### 10. Asides get their own sentence
 
-- Rule: no rationale inside dashes or brackets in the middle of an instruction. Give it its own sentence, or a collapsed `!!! details` block when it is optional depth.
-- Why: an aside buries the instruction it interrupts.
-- Not enforced, reviewed by hand.
+Do not put rationale inside dashes or brackets in an instruction.
+Give it its own sentence, or a `!!! details` block if it is optional depth.
+Reviewed by hand.
+
+::: details Why
+
+An aside buries the instruction it interrupts.
+
+:::
 
 ### 11. A new term is defined where it first appears
 
-- Rule: italicise a term the first time a page uses it and define it in the same sentence, for example "*Managed* files are rewritten on every sync."
-- Why: the reader learns one term at a time instead of hunting for a definition.
-- Not enforced, reviewed by hand.
+Italicise a term where a page first uses it and define it in the same sentence, for example "*Managed* files are rewritten on every sync."
+Reviewed by hand.
+
+::: details Why
+
+The reader learns one term at a time instead of hunting for a definition.
+
+:::
 
 ### 12. Comments say why, not what
 
-- Rule: a comment records a decision or a constraint that is not visible in the code; it does not narrate the lines beneath it. Keep it short: if a comment needs a paragraph, the code under it usually needs simplifying instead.
-- Why: narration duplicates the code and then rots against it.
-- Not enforced, reviewed by hand.
+A comment records a decision or constraint the code does not show, briefly, and does not narrate the lines below.
+Reviewed by hand.
+
+::: details Why
+
+Narration duplicates the code and then rots against it.
+If a comment needs a paragraph, the code under it usually needs simplifying.
+
+:::
 
 ### 13. Comments and docs carry no development history
 
-- Rule: a comment, a docstring or a docs page says what is true now. It carries no issue or pull request numbers, and no account of what the code used to do or which bug a change fixed. `git blame` and the pull request hold that.
-- Why: history and issue numbers in the source are a second copy of the repository's own record, and it is the copy that rots. A reader who wants the discussion finds it through the commit.
-- Not enforced, reviewed by hand.
+Comments, docstrings and docs say what is true now, with no issue or PR numbers and no account of past behaviour or fixed bugs.
+Reviewed by hand.
+
+::: details Why
+
+`git blame` and the pull request already hold that history.
+A second copy in the source is the one that rots.
+A reader who wants the discussion finds it through the commit.
+
+:::
 
 ### 14. Release notes live on the GitHub release
 
-- Rule: notes are written on the release itself, on top of TagBot's merged-PR list, and the docs page renders them by fetching the published releases at build time, as set out in [Release notes convention](@ref release-notes).
-- Why: a changelog file in the repo has to be kept in step with the tags by hand, and the shape it should take had already forked four ways across the org. The release is the one copy that cannot drift from what shipped.
-- Not enforced, reviewed by hand.
+Write notes on the release itself, above TagBot's merged-PR list.
+The docs page fetches them at build time, as set out in [Release notes convention](@ref release-notes).
+Reviewed by hand.
+
+::: details Why
+
+A changelog file has to be kept in step with the tags by hand, and its shape had forked four ways across the org.
+The release is the one copy that cannot drift from what shipped.
+
+:::
 
 ## Code and design
 
 ### 15. Public API is documented and its examples run
 
-- Rule: every public binding carries a docstring in the standard shape, with an `# Examples` section.
-  The example is a `jldoctest` block, which runs, or a plain `julia` block when the example needs fixtures that a doctest cannot set up.
-  An `@example` block is not used in a docstring.
-- Why: an undocumented export is not a public API, and an example that no longer runs is worse than none.
-  Documenter never expands `@example` inside a docstring, so it renders as literal text and is never executed.
-  A `jldoctest` is rendered with its output and checked by [`test_doctest`](@ref), which loads the package as the default `DocTestSetup`.
-- Enforced by [`test_docstring_format`](@ref), Aqua's undocumented-names check through [`test_aqua`](@ref), and [`test_doctest`](@ref).
+Every public binding has a docstring in the standard shape with an `# Examples` section, written as a `jldoctest`, or a plain `julia` block when it needs fixtures a doctest cannot set up.
+Never use `@example` in a docstring.
+Enforced by [`test_docstring_format`](@ref), Aqua's undocumented-names check in [`test_aqua`](@ref), and [`test_doctest`](@ref).
+
+::: details Why
+
+An undocumented export is not a public API, and an example that no longer runs is worse than none.
+Documenter never expands `@example` inside a docstring, so it renders as literal text and never runs.
+A `jldoctest` renders with its output and is checked by `test_doctest`, which loads the package as the default `DocTestSetup`.
+
+:::
 
 ### 16. Source is machine formatted
 
-- Rule: [Runic](https://github.com/fredrikekre/Runic.jl), which is unconfigurable — there is one canonical style, so no per-package config file.
-- Why: no review time is spent on layout, and diffs stay about the change.
-- Enforced by the `runic` pre-commit hook and [`test_formatting`](@ref) (`task test-formatting`).
+Format with [Runic](https://github.com/fredrikekre/Runic.jl), which has one fixed style and no config file.
+Enforced by the `runic` pre-commit hook and [`test_formatting`](@ref) (`task test-formatting`).
+
+::: details Why
+
+No review time goes on layout, and diffs stay about the change.
+
+:::
 
 ### 17. Extension points are `public`, not exported
 
-- Rule: export the first tier of usage only, the handful of names a user reaches for to do the package's main job. A binding that exists so a developer can extend the package, or whose name is generic enough to collide, is marked `public` and documented, not exported.
-- Why: a crowded export list stops saying which names matter, and a generic exported name collides on `using`. `public` still publishes the name and its docstring without putting it in every caller's namespace.
-- Not enforced, reviewed by hand.
+Export only the names a user needs for the package's main job.
+Mark extension points and collision-prone generic names `public` and document them.
+Reviewed by hand.
+
+::: details Why
+
+A crowded export list stops saying which names matter, and a generic exported name collides on `using`.
+`public` still publishes the name and its docstring without putting it in every caller's namespace.
+
+:::
 
 ### 18. New variants arrive by dispatch
 
-- Rule: a new variant of any component is a new type plus one or two methods, with no edit to the existing component's source; a component that still branches internally on a flag or a `Symbol` is recorded as a known deviation.
-- Why: it turns "does this change respect the design?" into a reviewable criterion rather than a judgement call.
-- Not enforced, reviewed by hand.
+A new variant of a component is a new type plus one or two methods, with no edit to existing source.
+A component that branches on a flag or `Symbol` is a known deviation.
+Reviewed by hand.
 
-An audit against this rule found two deviations in the kit itself.
+::: details Why, and the kit's own deviations
 
-- `Template.ad::Symbol` and `Template.bench::Symbol` in `src/scaffold.jl`, read by `_ad_selected` and `_bench_selected`, gate every entry in `SCAFFOLD_TEMPLATES` through a `Symbol` switch; adding a new gating criterion means editing the struct and both selector chains.
-This is the primary deviation, and the mirror image of `ad_harness.jl`'s `ADRegistry`, which is duck-typed and method-based and stands as the worked example of the pattern this rule asks for.
-- About eight private content generators in `src/scaffold.jl`, including the tutorial, benchmark and docs-dependency helpers, open with `ad || return ""` or `benchmarks || return ""`.
-This is a weaker deviation: real flag branching, but each function gates one fixed on/off feature rather than an extension point.
+It makes "does this change respect the design?" a reviewable test rather than a judgement call.
 
-Not deviations: `_resolve_docs_subdomain` already dispatches on type rather than branching on a flag; `benchmarks.jl`'s `status::Symbol` is a closed three-state tag, not an extension point; `quality.jl`'s `expr.head in (...)` branches on someone else's API (Julia's own AST) rather than this package's; and an ordinary `::Bool` keyword option is not a deviation on its own.
+The kit has two deviations:
+
+  - `Template.ad::Symbol` and `Template.bench::Symbol` in `src/scaffold.jl`, read by `_ad_selected` and `_bench_selected`, gate every `SCAFFOLD_TEMPLATES` entry through a `Symbol` switch.
+    A new gating criterion means editing the struct and both selectors.
+    This is the main deviation.
+    `ad_harness.jl`'s `ADRegistry` is duck-typed and method-based, and is the worked example of the pattern.
+  - About eight private content generators in `src/scaffold.jl`, including the tutorial, benchmark and docs-dependency helpers, open with `ad || return ""` or `benchmarks || return ""`.
+    This is weaker, since each gates one fixed feature rather than an extension point.
+
+These are not deviations: `_resolve_docs_subdomain`, which dispatches on type; `benchmarks.jl`'s `status::Symbol`, a closed three-state tag; `quality.jl`'s `expr.head in (...)`, which branches on Julia's AST rather than this package's API; and an ordinary `::Bool` keyword.
+
+:::
 
 ### 19. Package hygiene has one implementation
 
-- Rule: this kit is the single implementation of the shared checks and templates; a package that needs to differ does so through its package-owned `qa_config.jl` and docs config, not by forking a managed file.
-- Why: a forked copy drifts, and the drift is invisible until the two disagree.
-- Enforced by template sync, which rewrites every managed file on `update` (see [Infrastructure and template sync](@ref infrastructure)); a check reimplemented outside a managed file is not enforced, reviewed by hand.
+The kit is the only implementation of the shared checks and templates.
+A package differs through `qa_config.jl` and its docs config, not by forking a managed file.
+Enforced by template sync, which rewrites managed files on `update` (see [Infrastructure and template sync](@ref infrastructure)).
+A check reimplemented outside a managed file is reviewed by hand.
+
+::: details Why
+
+A forked copy drifts, and the drift is invisible until the two disagree.
+
+:::
 
 ### 20. Named options are validated where they enter
 
-- Rule: a value passed by name is checked at the point of entry and rejected there rather than propagated.
-- Why: a bad option that propagates surfaces as a confusing failure far from its cause.
-- Not enforced; automated fuzz enforcement is proposed but not yet built.
+Check a named option where it enters and reject a bad one there.
+[`test_option_validation`](@ref) checks an entry point once a package adds it to its tests.
+It is not in the generic quality testset.
+
+::: details Why
+
+A bad option that propagates surfaces as a confusing failure far from its cause.
+
+:::
 
 ### 21. Composed objects are conformant and queryable
 
-- Rule: a composition agrees with itself (sampling matches density, leaf protocols are complete) or fails loudly, and can report how it will be evaluated with no silent fallback.
-- Why: a composition that degrades quietly gives an answer that is trusted and wrong.
-- Not enforced; the per-package checks are being added across the ecosystem over time.
+A composition agrees with itself (sampling matches density, leaf protocols are complete) or fails loudly, and can report how it will be evaluated with no silent fallback.
+Not enforced yet.
+Per-package checks are being added across the ecosystem.
+
+::: details Why
+
+A composition that degrades quietly gives an answer that is trusted and wrong.
+
+:::
 
 ### 22. Interfaces are duck-typed, not type-constrained
 
-- Rule: a component asks for the methods it calls (e.g. `rand` and `logpdf` for "a distribution"), not a concrete type or a package's type hierarchy. The required methods are documented, typically in an `interfaces.jl`, with a conformance check a new implementation can run against itself. That latitude stops at performance: call sites stay type-stable regardless of which conforming type is passed in.
-- Why: constraining to a concrete type locks out anything that satisfies the same contract another way; asking for the methods keeps the interface open without paying for it in dynamic dispatch.
-- Not enforced, reviewed by hand.
+A component asks for the methods it calls (e.g. `rand` and `logpdf`), not a concrete type, and call sites stay type-stable.
+Reviewed by hand.
+
+::: details Why, and how to document an interface
+
+Constraining to a concrete type locks out anything that meets the same contract another way.
+Asking for methods keeps the interface open, and type stability means it costs no dynamic dispatch.
+Document the required methods, typically in an `interfaces.jl`, with a conformance check a new implementation can run against itself.
+
+:::
