@@ -100,6 +100,7 @@ build_docs(
     # naming no location of its own, which falls back to the `benchmarks`
     # branch this package's benchmark run deploys to.
     ad_benchmark_results = _cfg(:AD_BENCHMARK_RESULTS, nothing),
+    ad_benchmark_tier = _cfg(:AD_BENCHMARK_TIER, nothing),
     linkcheck_ignore = _cfg(:LINKCHECK_IGNORE, Regex[]),
     index_rewrites = _cfg(:INDEX_REWRITES, Pair{String, String}[]),
     readme_execute = _cfg(:README_EXECUTE, true),

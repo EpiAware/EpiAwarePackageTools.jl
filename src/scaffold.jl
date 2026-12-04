@@ -286,6 +286,17 @@ const SCAFFOLD_TEMPLATES = Template[
         "docs/src/components/stargazers.data.ts",
         "docs/src/components/stargazers.data.ts", true, true
     ),
+    # The standard developer pages of the "Development" docs group. Managed
+    # unless listed in `DEVELOPMENT_OWNED_PAGES`, and a page a package wrote
+    # itself at the same path is left alone (see `_dev_page_is_kits`).
+    Template(
+        "docs/src/developer/contributing.md",
+        "docs/src/developer/contributing.md", true, true
+    ),
+    Template(
+        "docs/src/developer/release-process.md",
+        "docs/src/developer/release-process.md", true, true
+    ),
     # The AD backend-comparison benchmark. Managed so the body stays
     # kit-current; everything package-specific it reports (scenarios,
     # backends, broken/skip declarations) is read at docs-build time from the
@@ -336,6 +347,13 @@ const SCAFFOLD_TEMPLATES = Template[
     Template(
         "docs/src/tutorials/index.md",
         "docs/src/tutorials/index.md", false, true
+    ),
+    # The Development group's overview: how to work on the package. Seeded
+    # once and then the package's own. Unlike the other skeletons, `update`
+    # also seeds it when absent, because the managed nav always names it.
+    Template(
+        "docs/src/developer/index.md",
+        "docs/src/developer/index.md", false, true
     ),
     # The optional Literate/tutorial + README-rewrite config `make.jl` reads,
     # and the release-notes page header. Substituted so `BENCHMARK_PAGE`
@@ -1361,6 +1379,15 @@ into a template:
   - `benchmark_history_tags` — how many of the newest tags
     `benchmark-history.yaml` benchmarks besides the pushed commit. Default `5`,
     or the committed value.
+  - `benchmark_history_tiers` — the benchmark tiers `benchmark-history.yaml`
+    times, as a vector of names or a comma-separated string. `"default"`, the
+    tier pushes and tags time, is always included. Each other name is an
+    extra tier, timed on the pushed commit once a day on a schedule only,
+    never on a pull request, with `BENCHMARK_TIER` set to its name. Its
+    results go to `history/tiers/<name>/results/` on the `benchmarks` branch,
+    so they never replace the default tier's. Names are lowercase letters,
+    digits and `_`, starting with a letter. Default `["default"]`, or the
+    committed value.
   - `benchmark_regression_threshold` — an opt-in gate on the pull request
     comparison: a ratio above 1 (`1.2` means 20% slower) at or above which a
     benchmark's PR/base minimum time fails the check, after the comment is
@@ -1420,6 +1447,9 @@ function scaffold_inputs(
         benchmark_split::Union{Nothing, AbstractString} = nothing,
         benchmark_rounds::Union{Nothing, Integer} = nothing,
         benchmark_history_tags::Union{Nothing, Integer} = nothing,
+        benchmark_history_tiers::Union{
+            Nothing, AbstractString, AbstractVector{<:AbstractString},
+        } = nothing,
         benchmark_regression_threshold::Union{Nothing, Real} = nothing,
         ad_backends::Union{Nothing, AbstractString, AbstractVector} = nothing,
         ad_shards::Union{Nothing, AbstractDict} = nothing
@@ -1521,7 +1551,8 @@ function scaffold_inputs(
     bench_opts = _benchmark_options(
         target_dir, benchmark_julia_version, benchmark_threads,
         benchmark_layout, benchmark_split, benchmark_rounds,
-        benchmark_history_tags, benchmark_regression_threshold
+        benchmark_history_tags, benchmark_regression_threshold,
+        benchmark_history_tiers
     )
     # The managed `.gitignore` tracks the package's tutorial subdir, and the
     # ad=true `codecov.yml` gate holds the status notification until all flag
@@ -1580,6 +1611,7 @@ function scaffold_inputs(
         BENCHMARK_SPLIT = bench_opts.split,
         BENCHMARK_ROUNDS = string(bench_opts.rounds),
         BENCHMARK_HISTORY_TAGS = string(bench_opts.history_tags),
+        BENCHMARK_HISTORY_TIERS = join(bench_opts.history_tiers, ","),
         BENCHMARK_REGRESSION_THRESHOLD_LINE = _bench_threshold_line(
             bench_opts.regression_threshold
         ),
@@ -3009,6 +3041,9 @@ function _ad_bench_suite(ad::Bool)
             # The benchmark workflows give each backend its own runner and
             # name it here, so the other backends are never prepared.
             only = get(ENV, "BENCHMARK_AD_BACKEND", "")
+            # The history workflow sets this when it reads only the group
+            # names, so each gradient gets a placeholder and none is prepared.
+            list_only = get(ENV, "BENCHMARK_LIST_ONLY", "") == "true"
             for entry in ADFixtures.backends()
                 isempty(only) || entry.name == only || continue
                 excluded = union(
@@ -3018,6 +3053,12 @@ function _ad_bench_suite(ad::Bool)
                 )
                 for scen in ADFixtures.scenarios()
                     scen.name in excluded && continue
+                    if list_only
+                        haskey(grad, scen.name) ||
+                            (grad[scen.name] = BenchmarkGroup())
+                        grad[scen.name][entry.name] = @benchmarkable nothing
+                        continue
+                    end
                     prep = try
                         DI.prepare_gradient(
                             scen.f, entry.backend, scen.x, scen.contexts...
@@ -3747,6 +3788,89 @@ const _LEGACY_OVERVIEW = "getting-started/index.md"
 # Where the kit seeds the Tutorials overview (its `SCAFFOLD_TEMPLATES` dest).
 const _OVERVIEW_DEST = "docs/src/tutorials/index.md"
 
+# --- the Development group's pages ------------------------------------------
+#
+# The kit writes the three pages the "Development" group names. The overview
+# is package-owned: seeded once, by `update` too, since the managed nav
+# always names it. Contributing and Release process are managed and
+# re-rendered on every sync, unless the package lists the file name in
+# `DEVELOPMENT_OWNED_PAGES` in `docs/docs_config.jl`. A listed page is
+# seeded once if missing and then left alone.
+#
+# Many packages wrote their own pages at these paths before the kit seeded
+# any, and a sync must not replace them. An unlisted page whose heading is
+# not the kit's is kept, and `update` warns with the line to add to keep it
+# for good. The heading carries the kit's `@id` anchor, so a kit render is
+# recognised without any marker on the page.
+const _DEV_OVERVIEW_DEST = "docs/src/developer/index.md"
+const _DEV_MANAGED_DESTS = (
+    "docs/src/developer/contributing.md",
+    "docs/src/developer/release-process.md",
+)
+
+# The file names a package owns under `docs/src/developer/`, read from its
+# committed `docs/docs_config.jl`. Empty when absent or unset.
+function _dev_owned_pages(target_dir::AbstractString)
+    cfg = _read_docs_config(target_dir)
+    pages = _docs_cfg_list(cfg, :DEVELOPMENT_OWNED_PAGES)
+    return Set(String[String(p) for p in pages])
+end
+
+# Whether the page at `to` is a render of the kit's template: its first line
+# (the heading with the kit's `@id`) matches the fresh render's.
+function _dev_page_is_kits(to::AbstractString, rendered::AbstractString)
+    first_line(text) = first(split(text, '\n'; limit = 2))
+    return first_line(read(to, String)) == first_line(rendered)
+end
+
+# The `update` warning for unlisted developer pages kept because the package
+# wrote them: which files, and the `docs_config.jl` line that keeps them.
+function _dev_owned_warning(kept::Vector{String}, owned::Set{String})
+    names = sort!(unique(vcat(collect(owned), basename.(kept))))
+    list = join(("\"" * n * "\"" for n in names), ", ")
+    return string(
+        "docs: ", join(kept, " and "), " ",
+        length(kept) == 1 ? "is" : "are",
+        " the package's own, not the kit's managed page, so ",
+        length(kept) == 1 ? "it was" : "they were",
+        " kept. To keep ", length(kept) == 1 ? "it" : "them",
+        ", add `const DEVELOPMENT_OWNED_PAGES = [", list,
+        "]` to docs/docs_config.jl. To take the kit's ",
+        length(kept) == 1 ? "page instead, delete the file" :
+            "pages instead, delete the files",
+        " and run `update` again."
+    )
+end
+
+# The opening of the managed Contributing page. A package in the org that
+# owns the shared `.github` repo, or one that opts into the org branding,
+# follows that org's contributing guide. Any other package points at ColPrac
+# alone rather than at a guide its org may not have.
+function _contributing_guide(pkg, org, org_branding::Bool)
+    name = pkg === nothing ? "This package" : string("`", pkg, "`")
+    colprac = "[ColPrac](https://github.com/SciML/ColPrac)"
+    if org_branding || org == WORKFLOWS_ORG
+        return string(
+            name, " follows the ", WORKFLOWS_ORG, " [contributing guide](",
+            "https://github.com/", WORKFLOWS_ORG,
+            "/.github/blob/main/CONTRIBUTING.md) and ", colprac, "."
+        )
+    end
+    return string(name, " follows ", colprac, ".")
+end
+
+# The see-also line under the Contributing page's "Use of AI tools" section,
+# under the same condition as `_contributing_guide`'s org link. Empty
+# otherwise: the section stands on its own.
+function _contributing_ai_see_also(org, org_branding::Bool)
+    (org_branding || org == WORKFLOWS_ORG) || return ""
+    return string(
+        "See also the ", WORKFLOWS_ORG, " [policy on AI tools](",
+        "https://github.com/", WORKFLOWS_ORG,
+        "/.github/blob/main/CONTRIBUTING.md#use-of-ai-tools).\n"
+    )
+end
+
 # The package-named groups after Tutorials: the `docs_config.jl` constant, the
 # nav label and the folder under `docs/src` its pages live in.
 const _DOCS_GROUPS = (
@@ -3867,18 +3991,21 @@ function _extensions_nav_entries(target_dir::AbstractString, cfg = nothing)
     ]
 end
 
-# The "Development" group: a fixed skeleton (Overview, Contributing, Release
-# process, Developer FAQ) around the package's one varying leaf
-# (`DEVELOPMENT_EXTEND_PAGE`). Empty, so left out, when the leaf is unset.
-function _development_nav_entries(extend_leaf)
-    extend_leaf === nothing && return Any[]
-    return Any[
+# The "Development" group: Overview, Contributing, the package's own
+# `DEVELOPMENT_EXTEND_PAGE` leaf when set, and Release process. The kit seeds
+# all three fixed pages (see `_DEV_OVERVIEW_DEST` and `_DEV_MANAGED_DESTS`),
+# so the group is always there. A package that wrote a `developer/faq.md`
+# keeps it as a last "Developer FAQ" entry; the kit seeds no FAQ.
+function _development_nav_entries(target_dir::AbstractString, extend_leaf)
+    entries = Any[
         "Overview" => "developer/index.md",
         "Contributing" => "developer/contributing.md",
-        extend_leaf,
-        "Release process" => "developer/release-process.md",
-        "Developer FAQ" => "developer/faq.md",
     ]
+    extend_leaf === nothing || push!(entries, extend_leaf)
+    push!(entries, "Release process" => "developer/release-process.md")
+    isfile(_dest_path(target_dir, "docs/src/developer/faq.md")) &&
+        push!(entries, "Developer FAQ" => "developer/faq.md")
+    return entries
 end
 
 # Add a top-level group unless it has no pages.
@@ -3928,7 +4055,7 @@ function _docs_nav(target_dir::AbstractString, cfg; benchmarks::Bool, ad::Bool)
     _push_group!(
         nav, "Development",
         _development_nav_entries(
-            _docs_cfg(cfg, :DEVELOPMENT_EXTEND_PAGE, nothing)
+            target_dir, _docs_cfg(cfg, :DEVELOPMENT_EXTEND_PAGE, nothing)
         )
     )
     push!(nav, "Release notes" => "release-notes.md")
@@ -5665,6 +5792,25 @@ const _BENCH_DEFAULT_JULIA = "1"
 const _BENCH_DEFAULT_THREADS = 1
 const _BENCH_DEFAULT_ROUNDS = 2
 const _BENCH_DEFAULT_HISTORY_TAGS = 5
+# The tier pushes and tags time. A suite sees it as an empty `BENCHMARK_TIER`.
+const _BENCH_DEFAULT_TIER = "default"
+
+# The history tiers as given (a vector or a comma-separated string), with the
+# default tier first and each name once.
+function _benchmark_history_tiers(tiers)
+    names = tiers isa AbstractString ? split(tiers, ",") : tiers
+    out = String[_BENCH_DEFAULT_TIER]
+    for n in names
+        name = String(strip(n))
+        isempty(name) && continue
+        occursin(r"^[a-z][a-z0-9_]*$", name) || error(
+            "benchmark_history_tiers: $(repr(name)) is not a tier name; ",
+            "use lowercase letters, digits and `_`, starting with a letter"
+        )
+        name in out || push!(out, name)
+    end
+    return out
+end
 
 # The first capture of `rx` in the managed benchmark workflows, or `nothing`.
 function _detect_bench_setting(target_dir::AbstractString, rx::Regex)
@@ -5689,7 +5835,8 @@ end
 
 function _benchmark_options(
         target_dir::AbstractString, julia_version, threads, layout, split,
-        rounds, history_tags, regression_threshold = nothing
+        rounds, history_tags, regression_threshold = nothing,
+        history_tiers = nothing
     )
     ver = something(
         julia_version,
@@ -5746,9 +5893,18 @@ function _benchmark_options(
         "benchmark_regression_threshold must be a ratio above 1, got ",
         repr(threshold)
     )
+    tiers = _benchmark_history_tiers(
+        something(
+            history_tiers,
+            _detect_bench_setting(
+                target_dir, r"(?m)^  BENCHMARK_HISTORY_TIERS: ([a-z0-9_,]+)"
+            ),
+            _BENCH_DEFAULT_TIER
+        )
+    )
     return (
         julia_version = String(ver), threads = nthreads, rounds = nrounds,
-        history_tags = ntags,
+        history_tags = ntags, history_tiers = tiers,
         layout = String(layout), split = String(split),
         regression_threshold = threshold,
     )
@@ -5800,7 +5956,7 @@ end
 # push/tags/dispatch triggers by default, or a `workflow_dispatch`-only block
 # when the package has parked the workflow. Self-heals to the full triggers
 # once the park is removed.
-function _benchmark_history_triggers(parked::Bool)
+function _benchmark_history_triggers(parked::Bool, scheduled::Bool = false)
     parked && return string(
         "  # push/tags parked until this package is registered: an\n",
         "  # unregistered `[sources]`-pinned dependency never resolves in\n",
@@ -5808,11 +5964,31 @@ function _benchmark_history_triggers(parked::Bool)
         "  # fails. Restore the push/tags triggers once registered.\n",
         "  workflow_dispatch:"
     )
+    # The extra tiers run on this schedule, on the default branch, or by
+    # hand through the dispatch's `tier` input. Empty, a dispatch times the
+    # default tier as a push does.
+    schedule = scheduled ? string(
+            "  # The extra tiers (`benchmark_history_tiers`) run once a day.\n",
+            "  schedule:\n",
+            "    - cron: '23 2 * * *'\n"
+        ) : ""
+    dispatch = scheduled ? string(
+            "  workflow_dispatch:\n",
+            "    inputs:\n",
+            "      tier:\n",
+            "        description: >-\n",
+            "          An extra tier to time instead of the default one.\n",
+            "          Leave empty to time the default tier.\n",
+            "        required: false\n",
+            "        default: ''\n",
+            "        type: string"
+        ) : "  workflow_dispatch:"
     return string(
         "  push:\n",
         "    branches: [main]\n",
         "    tags: ['v*']\n",
-        "  workflow_dispatch:"
+        schedule,
+        dispatch
     )
 end
 
@@ -5949,7 +6125,8 @@ function _apply(
                 downgrade_compat, inputs.DOWNGRADE_TIMEOUT_LINE
             ),
             BENCHMARK_HISTORY_TRIGGERS = _benchmark_history_triggers(
-                _detect_benchmark_history_parked(target_dir)
+                _detect_benchmark_history_parked(target_dir),
+                inputs.BENCHMARK_HISTORY_TIERS != _BENCH_DEFAULT_TIER
             ),
             # The AD-comparison page's registration in the sibling
             # `docs/src/benchmarks/` pipeline, not the Tutorials one; its nav
@@ -5985,6 +6162,12 @@ function _apply(
             CONTRIBUTING_URL = _contributing_url(
                 target_dir, inputs.REPO, inputs.DOCS_URL
             ),
+            CONTRIBUTING_GUIDE = _contributing_guide(
+                inputs.PACKAGE, inputs.ORG, org_branding
+            ),
+            CONTRIBUTING_AI_SEE_ALSO = _contributing_ai_see_also(
+                inputs.ORG, org_branding
+            ),
         )
     )
     # Read before the loop writes the first issue form.
@@ -6003,20 +6186,38 @@ function _apply(
     else
         nothing
     end
+    # Read before the loop, which may re-lay `docs/docs_config.jl`.
+    dev_owned = _dev_owned_pages(target_dir)
+    dev_kept = String[]
     for t in SCAFFOLD_TEMPLATES
-        # The authorship seeds are the one package-owned set `update` writes,
-        # and only when absent from a repo with none of its own (see
-        # `_authorship_seed_blocked`). One already there is not reported.
-        managed_only && !t.managed && (
-            t.authorship === :always || isfile(_dest_path(target_dir, t.dest))
-        ) && continue
         _ad_selected(t, ad) || continue
         _bench_selected(t, benchmarks) || continue
         _authorship_selected(t, authorship_labels) || continue
-        from = joinpath(src_dir, _template_src(t, inputs))
-        isfile(from) || error("missing bundled template $(t.src) at $from")
         to = _dest_path(target_dir, t.dest)
         exists = isfile(to)
+        # `update` writes no package-owned file, except two kinds when
+        # missing: the developer overview, which the managed nav always
+        # names, and the authorship seeds, in a repo with none of its own
+        # (see `_authorship_seed_blocked`). One already there is not reported.
+        managed_only && !t.managed && (
+            exists || (
+                t.authorship === :always && t.dest != _DEV_OVERVIEW_DEST
+            )
+        ) && continue
+        from = joinpath(src_dir, _template_src(t, inputs))
+        isfile(from) || error("missing bundled template $(t.src) at $from")
+        # A developer page the package owns, by listing it or by having
+        # written it itself, is left alone, whatever `force` says.
+        if exists && t.dest in _DEV_MANAGED_DESTS
+            if basename(t.dest) in dev_owned
+                push!(preserved, to)
+                continue
+            elseif !_dev_page_is_kits(to, _render(from, t.substitute, inputs))
+                push!(preserved, to)
+                push!(dev_kept, t.dest)
+                continue
+            end
+        end
         # A committed file carrying an ownership marker is preserved rather
         # than overwritten; `force` still re-lays it. The fresh render
         # is passed in so a template that itself carried the marker literal
@@ -6073,6 +6274,8 @@ function _apply(
         _emit(from, to, t.substitute, inputs; freshener = freshener)
         push!(exists ? updated : created, to)
     end
+    isempty(dev_kept) ||
+        push!(warnings, _dev_owned_warning(dev_kept, dev_owned))
     # The managed docs nav base, spliced with the package's own extension
     # points read fresh from `docs/docs_config.jl` (already written above for
     # a fresh/forced scaffold, package-owned and untouched otherwise) --
@@ -6751,10 +6954,14 @@ reachable as [`scaffold_update`](@ref).
 This is the entry point the scheduled template-sync workflow calls: it rewrites
 every managed standard file from the bundled templates, leaving package-owned
 files (unit tests, `qa_config.jl`, AD scenarios, `benchmarks.jl`, `LICENSE`)
-untouched, so a deliberate licence change is never reverted. `CITATION.cff` is
-the one exception: it is seeded when absent, because the managed "How to cite"
-section links to it on every sync and an adopter predating citation seeding
-would otherwise carry a link `update` could never make resolve.
+untouched, so a deliberate licence change is never reverted. `CITATION.cff` and
+`docs/src/developer/index.md` are the exceptions: each is seeded when absent,
+because the managed "How to cite" section and the managed "Development" nav
+group link to them on every sync. The managed developer pages
+(`developer/contributing.md`, `developer/release-process.md`) are refreshed
+unless listed in `DEVELOPMENT_OWNED_PAGES` in `docs/docs_config.jl`. A page a
+package wrote itself at one of those paths is kept, with a warning naming the
+line to add.
 The issue forms and pull request template are seeded too, into a repo with
 none of its own, so an adopter predating them gets the templates the
 authorship labelling reads (see `authorship_labels` in [`scaffold`](@ref)).

@@ -32,7 +32,8 @@ import Statistics
 export build_docs, deploy_built_docs, build_index, build_release_notes, build_benchmark_page,
     build_api_pages, api_bindings, api_owning_modules, api_remotes
 export ADBenchmarkResults, load_ad_benchmarks, ad_benchmark_note,
-    ad_benchmark_results_path, published_ad_benchmark_results
+    ad_benchmark_results_path, published_ad_benchmark_results,
+    history_results_path, published_benchmark_results
 
 # ---- lazy dependency loading ----------------------------------------------
 
@@ -2597,7 +2598,7 @@ end
                heavy_tutorials=[], tutorial_stubs=[], force_stub_tutorials=[],
                tutorial_environments=[], heavy_tutorial_workers=1,
                heavy_benchmarks=[], benchmark_stubs=[],
-               ad_benchmark_results=nothing,
+               ad_benchmark_results=nothing, ad_benchmark_tier=nothing,
                linkcheck_ignore=[], index_rewrites=[], readme_execute=true,
                index_strip_sections=[], benchmark_page=true,
                history_suites=[], history_commits=5,
@@ -2661,7 +2662,9 @@ can name a checkout without the package editing its config. See
 It defaults to `nothing`, which falls back to the results the package's
 benchmark run deploys to its `benchmarks` branch (see
 [`published_ad_benchmark_results`](@ref)), and leaves the page measuring live
-only where that branch carries no gradient numbers.
+only where that branch carries no gradient numbers. `ad_benchmark_tier` names
+the benchmark tier read from that branch, such as an extra tier the history
+workflow times on its schedule. It defaults to the tier every push times.
 
 `deploy=false`, or the environment variable `DOCS_SKIP_DEPLOY=true`, builds
 without deploying; [`deploy_built_docs`](@ref) then deploys the built
@@ -2707,6 +2710,7 @@ function build_docs(
         heavy_benchmarks = String[],
         benchmark_stubs = Pair{String, String}[],
         ad_benchmark_results::Union{Nothing, AbstractString} = nothing,
+        ad_benchmark_tier::Union{Nothing, AbstractString} = nothing,
         linkcheck_ignore = Regex[], index_rewrites = Pair{String, String}[],
         readme_execute::Bool = true, index_strip_sections = String[],
         benchmark_page::Bool = true, history_suites = String[],
@@ -2750,7 +2754,7 @@ function build_docs(
     # the page's subprocess inherits, and are scoped to this render so a later
     # build in the same process resolves its own.
     _with_ad_benchmark_results(
-        docs_dir, ad_benchmark_results, project_root
+        docs_dir, ad_benchmark_results, project_root; tier = ad_benchmark_tier
     ) do
         _render_tutorials(
             docs_dir, benchmarks_dir, skip_notebooks, String[],

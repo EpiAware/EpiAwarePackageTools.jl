@@ -199,3 +199,105 @@ end
         end
     end
 end
+
+@testitem "benchmark history tiers run on a schedule only (#608)" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    function fake_pkg(dir)
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        return dir
+    end
+    wf(dir, name) = joinpath(dir, ".github", "workflows", name)
+    rd(dir, name) = read(wf(dir, name), String)
+
+    @testset "the default tier alone has no schedule" begin
+        mktempdir() do dir
+            scaffold(fake_pkg(dir); benchmarks = true)
+            hist = rd(dir, "benchmark-history.yaml")
+            @test occursin("BENCHMARK_HISTORY_TIERS: default\n", hist)
+            @test !occursin("schedule:", hist)
+            # Dispatch keeps its plain form, with no tier input.
+            @test occursin(r"(?m)^  workflow_dispatch:\n\n", hist)
+            # The default tier's deploy keeps the extra tiers' folder.
+            @test occursin("tiers/", hist)
+            @test occursin("public/results/latest.json", hist)
+            # Listing the groups does not prepare the gradients.
+            @test occursin("BENCHMARK_LIST_ONLY", hist)
+            @test !occursin("BENCHMARK_TIER", rd(dir, "benchmark.yaml"))
+            before = hist
+            update(dir)
+            @test rd(dir, "benchmark-history.yaml") == before
+        end
+    end
+
+    @testset "an extra tier is timed on a schedule and recovered" begin
+        mktempdir() do dir
+            fake_pkg(dir)
+            scaffold(dir; benchmarks = true, benchmark_history_tiers = ["full"])
+            hist = rd(dir, "benchmark-history.yaml")
+            @test occursin("BENCHMARK_HISTORY_TIERS: default,full\n", hist)
+            @test occursin(r"(?m)^  schedule:\n    - cron: ", hist)
+            # A maintainer can time one extra tier by hand.
+            @test occursin(
+                r"(?m)^  workflow_dispatch:\n    inputs:\n      tier:\n", hist
+            )
+            @test occursin("DISPATCH_TIER: \${{ inputs.tier }}", hist)
+            @test occursin("BENCHMARK_TIER: \${{ matrix.tier }}", hist)
+            @test occursin("history/tiers", hist)
+            # The pull request comparison never runs an extra tier.
+            pr = rd(dir, "benchmark.yaml")
+            @test !occursin("BENCHMARK_TIER", pr)
+            before = hist
+            update(dir)
+            @test rd(dir, "benchmark-history.yaml") == before
+            # Listing `default` is the same as leaving it out.
+            update(dir; benchmark_history_tiers = ["default", "full"])
+            @test rd(dir, "benchmark-history.yaml") == before
+            update(dir; benchmark_history_tiers = String[])
+            hist = rd(dir, "benchmark-history.yaml")
+            @test occursin("BENCHMARK_HISTORY_TIERS: default\n", hist)
+            @test !occursin("schedule:", hist)
+            @test !occursin(r"(?m)^    inputs:", hist)
+            @test_throws Exception update(dir; benchmark_history_tiers = ["Full"])
+            @test_throws Exception update(
+                dir; benchmark_history_tiers = ["a b"]
+            )
+        end
+    end
+
+    @testset "the seeded suite skips preparing gradients to list groups" begin
+        mktempdir() do dir
+            scaffold(fake_pkg(dir); benchmarks = true, ad = true)
+            suite = read(joinpath(dir, "benchmark", "benchmarks.jl"), String)
+            @test occursin("BENCHMARK_LIST_ONLY", suite)
+            @test occursin("BENCHMARK_TIER", suite)
+        end
+    end
+
+    @testset "a parked workflow gets no schedule" begin
+        mktempdir() do dir
+            fake_pkg(dir)
+            scaffold(dir; benchmarks = true, benchmark_history_tiers = "full")
+            f = wf(dir, "benchmark-history.yaml")
+            txt = read(f, String)
+            parked = replace(
+                txt,
+                r"(?ms)^on:\n.*?\n\n" => "on:\n  workflow_dispatch:\n\n"
+            )
+            write(f, parked)
+            update(dir)
+            hist = rd(dir, "benchmark-history.yaml")
+            @test occursin("BENCHMARK_HISTORY_TIERS: default,full\n", hist)
+            @test !occursin(r"(?m)^  push:", hist)
+            @test !occursin("schedule:", hist)
+            @test !occursin(r"(?m)^    inputs:", hist)
+        end
+    end
+end

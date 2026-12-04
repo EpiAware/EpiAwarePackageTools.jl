@@ -13,7 +13,7 @@ Every package that adopts the kit gets the same documentation skeleton, so a rea
 | Explanation | Concept pages | `explanation/` | `EXPLANATION` |
 | Reference | API reference, extensions, bibliography | `reference/` | `REFERENCE` |
 | Benchmarks | Performance over time, AD comparison, package pages | `benchmarks/` | `BENCHMARK_PAGES` |
-| Development | Contributing and extending | `developer/` | `DEVELOPMENT_EXTEND_PAGE` |
+| Development | Overview, contributing and release process (seeded), then a package page | `developer/` | `DEVELOPMENT_EXTEND_PAGE`, `DEVELOPMENT_OWNED_PAGES` |
 | Release notes | The published GitHub releases | `release-notes.md` (generated) | |
 
 You name your pages in `docs/docs_config.jl`.

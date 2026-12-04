@@ -116,8 +116,8 @@ function _ad_results_file(source::AbstractString)
 end
 
 """
-    load_ad_benchmarks(source, expected_backends; group = "AD gradients")
-        -> ADBenchmarkResults
+    load_ad_benchmarks(source, expected_backends; group = "AD gradients",
+                       scenarios = nothing) -> ADBenchmarkResults
 
 Read the AD gradient measurements published by the package's benchmark run.
 
@@ -133,6 +133,10 @@ page.
 wants them. It fixes the row order and is what "missing" is measured against,
 so a benchmark's last key segment must be the registry label exactly.
 
+`scenarios`, when given, is the scenario names to keep, such as a package's
+registry scenarios. Measurements of any other scenario are dropped before the
+backends are counted, so a backend measured only outside them is missing.
+
 Each row's time is the minimum of the benchmark's samples, the estimator
 `DifferentiationInterfaceTest.benchmark_differentiation` reports, so a page
 rendering these numbers states the same statistic as one measuring its own.
@@ -145,9 +149,11 @@ ones.
 """
 function load_ad_benchmarks(
         source::AbstractString, expected_backends;
-        group::AbstractString = "AD gradients"
+        group::AbstractString = "AD gradients", scenarios = nothing
     )
     expected = String[String(b) for b in expected_backends]
+    keep = scenarios === nothing ? nothing :
+        Set{String}(String(n) for n in scenarios)
     file = _ad_results_file(source)
     if file === nothing
         return ADBenchmarkResults("", ADBenchmarkRow[], String[], expected)
@@ -169,6 +175,7 @@ function load_ad_benchmarks(
         parts = _split_ad_key(key, group)
         parts === nothing && continue
         scenario, backend = parts
+        keep === nothing || scenario in keep || continue
         time_ns, bytes = flat[key]
         time_us = time_ns / 1.0e3
         bytes_kb = bytes / 1024
@@ -270,26 +277,55 @@ function ad_benchmark_results_path(
     return isabspath(raw) ? String(raw) : abspath(joinpath(docs_dir, raw))
 end
 
+# The default benchmark tier, which `benchmark-history.yaml` times on every
+# push and tag and publishes under `history/results/`.
+const _DEFAULT_TIER = "default"
+
 """
-    published_ad_benchmark_results(project_root) -> Union{Nothing,String}
+    history_results_path(package[, rev]; tier = "default") -> String
 
-The gradient results this package's benchmark run deployed to its `benchmarks`
-branch, extracted to a temporary file, or `nothing`.
+The path on the `benchmarks` branch of one published benchmark results file.
 
-`benchmark-history.yaml` publishes each run under `history/results/`, so the
-branch is read with git rather than checked out, the same way the
-performance-history page reads `history/table.md`. Nothing here is required to
-succeed: no branch, no network, and no `latest.json` on it all give `nothing`.
+With `rev`, it is the per-revision file `benchmark-history.yaml` writes for
+that revision, `results_<package>@<rev>.json`. Without it, it is
+`latest.json`, the copy for the revision the run was triggered for.
 
-A run that carried no gradient measurements also gives `nothing`, so a package
-whose suite benchmarks evaluation alone is left measuring the AD grid in the
-docs build rather than handed an empty file and a page reporting no numbers.
+The default tier publishes under `history/results/`. An extra tier, timed on
+the workflow's schedule (the `benchmark_history_tiers` scaffold option),
+publishes under `history/tiers/<tier>/results/` and keeps only its newest
+revision.
+
+# Examples
+
+```jldoctest
+julia> using EpiAwarePackageTools.DocsBuild: history_results_path
+
+julia> history_results_path("Wombat", "abc123")
+"history/results/results_Wombat@abc123.json"
+
+julia> history_results_path("Wombat"; tier = "full")
+"history/tiers/full/results/latest.json"
+```
+
+See also [`published_benchmark_results`](@ref).
 """
-function published_ad_benchmark_results(project_root::AbstractString)
+function history_results_path(
+        package::AbstractString, rev::Union{Nothing, AbstractString} = nothing;
+        tier::Union{Nothing, AbstractString} = nothing
+    )
+    dir = (tier === nothing || tier == _DEFAULT_TIER) ? "history/results" :
+        "history/tiers/$(tier)/results"
+    name = rev === nothing ? AD_RESULTS_LATEST :
+        "results_$(package)@$(rev).json"
+    return dir * "/" * name
+end
+
+# Copy `path` from the `benchmarks` branch of `project_root` to a temporary
+# file named `name`, or `nothing` when there is no branch or no such file.
+function _published_file(project_root, path, name)
     ref = _benchmarks_ref(project_root)
     ref === nothing && return nothing
-    path = "history/results/" * AD_RESULTS_LATEST
-    dest = joinpath(mktempdir(), AD_RESULTS_LATEST)
+    dest = joinpath(mktempdir(), name)
     try
         open(dest, "w") do io
             run(
@@ -302,6 +338,75 @@ function published_ad_benchmark_results(project_root::AbstractString)
     catch
         return nothing
     end
+    return dest
+end
+
+"""
+    published_benchmark_results(project_root, rev; tier = "default",
+                                package = nothing) -> Union{Nothing,String}
+
+One revision's benchmark results, as `benchmark-history.yaml` deployed them to
+the package's `benchmarks` branch, extracted to a temporary file, or `nothing`.
+
+`rev` is the revision as the workflow named it: a tag or a commit SHA.
+`package` defaults to the `name` in `project_root`'s `Project.toml`. `tier`
+picks an extra tier's file (see [`history_results_path`](@ref)). Nothing here
+is required to succeed: no branch, no network and no such file all give
+`nothing`.
+
+The file is the AirspeedVelocity format [`load_ad_benchmarks`](@ref) reads.
+
+# Examples
+
+```julia
+file = published_benchmark_results(pkgdir(MyPackage), "v0.3.0")
+file === nothing || load_ad_benchmarks(file, ["ForwardDiff"])
+```
+"""
+function published_benchmark_results(
+        project_root::AbstractString, rev::AbstractString;
+        tier::Union{Nothing, AbstractString} = nothing,
+        package::Union{Nothing, AbstractString} = nothing
+    )
+    pkg = package
+    if pkg === nothing
+        proj = joinpath(project_root, "Project.toml")
+        isfile(proj) || return nothing
+        name = get(Pkg.TOML.parsefile(proj), "name", nothing)
+        name isa AbstractString || return nothing
+        pkg = name
+    end
+    path = history_results_path(pkg, rev; tier = tier)
+    return _published_file(project_root, path, basename(path))
+end
+
+"""
+    published_ad_benchmark_results(project_root; tier = "default")
+        -> Union{Nothing,String}
+
+The gradient results this package's benchmark run deployed to its `benchmarks`
+branch, extracted to a temporary file, or `nothing`.
+
+`benchmark-history.yaml` publishes each run under `history/results/`, so the
+branch is read with git rather than checked out, the same way the
+performance-history page reads `history/table.md`. Nothing here is required to
+succeed: no branch, no network, and no `latest.json` on it all give `nothing`.
+
+`tier` reads an extra tier's `latest.json` instead, the one the workflow times
+on its schedule (see [`history_results_path`](@ref)). The docs build passes the
+package's `AD_BENCHMARK_TIER` setting here.
+
+A run that carried no gradient measurements also gives `nothing`, so a package
+whose suite benchmarks evaluation alone is left measuring the AD grid in the
+docs build rather than handed an empty file and a page reporting no numbers.
+"""
+function published_ad_benchmark_results(
+        project_root::AbstractString;
+        tier::Union{Nothing, AbstractString} = nothing
+    )
+    path = history_results_path(""; tier = tier)
+    dest = _published_file(project_root, path, AD_RESULTS_LATEST)
+    dest === nothing && return nothing
     isempty(load_ad_benchmarks(dest, String[]).rows) && return nothing
     return dest
 end
@@ -315,10 +420,12 @@ end
 # it. With nothing configured the branch its benchmark run publishes to is
 # tried, which is what leaves an ordinary package rendering measured numbers
 # without configuring anything.
-function _export_ad_benchmark_results(docs_dir, configured, project_root)
+function _export_ad_benchmark_results(
+        docs_dir, configured, project_root; tier = nothing
+    )
     path = ad_benchmark_results_path(docs_dir, configured)
     if path === nothing
-        path = published_ad_benchmark_results(project_root)
+        path = published_ad_benchmark_results(project_root; tier = tier)
     end
     path === nothing && return nothing
     ENV["AD_BENCHMARK_RESULTS"] = path
@@ -330,9 +437,13 @@ end
 # was. The variable overrides what a package configured, so a driver building
 # several packages in one process would otherwise render the second package's
 # page from the first package's numbers.
-function _with_ad_benchmark_results(f, docs_dir, configured, project_root)
+function _with_ad_benchmark_results(
+        f, docs_dir, configured, project_root; tier = nothing
+    )
     saved = get(ENV, "AD_BENCHMARK_RESULTS", nothing)
-    _export_ad_benchmark_results(docs_dir, configured, project_root)
+    _export_ad_benchmark_results(
+        docs_dir, configured, project_root; tier = tier
+    )
     try
         return f()
     finally

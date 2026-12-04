@@ -15,6 +15,11 @@ BenchmarkTools.DEFAULT_PARAMETERS.seconds = 1
 
 const SUITE = BenchmarkGroup()
 
+# `benchmark-history.yaml` sets `BENCHMARK_TIER` to the tier it is timing:
+# empty for the default tier, or a `benchmark_history_tiers` name on its daily
+# schedule. Read it here to add a grid too slow for every push, e.g.
+#   const FULL = get(ENV, "BENCHMARK_TIER", "") == "full"
+
 # Example evaluation benchmark — replace with the package's own:
 # SUITE["Evaluation"]["example"] = @benchmarkable sum(rand(100))
 {{AD_BENCH_SUITE}}
