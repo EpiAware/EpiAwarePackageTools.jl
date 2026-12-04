@@ -164,6 +164,18 @@ broken or skipped scenarios need not define them.
 - `backend_skip_scenarios()` for per-backend scenarios too unstable to run at
   all.
 
+A fourth optional accessor sets how closely a gradient must match its reference.
+
+- `gradient_tolerance()` returning `(; rtol, atol)` for every backend, or a `Dict` from backend name to one.
+
+Without it, a gradient must match to `rtol = 1e-6` and `atol = 1e-6` ([`DEFAULT_GRADIENT_RTOL`](@ref), [`DEFAULT_GRADIENT_ATOL`](@ref)).
+The match is on the whole gradient vector, so a loose `rtol` lets one large coordinate hide a wrong small one.
+Loosen it for the one backend that needs it, with a comment saying why, rather than for all of them.
+
+```julia
+gradient_tolerance() = Dict("Enzyme reverse" => (; rtol = 1e-4, atol = 1e-6))
+```
+
 The broken and skip bookkeeping is what lets a known gradient failure be
 recorded honestly.
 A broken scenario is still run through [`check_broken`](@ref), which asserts it

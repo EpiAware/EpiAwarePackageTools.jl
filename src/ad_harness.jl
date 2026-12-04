@@ -48,6 +48,11 @@ as "none". Define them only when a package actually has such scenarios.
   - `backend_skip_scenarios(reg)` (optional) returning a
     `Dict{String, Set{String}}` of per-backend scenario names too unstable to
     run at all. Default: empty.
+  - `gradient_tolerance(reg)` (optional) returning the `(; rtol, atol)` a
+    gradient must meet against its reference, either one for every backend
+    or a `Dict` from backend name to one. A missing backend or field takes
+    [`DEFAULT_GRADIENT_RTOL`](@ref) and [`DEFAULT_GRADIENT_ATOL`](@ref).
+    Loosen it only for a backend that needs it, with a comment saying why.
 
 A package may implement these as plain functions taking the registry, or (the
 common case) expose them as zero-argument functions on a module and pass the
@@ -124,7 +129,39 @@ end
 _entry(reg, name) = only(filter(e -> e.name == name, _backends(reg)))
 
 """
-    check_broken(scenarios_list, backend; rtol = 5e-2, atol = 1e-6)
+    DEFAULT_GRADIENT_RTOL
+
+Default relative tolerance for an AD gradient against its ForwardDiff
+reference. Correct backends agree to around `1e-14`, so this leaves a wide
+margin while still catching a wrong coordinate.
+"""
+const DEFAULT_GRADIENT_RTOL = 1.0e-6
+
+"""
+    DEFAULT_GRADIENT_ATOL
+
+Default absolute tolerance for an AD gradient against its reference.
+"""
+const DEFAULT_GRADIENT_ATOL = 1.0e-6
+
+# The tolerance for backend `name`: an explicit keyword wins, then the
+# registry's optional `gradient_tolerance()`, then the defaults. The accessor
+# returns either one `(; rtol, atol)` for every backend, or a `Dict` from
+# backend name to one, where a missing backend takes the defaults.
+function _gradient_tolerance(reg, name, rtol, atol)
+    tol = _has_accessor(reg, :gradient_tolerance) ?
+        reg.gradient_tolerance() : (;)
+    if tol isa AbstractDict
+        tol = get(tol, name, (;))
+    end
+    return (
+        something(rtol, get(tol, :rtol, DEFAULT_GRADIENT_RTOL)),
+        something(atol, get(tol, :atol, DEFAULT_GRADIENT_ATOL)),
+    )
+end
+
+"""
+    check_broken(scenarios_list, backend; rtol = 1e-6, atol = 1e-6)
 
 Run each scenario through plain `DifferentiationInterface.gradient` and record
 whether it matches its reference.
@@ -134,7 +171,10 @@ A scenario passes (`@test true`) when the gradient is a finite vector matching
 a partial backend record the coverage it does have without an all-or-nothing
 result. `DifferentiationInterface` must be loaded by the caller.
 """
-function check_broken(scenarios_list, backend; rtol = 5.0e-2, atol = 1.0e-6)
+function check_broken(
+        scenarios_list, backend;
+        rtol = DEFAULT_GRADIENT_RTOL, atol = DEFAULT_GRADIENT_ATOL
+    )
     DI = _require_pkg(
         "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63",
         "DifferentiationInterface"
@@ -156,7 +196,7 @@ function check_broken(scenarios_list, backend; rtol = 5.0e-2, atol = 1.0e-6)
 end
 
 """
-    test_working_backend(reg, name; rtol = 5e-2, atol = 1e-6,
+    test_working_backend(reg, name; rtol = nothing, atol = nothing,
         scenario_intact = false)
 
 Hard-test a working backend on the scenarios it supports.
@@ -166,6 +206,13 @@ Looks up the backend named `name` in `reg`, runs
 scenarios not listed as globally or per-backend broken and not in the backend's
 skip set, then runs the broken scenarios through [`check_broken`] so they record
 as `@test_broken`.
+
+`rtol` and `atol` default to the registry's `gradient_tolerance()`, then to
+[`DEFAULT_GRADIENT_RTOL`](@ref) and [`DEFAULT_GRADIENT_ATOL`](@ref) (see
+[`ADRegistry`](@ref)). The comparison is `isapprox` on the whole gradient
+vector, so the tolerance bounds the error relative to the gradient's norm,
+not each coordinate. Keep it tight: one large coordinate can hide a wrong
+small one.
 
 `scenario_intact` is forwarded to `test_differentiation`; it defaults to `false`
 because a scenario carrying a `Missing`-bearing context trips DIT's default
@@ -180,7 +227,7 @@ registry's `scenarios` call, e.g. a package's own scenario-group selector
 """
 function test_working_backend(
         reg, name::AbstractString;
-        rtol = 5.0e-2, atol = 1.0e-6, scenario_intact::Bool = false,
+        rtol = nothing, atol = nothing, scenario_intact::Bool = false,
         scenario_kwargs = (;)
     )
     DIT = _require_pkg(
@@ -188,6 +235,7 @@ function test_working_backend(
         "DifferentiationInterfaceTest"
     )
     backend = _entry(reg, name).backend
+    rtol, atol = _gradient_tolerance(reg, name, rtol, atol)
     all_scenarios = _scenarios(
         reg; with_reference = true, scenario_kwargs = scenario_kwargs
     )
@@ -278,20 +326,21 @@ function ad_backend_support_table(reg; scenario_kwargs = (;))
 end
 
 """
-    test_partial_backend(reg, name; rtol = 5e-2, atol = 1e-6)
+    test_partial_backend(reg, name; rtol = nothing, atol = nothing)
 
 Test a partially-supported backend by running every scenario through
 [`check_broken`].
 
 Each scenario the backend supports passes; the rest are marked `@test_broken`.
-Use this for a backend that cannot run the full `test_differentiation` sweep
+Tolerances resolve as in [`test_working_backend`](@ref). Use this for a backend that cannot run the full `test_differentiation` sweep
 without crashing.
 """
 function test_partial_backend(
         reg, name::AbstractString;
-        rtol = 5.0e-2, atol = 1.0e-6, scenario_kwargs = (;)
+        rtol = nothing, atol = nothing, scenario_kwargs = (;)
     )
     backend = _entry(reg, name).backend
+    rtol, atol = _gradient_tolerance(reg, name, rtol, atol)
     scens = _scenarios(
         reg; with_reference = true, scenario_kwargs = scenario_kwargs
     )
@@ -301,7 +350,7 @@ end
 
 """
     run_selected(reg; backends = String[], scenarios = String[],
-        rtol = 5e-2, atol = 1e-6, scenario_kwargs = (;), verbose = true)
+        rtol = nothing, atol = nothing, scenario_kwargs = (;), verbose = true)
 
 Run a named subset of scenarios against a named subset of backends, for
 fast diagnosis of a single scenario/backend combination outside the full
@@ -344,7 +393,7 @@ position in scenario-major order; unset or `1/1` runs everything.
 function run_selected(
         reg; backends::AbstractVector{<:AbstractString} = String[],
         scenarios::AbstractVector{<:AbstractString} = String[],
-        rtol = 5.0e-2, atol = 1.0e-6, scenario_kwargs = (;),
+        rtol = nothing, atol = nothing, scenario_kwargs = (;),
         verbose::Bool = true
     )
     DI = _require_pkg(
@@ -400,8 +449,9 @@ function run_selected(
                 )
                 ref = s.res1
                 finite = all(isfinite, g)
+                b_rtol, b_atol = _gradient_tolerance(reg, b.name, rtol, atol)
                 ok = g isa AbstractVector && finite && ref !== nothing &&
-                    isapprox(g, ref; rtol = rtol, atol = atol)
+                    isapprox(g, ref; rtol = b_rtol, atol = b_atol)
                 ok ? (:pass, "PASS") :
                     (:mismatch, "MISMATCH (finite=$finite)")
             catch e

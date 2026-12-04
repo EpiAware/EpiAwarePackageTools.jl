@@ -143,6 +143,7 @@ if VERSION >= v"1.11"
     Core.eval(@__MODULE__, Meta.parse("public update, scaffold_update"))
 end
 export ADRegistry, check_broken, test_working_backend, test_partial_backend
+export DEFAULT_GRADIENT_RTOL, DEFAULT_GRADIENT_ATOL
 export ad_backend_support_table
 export run_selected
 export build_docs, deploy_built_docs
