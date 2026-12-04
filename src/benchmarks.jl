@@ -693,7 +693,9 @@ function min_merge(
     isempty(in_files) && error("min_merge needs at least one results file")
     BT = _benchmarktools()
     groups = [Base.invokelatest(BT.load, f)[1] for f in in_files]
-    merged = reduce((a, b) -> _min_node(BT, a, b), groups)
+    # The whole walk runs in the latest world: `BT` was loaded after this
+    # method was compiled, so its types and constructors are too new here.
+    merged = Base.invokelatest(reduce, (a, b) -> _min_node(BT, a, b), groups)
     Base.invokelatest(BT.save, out_file, merged)
     return out_file
 end
