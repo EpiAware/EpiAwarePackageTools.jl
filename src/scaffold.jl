@@ -25,6 +25,9 @@
 #
 # `bench` mirrors that for the opt-in `benchmarks` flag: `:always` or
 # `:bench_only`.
+#
+# `authorship` gates a template on the `authorship_labels` flag (on by
+# default): `:always` or `:authorship_only`.
 struct Template
     src::String
     dest::String
@@ -32,6 +35,7 @@ struct Template
     substitute::Bool
     ad::Symbol
     bench::Symbol
+    authorship::Symbol
 end
 
 # Convenience constructor: most templates are AD- and benchmark-agnostic.
@@ -42,6 +46,11 @@ end
 # AD-flavoured templates specify only `ad`; still benchmark-agnostic.
 function Template(src, dest, managed, substitute, ad::Symbol)
     return Template(src, dest, managed, substitute, ad, :always)
+end
+
+# Templates that do not depend on `authorship_labels`.
+function Template(src, dest, managed, substitute, ad::Symbol, bench::Symbol)
+    return Template(src, dest, managed, substitute, ad, bench, :always)
 end
 
 # The standard template set. Order is informational only.
@@ -142,6 +151,14 @@ const SCAFFOLD_TEMPLATES = Template[
         ".github/workflows/template-sync.yaml",
         ".github/workflows/template-sync.yaml", true, true
     ),
+    # Labels each issue and pull request `bot`, `ai-supported` or `human`
+    # from its author and the answers in the forms below. On by default; off
+    # with `authorship_labels = false`.
+    Template(
+        ".github/workflows/authorship-labels.yaml",
+        ".github/workflows/authorship-labels.yaml", true, false, :always,
+        :always, :authorship_only
+    ),
 
     # --- benchmark CI (managed, opt-in via `benchmarks = true`) ---
     # `benchmark.yaml` builds the PR base-vs-head comment from
@@ -181,9 +198,13 @@ const SCAFFOLD_TEMPLATES = Template[
         ".github/workflows/version-pr-reaper.yaml", true, true
     ),
 
-    # NOTE: the org-level community health files are not scaffolded. GitHub
-    # serves them org-wide from EpiAware/.github to any repo lacking its own
-    # copy, so shipping them here would shadow the org defaults and drift.
+    # NOTE: the org-level community health files (code of conduct, security
+    # policy, contributing guide) are not scaffolded. GitHub serves them
+    # org-wide from EpiAware/.github to any repo lacking its own copy, so
+    # shipping them here would shadow the org defaults and drift. The issue
+    # forms and pull request template are the exception: the authorship
+    # labelling reads their answers, and a package outside the org gets no
+    # org defaults. They are package-owned seeds, below.
 
     # --- shipped test infrastructure (managed) ---
     Template(
@@ -353,6 +374,36 @@ const SCAFFOLD_TEMPLATES = Template[
     Template(
         "docs/benchmarks_notes.md", "docs/benchmarks_notes.md", false,
         true, :always, :bench_only
+    ),
+    # The issue forms and pull request template the authorship labelling
+    # reads. Package-owned seeds, so any repo can edit them; written with
+    # the `authorship_labels` flag, and by `update` too for a repo that has
+    # no issue templates (or no pull request template) of its own yet (see
+    # `_authorship_seed_blocked`).
+    Template(
+        ".github/ISSUE_TEMPLATE/bug_report.yml",
+        ".github/ISSUE_TEMPLATE/bug_report.yml", false, false, :always,
+        :always, :authorship_only
+    ),
+    Template(
+        ".github/ISSUE_TEMPLATE/feature_request.yml",
+        ".github/ISSUE_TEMPLATE/feature_request.yml", false, false, :always,
+        :always, :authorship_only
+    ),
+    Template(
+        ".github/ISSUE_TEMPLATE/scientific_improvement.yml",
+        ".github/ISSUE_TEMPLATE/scientific_improvement.yml", false, false,
+        :always, :always, :authorship_only
+    ),
+    Template(
+        ".github/ISSUE_TEMPLATE/config.yml",
+        ".github/ISSUE_TEMPLATE/config.yml", false, true, :always,
+        :always, :authorship_only
+    ),
+    Template(
+        ".github/pull_request_template.md",
+        ".github/pull_request_template.md", false, true, :always,
+        :always, :authorship_only
     ),
     Template("test/runtests.jl", "test/runtests.jl", false, false),
     # The test env differs by AD deps, so it ships as an AD/no-AD pair.
@@ -5322,6 +5373,137 @@ function _bench_selected(t::Template, benchmarks::Bool)
     error("template $(t.src) has unknown bench mode $(t.bench)")
 end
 
+# Whether a template is emitted for the requested `authorship_labels` value:
+# `:always` always, `:authorship_only` only when it is on.
+function _authorship_selected(t::Template, authorship_labels::Bool)
+    t.authorship === :always && return true
+    t.authorship === :authorship_only && return authorship_labels
+    error("template $(t.src) has unknown authorship mode $(t.authorship)")
+end
+
+# The `template-sync.yaml` comment line that records the `authorship_labels`
+# choice. The shared sync reusable has no input for it, so the choice rides in
+# the managed caller as a comment `update` reads back.
+const _AUTHORSHIP_LABELS_LINE =
+    r"(?m)^#[ \t]*authorship_labels:[ \t]*(true|false)[ \t]*$"
+
+"""
+    _detect_authorship_labels(target_dir)
+
+Whether a repo keeps the authorship labelling (the issue forms, pull request
+template and `authorship-labels.yaml` workflow), so a resync (`update` with no
+`authorship_labels` kwarg) keeps the package's choice.
+
+The choice is recorded as a `# authorship_labels: true|false` comment in the
+managed `template-sync.yaml`. The feature is on by default, so a repo with no
+such line (one scaffolded before the option existed, or never scaffolded)
+reads as on. Only a recorded `false` turns it off. The workflow file is not
+the marker: an adopter predating the feature has no workflow yet and should
+still receive it.
+"""
+function _detect_authorship_labels(target_dir::AbstractString)
+    f = joinpath(target_dir, ".github", "workflows", "template-sync.yaml")
+    isfile(f) || return true
+    m = match(_AUTHORSHIP_LABELS_LINE, read(f, String))
+    m === nothing && return true
+    return something(m.captures[1]) == "true"
+end
+
+# Whether `dir` holds a file or folder named `name`, ignoring case, as GitHub
+# does when it looks for issue and pull request templates.
+function _has_entry_ci(dir::AbstractString, name::AbstractString)
+    isdir(dir) || return false
+    return any(e -> lowercase(e) == lowercase(name), readdir(dir))
+end
+
+# Whether the repo had issue templates, and a pull request template, of its
+# own before this run wrote anything. Read once up front, because the run's
+# own first issue form would otherwise block the rest.
+function _authorship_seed_state(target_dir::AbstractString)
+    gh = joinpath(target_dir, ".github")
+    issue = _has_entry_ci(gh, "ISSUE_TEMPLATE")
+    pr = any(
+        d -> _has_entry_ci(d, "pull_request_template.md") ||
+            _has_entry_ci(d, "PULL_REQUEST_TEMPLATE"),
+        (gh, target_dir, joinpath(target_dir, "docs"))
+    )
+    return (issue = issue, pr = pr)
+end
+
+"""
+    _authorship_seed_blocked(t, state)
+
+Whether an absent authorship seed `t` is left unwritten because the repo
+already had templates of that kind before the run (`state`, from
+`_authorship_seed_state`).
+
+The issue forms are seeded only into a repo with no `.github/ISSUE_TEMPLATE/`
+folder, so a form the package deleted is not re-added on the next sync and a
+repo with its own Markdown templates is not handed a second set. The pull
+request template is seeded only when the repo has none in any location GitHub
+reads. `force` overrides this, like every package-owned file.
+"""
+function _authorship_seed_blocked(t::Template, state)
+    t.managed && return false
+    t.authorship === :authorship_only || return false
+    startswith(t.dest, ".github/ISSUE_TEMPLATE/") && return state.issue
+    return state.pr
+end
+
+"""
+    _remove_authorship(target_dir, inputs)
+
+Withdraw the authorship labelling when `authorship_labels` is off. Returns the
+paths removed.
+
+The managed workflow is deleted unless it carries the ownership marker
+(see `_detect_managed_override`). A package-owned seed is
+deleted only when it is byte-identical to what the kit would write now: a form
+the package edited is its own, so it stays.
+"""
+function _remove_authorship(target_dir::AbstractString, inputs::NamedTuple)
+    removed = String[]
+    src_dir = _templates_dir()
+    for t in SCAFFOLD_TEMPLATES
+        t.authorship === :authorship_only || continue
+        to = _dest_path(target_dir, t.dest)
+        isfile(to) || continue
+        rendered = _render(joinpath(src_dir, t.src), t.substitute, inputs)
+        keep = t.managed ?
+            _detect_managed_override(target_dir, t.dest, rendered) :
+            read(to, String) != rendered
+        keep && continue
+        rm(to)
+        push!(removed, to)
+    end
+    issue_dir = _dest_path(target_dir, ".github/ISSUE_TEMPLATE")
+    isdir(issue_dir) && isempty(readdir(issue_dir)) && rm(issue_dir)
+    return removed
+end
+
+# Where the pull request template's "contributing guide" link points: the
+# docs Contributing page when the package has the Development docs section,
+# else a CONTRIBUTING file in the repo, else the README's managed
+# Contributing section.
+function _contributing_url(
+        target_dir::AbstractString, repo, docs_url
+    )
+    repo === nothing && return nothing
+    cfg = _read_docs_config(target_dir)
+    if docs_url !== nothing &&
+            _docs_cfg(cfg, :DEVELOPMENT_EXTEND_PAGE, nothing) !== nothing
+        return string("https://", docs_url, "/dev/developer/contributing")
+    end
+    for rel in (
+            "CONTRIBUTING.md", ".github/CONTRIBUTING.md",
+            "docs/CONTRIBUTING.md",
+        )
+        isfile(_dest_path(target_dir, rel)) &&
+            return string("https://github.com/", repo, "/blob/main/", rel)
+    end
+    return string("https://github.com/", repo, "#contributing")
+end
+
 """
     _detect_benchmarks(target_dir)
 
@@ -5907,6 +6089,7 @@ function _apply(
         target_dir::AbstractString; managed_only::Bool, force::Bool,
         ad::Bool, benchmarks::Bool, downgrade_compat::Bool,
         unregistered_sources::Bool, inputs::NamedTuple,
+        authorship_labels::Bool = true,
         freshen_reusable_refs::Bool = false, ref_source = nothing
     )
     isdir(target_dir) || error("target_dir $target_dir does not exist")
@@ -5973,6 +6156,12 @@ function _apply(
                 "      - \"/benchmark\"\n" : "",
             BENCH_DOCS_COMPAT = _bench_docs_compat(benchmarks),
             ORG_FOOTER_MESSAGE = _org_footer_message(org_branding),
+            # Recorded in `template-sync.yaml` and read back by
+            # `_detect_authorship_labels`.
+            AUTHORSHIP_LABELS = string(authorship_labels),
+            CONTRIBUTING_URL = _contributing_url(
+                target_dir, inputs.REPO, inputs.DOCS_URL
+            ),
             CONTRIBUTING_GUIDE = _contributing_guide(
                 inputs.PACKAGE, inputs.ORG, org_branding
             ),
@@ -5981,6 +6170,8 @@ function _apply(
             ),
         )
     )
+    # Read before the loop writes the first issue form.
+    authorship_state = _authorship_seed_state(target_dir)
     src_dir = _templates_dir()
     created = String[]
     updated = String[]
@@ -6001,12 +6192,18 @@ function _apply(
     for t in SCAFFOLD_TEMPLATES
         _ad_selected(t, ad) || continue
         _bench_selected(t, benchmarks) || continue
+        _authorship_selected(t, authorship_labels) || continue
         to = _dest_path(target_dir, t.dest)
         exists = isfile(to)
-        # `update` writes no package-owned file, except the developer
-        # overview when it is missing: the managed nav always names it.
-        managed_only && !t.managed &&
-            (t.dest != _DEV_OVERVIEW_DEST || exists) && continue
+        # `update` writes no package-owned file, except two kinds when
+        # missing: the developer overview, which the managed nav always
+        # names, and the authorship seeds, in a repo with none of its own
+        # (see `_authorship_seed_blocked`). One already there is not reported.
+        managed_only && !t.managed && (
+            exists || (
+                t.authorship === :always && t.dest != _DEV_OVERVIEW_DEST
+            )
+        ) && continue
         from = joinpath(src_dir, _template_src(t, inputs))
         isfile(from) || error("missing bundled template $(t.src) at $from")
         # A developer page the package owns, by listing it or by having
@@ -6062,6 +6259,8 @@ function _apply(
             )
             continue
         end
+        !exists && !force && _authorship_seed_blocked(t, authorship_state) &&
+            continue
         # Package-owned files are written once and never overwritten (unless
         # `force`); managed files are always (re)written to remove drift.
         if exists && !t.managed && !force
@@ -6295,6 +6494,9 @@ function _apply(
     # Retired files are deleted, not just left unwritten, so a sync converges
     # on the current standard rather than accreting dead infra.
     removed = _remove_retired(target_dir)
+    # Turning authorship labelling off withdraws the workflow and any seed the
+    # package has not edited.
+    authorship_labels || append!(removed, _remove_authorship(target_dir, inputs))
     # Written when branding is on, removed when off, so a package that opts out
     # carries no EpiAware asset.
     org_branding_action = _apply_org_branding(target_dir, org_branding)
@@ -6506,7 +6708,7 @@ end
 
 """
     scaffold(target_dir; force = false, ad = true, benchmarks = nothing,
-        freshen_reusable_refs = false, kwargs...)
+        authorship_labels = nothing, freshen_reusable_refs = false, kwargs...)
 
 Adopt the standard EpiAware package tooling in `target_dir` (a package root).
 
@@ -6601,6 +6803,16 @@ registered, so managed environments bound it in `[compat]`. The
 `tests.yml` matrix drops its `lts` leg either way — the managed test
 environment depends on the kit, whose own compat starts at $(_JULIA_FLOOR), so
 that leg cannot resolve regardless of what the package declares.
+
+`authorship_labels` controls the issue forms
+(`.github/ISSUE_TEMPLATE/`), the pull request template and the managed
+`authorship-labels.yaml` workflow, which labels each issue and pull request
+`bot`, `ai-supported` or `human`. The forms and template are package-owned
+seeds, written only into a repo with no templates of its own; the workflow is
+managed. It defaults to `nothing`, which reads the choice recorded in the
+managed `template-sync.yaml` and treats a repo with no record as on. Pass
+`false` to turn it off: the workflow is removed, and so is any seed still
+identical to what the kit wrote.
 
 The README body is package-owned, but the standard badge set is managed: a block
 between `$(BADGES_START)` / `$(BADGES_END)` markers carries the docs/CI/coverage/
@@ -6704,10 +6916,13 @@ function scaffold(
         ad::Bool = true, benchmarks::Union{Nothing, Bool} = nothing,
         downgrade_compat::Union{Nothing, Bool} = nothing,
         unregistered_sources::Union{Nothing, Bool} = nothing,
+        authorship_labels::Union{Nothing, Bool} = nothing,
         freshen_reusable_refs::Bool = false, ref_source = nothing,
         kwargs...
     )
     inputs = scaffold_inputs(target_dir; kwargs...)
+    al = authorship_labels === nothing ?
+        _detect_authorship_labels(target_dir) : authorship_labels
     bench = benchmarks === nothing ? _detect_benchmarks(target_dir) : benchmarks
     dg = downgrade_compat === nothing ?
         _detect_downgrade_compat(target_dir) : downgrade_compat
@@ -6717,14 +6932,14 @@ function scaffold(
         target_dir; managed_only = false, force = force, ad = ad,
         benchmarks = bench, downgrade_compat = dg,
         unregistered_sources = us, inputs = inputs,
-        freshen_reusable_refs = freshen_reusable_refs, ref_source = ref_source
+        authorship_labels = al, freshen_reusable_refs = freshen_reusable_refs, ref_source = ref_source
     )
 end
 
 """
     update(target_dir; ad = nothing, benchmarks = nothing,
         downgrade_compat = nothing, unregistered_sources = nothing,
-        freshen_reusable_refs = false, kwargs...)
+        authorship_labels = nothing, freshen_reusable_refs = false, kwargs...)
 
 Re-apply only the managed standard files to an already-adopted package and
 report the drift.
@@ -6747,6 +6962,9 @@ group link to them on every sync. The managed developer pages
 unless listed in `DEVELOPMENT_OWNED_PAGES` in `docs/docs_config.jl`. A page a
 package wrote itself at one of those paths is kept, with a warning naming the
 line to add.
+The issue forms and pull request template are seeded too, into a repo with
+none of its own, so an adopter predating them gets the templates the
+authorship labelling reads (see `authorship_labels` in [`scaffold`](@ref)).
 Placeholder inputs resolve exactly as in [`scaffold`](@ref); pass the same
 overrides to keep substitution stable across a sync. `org` is the one that
 cannot be left to its default by a package hosted elsewhere, so the managed
@@ -6754,8 +6972,8 @@ cannot be left to its default by a package hosted elsewhere, so the managed
 the shared `EpiAware/.github` template-sync reusable, which re-passes it. Scaffold a package outside the EpiAware
 org with `org = "<owner>"` and every later sync keeps that owner.
 
-`ad`, `benchmarks`, `downgrade_compat` and `unregistered_sources` all default to
-`nothing`, detecting the package's current state from the committed workflows
+`ad`, `benchmarks`, `downgrade_compat`, `unregistered_sources` and
+`authorship_labels` all default to `nothing`, detecting the package's current state from the committed workflows
 and environments so a resync preserves an adopter's opt-in rather than
 stripping it, or reintroducing a job the package deliberately removed.
 Pass `true`/`false` to force any of them. See [`scaffold`](@ref) for what
@@ -6853,9 +7071,12 @@ function update(
         benchmarks::Union{Nothing, Bool} = nothing,
         downgrade_compat::Union{Nothing, Bool} = nothing,
         unregistered_sources::Union{Nothing, Bool} = nothing,
+        authorship_labels::Union{Nothing, Bool} = nothing,
         freshen_reusable_refs::Bool = false, ref_source = nothing, kwargs...
     )
     inputs = scaffold_inputs(target_dir; kwargs...)
+    al = authorship_labels === nothing ?
+        _detect_authorship_labels(target_dir) : authorship_labels
     ad = ad === nothing ? _detect_ad(target_dir) : ad
     bench = benchmarks === nothing ? _detect_benchmarks(target_dir) : benchmarks
     dg = downgrade_compat === nothing ?
@@ -6866,7 +7087,7 @@ function update(
         target_dir; managed_only = true, force = false, ad = ad,
         benchmarks = bench, downgrade_compat = dg,
         unregistered_sources = us, inputs = inputs,
-        freshen_reusable_refs = freshen_reusable_refs, ref_source = ref_source
+        authorship_labels = al, freshen_reusable_refs = freshen_reusable_refs, ref_source = ref_source
     )
 end
 
