@@ -154,7 +154,8 @@ published = if isempty(results_path)
     nothing
 else
     EpiAwarePackageTools.load_ad_benchmarks(
-        results_path, [e.name for e in backend_entries]
+        results_path, [e.name for e in backend_entries];
+        scenarios = [s.name for s in scenario_list]
     )
 end
 

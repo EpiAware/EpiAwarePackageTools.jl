@@ -856,39 +856,30 @@ end
 const KIT_NAME = "EpiAwarePackageTools"
 const KIT_UUID = "7aaea248-0d11-4a0d-a7dc-86da30abb951"
 
-# The `[compat]` bound a managed environment carries on the kit, now that it is
-# registered in General. Kept in step with the kit's own `version`: a
-# template binding introduced in this minor must not resolve against an earlier
-# release, and under 0.x semver a minor is a breaking bump. The test suite
-# asserts the two agree, so a release bump has to move this too.
-#
-# The bound reaches back one minor so it resolves against what is registered
-# TODAY, which is what lets the ecosystem move off its git `[sources]` pins
-# before this minor ships rather than after. Pkg takes the highest compatible
-# version, so an adopter gets the current minor the moment it is registered,
-# and the previous one only in the window before that.
-#
-# What that window costs was measured, not assumed. Of every kit binding the
-# managed templates call, exactly one is missing from the registered 0.3.0:
-# `run_selected`, which `test/ad/run_selected.jl` wraps. No workflow and no
-# Taskfile target invokes that script — it is a by-hand convenience for
-# checking one backend/scenario pair — so the window costs a manual script
-# that errors if used, and nothing in CI. Every other binding the templates
-# call resolves against 0.3.0.
-#
-# That is the whole trade: a transient by-hand failure, against blocking the
-# ecosystem's migration on a release. Tighten to a single minor if a template
-# ever comes to depend on a new binding from a job that actually runs.
-const KIT_COMPAT = "0.4, 0.5"
-
 # The release series of the running kit, such as "0.5". A managed workflow
 # that loads the kit installs the newest registered release in this series,
 # so a patch release reaches adopters without a sync and nothing runs the
 # kit's unreleased `main`.
 function _kit_series()
-    v = something(pkgversion(@__MODULE__))
+    # `pkgversion` is `nothing` when the source is `include`d rather than
+    # loaded as a package (as `_run_isolated_env`'s fresh process does), so
+    # fall back to the kit's own Project.toml.
+    v = something(
+        pkgversion(@__MODULE__),
+        VersionNumber(
+            Pkg.TOML.parsefile(
+                joinpath(dirname(@__DIR__), "Project.toml")
+            )["version"]
+        )
+    )
     return string(v.major, ".", v.minor)
 end
+
+# The `[compat]` bound a managed environment carries on the kit: the release
+# series that wrote its files, and nothing older. A template binding from this
+# minor must not resolve against an earlier release, and under 0.x semver a
+# minor is a breaking bump. A package moves to a new series at its next sync.
+const KIT_COMPAT = _kit_series()
 
 # The SPDX licence identifiers a package may select, each backed by a bundled
 # `templates/LICENSE.<spdx>` file carrying `{{YEAR}}`/`{{HOLDER}}` placeholders.
