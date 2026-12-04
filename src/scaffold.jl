@@ -6005,9 +6005,11 @@ function _apply(
     end
     for t in SCAFFOLD_TEMPLATES
         # The authorship seeds are the one package-owned set `update` writes,
-        # and only into a repo with none of its own (see
-        # `_authorship_seed_blocked`).
-        managed_only && !t.managed && t.authorship === :always && continue
+        # and only when absent from a repo with none of its own (see
+        # `_authorship_seed_blocked`). One already there is not reported.
+        managed_only && !t.managed && (
+            t.authorship === :always || isfile(_dest_path(target_dir, t.dest))
+        ) && continue
         _ad_selected(t, ad) || continue
         _bench_selected(t, benchmarks) || continue
         _authorship_selected(t, authorship_labels) || continue

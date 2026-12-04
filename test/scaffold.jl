@@ -4846,12 +4846,12 @@
                 # The org-level community health files come from
                 # EpiAware/.github org-wide, so the kit must not ship them
                 # (shipping them would shadow the org defaults and drift).
+                # The issue forms and pull request template are the
+                # exception, covered by the authorship-labels testitem.
                 for f in (
                         ".github/ISSUE_TEMPLATE/bug_report.md",
                         ".github/ISSUE_TEMPLATE/feature_request.md",
                         ".github/ISSUE_TEMPLATE/scientific_improvement.md",
-                        ".github/ISSUE_TEMPLATE/config.yml",
-                        ".github/PULL_REQUEST_TEMPLATE.md",
                         "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SUPPORT.md",
                     )
                     @test !ispath(joinpath(dir, f))
