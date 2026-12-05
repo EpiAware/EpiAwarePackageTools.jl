@@ -87,6 +87,75 @@ function _shard_items(items, k::Integer, n::Integer)
     return [x for (i, x) in enumerate(items) if (i - 1) % n == k - 1]
 end
 
+"""
+    ad_shard(env = ENV) -> (k, n)
+
+The part `k` of `n` of a backend's AD job that this process runs.
+
+The reusable `ad.yml` sets `AD_SHARD=k/n` on each job of a backend split by
+the `ad_shards` scaffold option. Unset, the job is whole and this is
+`(1, 1)`. A malformed value, or one outside `1 <= k <= n`, throws an
+`ArgumentError`.
+
+[`run_selected`](@ref) and [`test_working_backend`](@ref) split the registry
+scenarios by it already. A package's own AD items run on every shard unless
+they take their part, which [`ad_shard_items`](@ref) does.
+
+# Examples
+
+```jldoctest
+julia> using EpiAwarePackageTools: ad_shard
+
+julia> ad_shard(Dict("AD_SHARD" => "2/3"))
+(2, 3)
+
+julia> ad_shard(Dict{String, String}())
+(1, 1)
+```
+"""
+ad_shard(env = ENV) = _ad_shard(env)
+
+"""
+    ad_shard_items(items, shard = ad_shard()) -> Vector
+
+The part of `items` that shard `shard = (k, n)` runs: every `n`th item from
+the `k`th, in order.
+
+The `n` parts are disjoint and together hold every item, and the split
+depends only on the order of `items`. It is the split
+[`run_selected`](@ref) and [`test_working_backend`](@ref) give the registry
+scenarios. Use it in a package's own AD test items so a sharded backend runs
+each case once rather than on every shard. Sort or otherwise fix the order
+of `items`, so that every shard sees the same list.
+
+# Examples
+
+```jldoctest
+julia> using EpiAwarePackageTools: ad_shard_items
+
+julia> ad_shard_items(1:7, (2, 3))
+2-element Vector{Int64}:
+ 2
+ 5
+```
+
+In a test item:
+
+```julia
+using EpiAwarePackageTools: ad_shard_items
+for case in ad_shard_items(sort(cases; by = c -> c.name))
+    check(case)
+end
+```
+"""
+function ad_shard_items(items, shard::Tuple{Integer, Integer} = ad_shard())
+    k, n = shard
+    (1 <= k <= n) || throw(
+        ArgumentError("shard $k of $n needs 1 <= k <= n")
+    )
+    return _shard_items(items, k, n)
+end
+
 # The point a scenario is prepared at: its own `prep_args` when it has them
 # (a DIT scenario defaults to `zero(x)` and zeroed contexts), else `zero(x)`
 # with its contexts as given.

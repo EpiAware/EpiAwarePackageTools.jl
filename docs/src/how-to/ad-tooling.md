@@ -131,6 +131,32 @@ Check first whether the job is slow or hanging, since a higher cap only stops it
 
 :::
 
+### Splitting a slow backend into shards
+
+Split a backend's job into parallel shards with `ad_shards`, a map from backend key to shard count.
+
+```julia
+using EpiAwarePackageTools
+update("."; ad_shards = Dict("enzyme_reverse" => 3))
+```
+
+Each shard runs with `AD_SHARD=k/n` set.
+`run_selected` and `test_working_backend` split the registry scenarios by it.
+A package's own AD test items run on every shard unless they take their part with `ad_shard_items`.
+
+```julia
+@testitem "Adjoints" tags = [:enzyme_reverse] begin
+    using EpiAwarePackageTools: ad_shard_items
+    for case in ad_shard_items(adjoint_cases())
+        check_adjoint(case)
+    end
+end
+```
+
+`ad_shard_items` keeps every `n`th item from the `k`th, so the shards are disjoint and together run every case.
+Give it the cases in the same order on every shard.
+`ad_shard()` returns the `(k, n)` pair itself, `(1, 1)` when the job is not split.
+
 ### Running the backends on another Julia version
 
 The backends run on Julia `1`.

@@ -11,6 +11,11 @@
 # Per-backend tags let the per-backend CI run a single backend so a transiently
 # unstable backend only reds its own badge. With no argument every AD item runs.
 #
+# A backend split by `ad_shards` runs every matched item on each shard, with
+# `AD_SHARD=k/n` set. The kit's runners split the registry scenarios by it. A
+# package's own items take their part with
+# `EpiAwarePackageTools.ad_shard_items`.
+#
 # A tag that matches nothing is an error, not a pass. The kit adds backends to
 # the managed `ad.yaml` matrix over time, but `scenarios.jl` and `ADFixtures`
 # are package-owned seeds a sync cannot extend, so a package can end up with a
