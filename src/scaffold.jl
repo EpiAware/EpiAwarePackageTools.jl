@@ -1387,8 +1387,11 @@ into a template:
     that line from `benchmark.yaml`.
   - `ad_shards` — an optional `Dict` of backend key => shard count, rendered as
     the caller's `shards:` input (a count above 1 splits that backend's job,
-    and the reusable sets `AD_SHARD=k/n` on each part, which `run_selected`
-    and `test_working_backend` honour). Default empty, which renders nothing.
+    and the reusable sets `AD_SHARD=k/n` on each part). The managed
+    `test/ad/runtests.jl` deals the backend's test items across the parts
+    with [`ad_shard_filter`](@ref), and `run_selected` and
+    `test_working_backend` split their scenarios. Default empty, which renders
+    nothing.
     The committed value is recovered on a bare resync. To remove sharding,
     delete the `shards:` line from `ad.yaml`. The reusable ref must declare a
     `shards` input.

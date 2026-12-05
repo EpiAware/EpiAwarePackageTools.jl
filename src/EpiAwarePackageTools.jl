@@ -145,7 +145,7 @@ end
 export ADRegistry, check_broken, test_working_backend, test_partial_backend
 export DEFAULT_GRADIENT_RTOL, DEFAULT_GRADIENT_ATOL
 export ad_backend_support_table
-export run_selected
+export run_selected, ad_shard_filter
 export build_docs, deploy_built_docs
 # Bound here as well as in `DocsBuild` because the scaffolded AD-comparison
 # page calls them directly, and that page says `import EpiAwarePackageTools`
