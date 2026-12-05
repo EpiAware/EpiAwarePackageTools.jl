@@ -87,6 +87,176 @@ function _shard_items(items, k::Integer, n::Integer)
     return [x for (i, x) in enumerate(items) if (i - 1) % n == k - 1]
 end
 
+# What marks code that splits its own work by `AD_SHARD`: the harness entry
+# points that do, a package's own `ad_shard` reader, and the variable itself
+# (a string naming it counts as `:AD_SHARD`, see `_mentioned_symbols!`).
+const _SELF_SHARDING_CALLS = (
+    :test_working_backend, :run_selected, :ad_shard, :_ad_shard, :AD_SHARD,
+)
+
+# Every symbol an expression mentions, including the field of `A.f`. A string
+# that names `AD_SHARD` (an `ENV` read, say) adds `:AD_SHARD`.
+function _mentioned_symbols!(acc::Set{Symbol}, ex)
+    if ex isa Symbol
+        push!(acc, ex)
+    elseif ex isa AbstractString
+        occursin("AD_SHARD", ex) && push!(acc, :AD_SHARD)
+    elseif ex isa QuoteNode
+        _mentioned_symbols!(acc, ex.value)
+    elseif ex isa Expr
+        foreach(a -> _mentioned_symbols!(acc, a), ex.args)
+    end
+    return acc
+end
+_mentioned_symbols(ex) = _mentioned_symbols!(Set{Symbol}(), ex)
+
+# The name a function definition binds (`function f(...)`, `f(...) = ...`,
+# `A.f(...) = ...`, with or without `where` and a return type), else nothing.
+function _defined_name(ex)
+    ex isa Expr || return nothing
+    sig = if ex.head === :function && !isempty(ex.args)
+        ex.args[1]
+    elseif ex.head === :(=) && ex.args[1] isa Expr && ex.args[1].head in
+            (:call, :where, :(::))
+        ex.args[1]
+    else
+        return nothing
+    end
+    while sig isa Expr && sig.head in (:where, :(::))
+        sig = sig.args[1]
+    end
+    sig isa Expr && sig.head === :call || return nothing
+    f = sig.args[1]
+    f isa Symbol && return f
+    if f isa Expr && f.head === :. && f.args[end] isa QuoteNode
+        return f.args[end].value
+    end
+    return nothing
+end
+
+# Collect function definitions (name => body) and `@testitem`s in `ex`.
+function _collect_ad_defs!(defs, items, ex, file)
+    ex isa Expr || return nothing
+    if ex.head === :macrocall && ex.args[1] === Symbol("@testitem")
+        args = filter(a -> !(a isa LineNumberNode), ex.args[2:end])
+        if length(args) >= 2 && args[1] isa String
+            tags = Symbol[]
+            for a in args[2:(end - 1)]
+                if a isa Expr && a.head === :(=) && a.args[1] === :tags &&
+                        a.args[2] isa Expr
+                    for t in a.args[2].args
+                        t isa QuoteNode && t.value isa Symbol &&
+                            push!(tags, t.value)
+                    end
+                end
+            end
+            push!(
+                items,
+                (filename = file, name = args[1], tags = tags, body = args[end])
+            )
+        end
+        return nothing
+    end
+    name = _defined_name(ex)
+    name === nothing || push!(defs, name => ex)
+    foreach(a -> _collect_ad_defs!(defs, items, a, file), ex.args)
+    return nothing
+end
+
+# The `@testitem`s in the `.jl` files under `dir`, each as
+# `(; filename, name, tags, self_sharded)`. An item is self-sharded when its
+# body reaches `test_working_backend`, `run_selected`, an `ad_shard` reader or
+# the `AD_SHARD` variable, directly or through a function defined in any of
+# those files (a `@testsnippet` helper, say), because it then splits its own
+# work by `AD_SHARD`.
+function _ad_test_items(dir::AbstractString)
+    defs = Pair{Symbol, Any}[]
+    raw = NamedTuple[]
+    for (root, _, files) in walkdir(dir)
+        for f in sort(files)
+            endswith(f, ".jl") || continue
+            path = joinpath(root, f)
+            ex = try
+                Meta.parseall(read(path, String); filename = path)
+            catch
+                continue
+            end
+            _collect_ad_defs!(defs, raw, ex, path)
+        end
+    end
+    sharding = Set{Symbol}(_SELF_SHARDING_CALLS)
+    grew = true
+    while grew
+        grew = false
+        for (name, body) in defs
+            name in sharding && continue
+            if !isdisjoint(_mentioned_symbols(body), sharding)
+                push!(sharding, name)
+                grew = true
+            end
+        end
+    end
+    return [
+        (
+            filename = i.filename, name = i.name, tags = i.tags,
+            self_sharded = !isdisjoint(_mentioned_symbols(i.body), sharding),
+        ) for i in raw
+    ]
+end
+
+# The `(file, name)` keys shard `k` of `n` runs: every self-sharded item (it
+# splits its own scenarios), plus the kth of n parts of the rest, sorted by
+# file then name and dealt in turn. The parts are disjoint and together cover
+# the items that are not self-sharded.
+function _deal_ad_items(items, k::Integer, n::Integer)
+    self = [(i.file, i.name) for i in items if i.self_sharded]
+    rest = sort!([(i.file, i.name) for i in items if !i.self_sharded])
+    return Set(vcat(self, _shard_items(rest, k, n)))
+end
+
+"""
+    ad_shard_filter(dir, wanted = _ -> true; env = ENV)
+
+A TestItemRunner `filter` predicate that keeps this shard's part of the AD test
+items under `dir`. The managed `test/ad/runtests.jl` calls it.
+
+With `AD_SHARD=k/n` set (the reusable `ad.yml` sets it when a backend has
+`ad_shards`), the items `wanted` matches are sorted by file then name and dealt
+in turn, so shard `k` runs every nth item and the `n` parts are disjoint and
+together complete. An item that splits its own work by `AD_SHARD` is not dealt.
+That is one whose body calls [`test_working_backend`](@ref),
+[`run_selected`](@ref) or a function named `ad_shard`, or names `AD_SHARD`,
+directly or through a function defined in a file under `dir`. It runs on every
+shard and takes only its own share there, as the harness does for the registry
+scenarios. That keeps one level of splitting per item,
+and spreads a long registry item over every shard rather than putting it on
+one. An item the kit cannot read from the files is kept on every shard, so no
+item is dropped.
+
+Unset or `1/1` keeps every item, as before sharding.
+
+The predicate takes TestItemRunner's `(; filename, name, tags)` item.
+"""
+function ad_shard_filter(
+        dir::AbstractString, wanted = _ -> true; env = ENV
+    )
+    k, n = _ad_shard(env)
+    n == 1 && return _ -> true
+    root = abspath(dir)
+    rel(f) = relpath(abspath(f), root)
+    found = _ad_test_items(root)
+    matched = [
+        (file = rel(i.filename), name = i.name, self_sharded = i.self_sharded)
+            for i in found if wanted(i)
+    ]
+    keep = _deal_ad_items(matched, k, n)
+    known = Set((rel(i.filename), i.name) for i in found)
+    return function (ti)
+        key = (rel(ti.filename), ti.name)
+        return key in keep || !(key in known)
+    end
+end
+
 # The point a scenario is prepared at: its own `prep_args` when it has them
 # (a DIT scenario defaults to `zero(x)` and zeroed contexts), else `zero(x)`
 # with its contexts as given.
