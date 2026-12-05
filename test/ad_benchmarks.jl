@@ -547,3 +547,83 @@ end
         end
     end
 end
+
+@testitem "AD benchmarks: the revision the history last timed (#628)" setup = [
+    ADResultFixtures,
+] begin
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: load_ad_benchmarks
+    using EpiAwarePackageTools.DocsBuild: published_benchmark_revision,
+        published_benchmark_results
+
+    sha = "ab"^20
+    tier_sha = "cd"^20
+    root = benchmarks_branch_repo(
+        Dict("AR" => Dict("ForwardDiff" => leaf(1000.0, 2048)));
+        files = [
+            "history/results/results_Wombat@$(sha).json" =>
+                Dict("AR" => Dict("ForwardDiff" => leaf(4000.0, 2048))),
+            "history/results/results_Wombat@v0.1.0.json" =>
+                Dict("AR" => Dict("ForwardDiff" => leaf(9000.0, 2048))),
+            "history/tiers/ad/results/results_Wombat@$(tier_sha).json" =>
+                Dict("AR" => Dict("ForwardDiff" => leaf(5000.0, 2048))),
+            "history/tiers/ad/results/latest.json" =>
+                Dict("AR" => Dict("ForwardDiff" => leaf(5000.0, 2048))),
+        ]
+    )
+    write(joinpath(root, "Project.toml"), "name = \"Wombat\"\n")
+    # The index page as `benchmark-history.yaml` writes it.
+    function publish_readme(root, revs)
+        write(
+            joinpath(root, "history", "README.md"),
+            "# Wombat.jl benchmark history\n\nRevisions: $(revs)\n\n" *
+                "See `table.md` for the ratio summary.\n"
+        )
+        run(`git -C $root add history/README.md`)
+        run(
+            pipeline(
+                `git -C $root -c user.email=t@example -c user.name=T
+                commit -q -m readme`;
+                stdout = devnull
+            )
+        )
+        return root
+    end
+    time_of(f) = only(load_ad_benchmarks(f, ["ForwardDiff"]).rows).time_us
+
+    # Before an index page is published there is no revision, and the
+    # results fall back to `latest.json`.
+    @test published_benchmark_revision(root) === nothing
+    @test time_of(published_benchmark_results(root)) ≈ 1.0
+
+    publish_readme(root, "v0.1.0,$(sha)")
+    # The newest revision is the last the workflow lists: the pushed commit.
+    @test published_benchmark_revision(root) == sha
+    # With no revision given, the results are that revision's own file.
+    @test time_of(published_benchmark_results(root)) ≈ 4.0
+    # An extra tier has no index page; its one revision file names it.
+    @test published_benchmark_revision(root; tier = "ad") == tier_sha
+    @test time_of(published_benchmark_results(root; tier = "ad")) ≈ 5.0
+    @test published_benchmark_revision(root; tier = "none") === nothing
+    @test published_benchmark_results(root; tier = "none") === nothing
+
+    # A listed revision with no file of its own falls back to `latest.json`.
+    publish_readme(root, "v0.1.0,$("ef"^20)")
+    @test time_of(published_benchmark_results(root)) ≈ 1.0
+
+    # No branch at all gives nothing.
+    @test published_benchmark_revision(mktempdir()) === nothing
+
+    # The parser reads the line the kit's own workflow writes.
+    template = read(
+        joinpath(
+            pkgdir(EpiAwarePackageTools), "templates", ".github",
+            "workflows", "benchmark-history.yaml"
+        ),
+        String
+    )
+    @test occursin(
+        "echo \"Revisions: \${{ needs.revs.outputs.revs }}\"", template
+    )
+    @test occursin("echo \"revs=\${names},\${GITHUB_SHA}\"", template)
+end

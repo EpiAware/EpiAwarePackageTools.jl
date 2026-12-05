@@ -33,7 +33,8 @@ export build_docs, deploy_built_docs, build_index, build_release_notes, build_be
     build_api_pages, api_bindings, api_owning_modules, api_remotes
 export ADBenchmarkResults, load_ad_benchmarks, ad_benchmark_note,
     ad_benchmark_results_path, published_ad_benchmark_results,
-    history_results_path, published_benchmark_results
+    history_results_path, published_benchmark_results,
+    published_benchmark_revision
 
 # ---- lazy dependency loading ----------------------------------------------
 

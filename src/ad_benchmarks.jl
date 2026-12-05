@@ -341,33 +341,100 @@ function _published_file(project_root, path, name)
     return dest
 end
 
+# The folder on the `benchmarks` branch that one tier publishes its results
+# to, with no trailing slash.
+_tier_results_dir(tier) = dirname(history_results_path(""; tier = tier))
+
 """
-    published_benchmark_results(project_root, rev; tier = "default",
+    published_benchmark_revision(project_root; tier = "default")
+        -> Union{Nothing,String}
+
+The newest revision the benchmark history timed and deployed to the
+package's `benchmarks` branch, or `nothing`.
+
+For the default tier it is the last revision on the `Revisions:` line of
+`history/README.md`, which `benchmark-history.yaml` writes with the pushed
+commit last. An extra tier keeps one revision's file alone, so its revision
+is read from that file's name. No branch, no network and no such file all
+give `nothing`.
+
+# Examples
+
+```julia
+rev = published_benchmark_revision(pkgdir(MyPackage))
+rev === nothing || println("timed at ", rev)
+```
+
+See also [`published_benchmark_results`](@ref).
+"""
+function published_benchmark_revision(
+        project_root::AbstractString;
+        tier::Union{Nothing, AbstractString} = nothing
+    )
+    if tier === nothing || tier == _DEFAULT_TIER
+        readme = _published_file(project_root, "history/README.md", "README.md")
+        readme === nothing && return nothing
+        m = match(r"(?m)^Revisions:[ \t]*(.*?)[ \t]*$", read(readme, String))
+        m === nothing && return nothing
+        revs = filter(!isempty, strip.(split(something(m.captures[1]), ',')))
+        return isempty(revs) ? nothing : String(last(revs))
+    end
+    ref = _benchmarks_ref(project_root)
+    ref === nothing && return nothing
+    dir = _tier_results_dir(tier) * "/"
+    for f in _history_files(project_root, ref)
+        startswith(f, dir) || continue
+        m = match(r"^results_.*@([^/@]+)\.json$", f[(length(dir) + 1):end])
+        m === nothing || return String(something(m.captures[1]))
+    end
+    return nothing
+end
+
+"""
+    published_benchmark_results(project_root[, rev]; tier = "default",
                                 package = nothing) -> Union{Nothing,String}
 
 One revision's benchmark results, as `benchmark-history.yaml` deployed them to
 the package's `benchmarks` branch, extracted to a temporary file, or `nothing`.
 
 `rev` is the revision as the workflow named it: a tag or a commit SHA.
+Without it, the results are those of the newest revision timed (see
+[`published_benchmark_revision`](@ref)), falling back to the tier's
+`latest.json` when that revision has no file of its own.
 `package` defaults to the `name` in `project_root`'s `Project.toml`. `tier`
 picks an extra tier's file (see [`history_results_path`](@ref)). Nothing here
 is required to succeed: no branch, no network and no such file all give
 `nothing`.
 
 The file is the AirspeedVelocity format [`load_ad_benchmarks`](@ref) reads.
+Unlike [`published_ad_benchmark_results`](@ref), it is returned whatever it
+measured, gradients or not.
 
 # Examples
 
 ```julia
 file = published_benchmark_results(pkgdir(MyPackage), "v0.3.0")
 file === nothing || load_ad_benchmarks(file, ["ForwardDiff"])
+newest = published_benchmark_results(pkgdir(MyPackage))
 ```
 """
 function published_benchmark_results(
-        project_root::AbstractString, rev::AbstractString;
+        project_root::AbstractString,
+        rev::Union{Nothing, AbstractString} = nothing;
         tier::Union{Nothing, AbstractString} = nothing,
         package::Union{Nothing, AbstractString} = nothing
     )
+    if rev === nothing
+        newest = published_benchmark_revision(project_root; tier = tier)
+        if newest !== nothing
+            file = published_benchmark_results(
+                project_root, newest; tier = tier, package = package
+            )
+            file === nothing || return file
+        end
+        path = history_results_path(""; tier = tier)
+        return _published_file(project_root, path, AD_RESULTS_LATEST)
+    end
     pkg = package
     if pkg === nothing
         proj = joinpath(project_root, "Project.toml")
