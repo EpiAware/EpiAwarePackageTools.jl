@@ -345,3 +345,35 @@
         test_partial_backend(minimal_reg, "ReverseDiff")
     end
 end
+
+@testitem "ad_shard and ad_shard_items split a package's own items (#621)" begin
+    using Test
+    using EpiAwarePackageTools: ad_shard, ad_shard_items
+
+    # Unset, the job is whole.
+    @test ad_shard(Dict{String, String}()) == (1, 1)
+    @test ad_shard(Dict("AD_SHARD" => " 2 / 3 ")) == (2, 3)
+    @test_throws ArgumentError ad_shard(Dict("AD_SHARD" => "0/3"))
+    @test_throws ArgumentError ad_shard(Dict("AD_SHARD" => "two of three"))
+    withenv("AD_SHARD" => "3/4") do
+        @test ad_shard() == (3, 4)
+    end
+
+    # The parts are disjoint, cover every item, and keep their order, as
+    # the registry scenarios are split.
+    cases = ["c$i" for i in 1:11]
+    parts = [ad_shard_items(cases, (k, 4)) for k in 1:4]
+    @test sort(vcat(parts...)) == sort(cases)
+    @test sum(length, parts) == length(cases)
+    @test parts[2] == cases[2:4:end]
+    @test ad_shard_items(cases, (1, 1)) == cases
+    # Any iterable, and the shard read from the environment by default.
+    @test ad_shard_items(1:7, (2, 3)) == [2, 5]
+    withenv("AD_SHARD" => "2/2") do
+        @test ad_shard_items(cases) == cases[2:2:end]
+    end
+    withenv("AD_SHARD" => nothing) do
+        @test ad_shard_items(cases) == cases
+    end
+    @test_throws ArgumentError ad_shard_items(cases, (3, 2))
+end
