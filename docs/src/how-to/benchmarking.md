@@ -134,6 +134,7 @@ A run of the extra tiers has its own concurrency group, so a long tier does not 
 A run by hand replaces only the folder of the tier it names.
 
 `EpiAwarePackageTools.DocsBuild.published_benchmark_results` reads one revision's file from the branch, for either tier.
+Given no revision, it reads the newest revision timed, which `published_benchmark_revision` returns, and falls back to `latest.json`.
 `load_ad_benchmarks` takes `scenarios` to keep only some scenarios, such as the registry's.
 
 The step that lists the benchmark groups sets `BENCHMARK_LIST_ONLY=true`.
