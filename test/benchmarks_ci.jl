@@ -190,7 +190,7 @@ end
             @test occursin("BENCHMARK_CACHE_EPOCH", hist)
             @test occursin("steps.setup-julia.outputs.julia-version", hist)
             @test !occursin("--tune", hist)
-            @test occursin("jq -s", hist)
+            @test occursin("jq -c -s", hist)
             # The page reads the merged files from here.
             @test occursin("public/results/latest.json", hist)
             before = hist

@@ -399,7 +399,9 @@ jobs:
           echo "$HOME/.julia/bin" >> "$GITHUB_PATH"
 
       # Each revision has one result file per group, which are disjoint, so
-      # a deep merge of the JSON objects puts them back together.
+      # a deep merge of the JSON objects puts them back together. `-c` keeps
+      # the output compact: pretty-printed, a large grid's file grows about
+      # fivefold and can pass GitHub's 100 MB file limit.
       - name: Merge groups
         if: ${{ !(github.event_name == 'schedule' || inputs.tier) }}
         env:
@@ -409,7 +411,7 @@ jobs:
           for rev in ${REVS//,/ }; do
             files=(cells/*/*"@$rev.json")
             [ -f "${files[0]}" ] || { echo "no results for $rev"; continue; }
-            jq -s 'reduce .[] as $x ({}; . * $x)' "${files[@]}" \
+            jq -c -s 'reduce .[] as $x ({}; . * $x)' "${files[@]}" \
               > "results/$(basename "${files[0]}")"
           done
 
@@ -428,7 +430,7 @@ jobs:
               { echo "no results for tier $tier"; continue; }
             out="public/tiers/$tier/results"
             mkdir -p "$out"
-            jq -s 'reduce .[] as $x ({}; . * $x)' "${files[@]}" \
+            jq -c -s 'reduce .[] as $x ({}; . * $x)' "${files[@]}" \
               > "$out/$(basename "${files[0]}")"
             cp "$out/$(basename "${files[0]}")" "$out/latest.json"
           done
