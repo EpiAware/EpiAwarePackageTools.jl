@@ -80,6 +80,13 @@
                 @testitem "selected" tags = [:ad, :enzyme] begin
                     EpiAwarePackageTools.run_selected(REG)
                 end
+                @testitem "own slice" tags = [:ad, :enzyme] begin
+                    # A package's own reader splits this item already.
+                    ADFixtures.take_slice(xs, ADFixtures.ad_shard())
+                end
+                @testitem "env read" tags = [:ad, :enzyme] begin
+                    shard = get(ENV, "AD_SHARD", "1/1")
+                end
                 @testitem "small one" tags = [:ad, :enzyme] begin
                     @test true
                 end
@@ -97,6 +104,8 @@
                 ti("extra/adjoints.jl", "adjoints", [:ad, :enzyme]),
                 ti("extra/adjoints.jl", "chunked", [:ad, :enzyme]),
                 ti("extra/adjoints.jl", "selected", [:ad, :enzyme]),
+                ti("extra/adjoints.jl", "own slice", [:ad, :enzyme]),
+                ti("extra/adjoints.jl", "env read", [:ad, :enzyme]),
                 ti("extra/adjoints.jl", "small one", [:ad, :enzyme]),
                 ti("extra/adjoints.jl", "small two", [:ad, :enzyme]),
                 # Not found by the kit's own reading: kept on every shard.
@@ -116,7 +125,12 @@
                     for k in 1:2
             ]
             names(p) = Set(t.name for t in p)
-            self = Set(["Enzyme gradients", "chunked", "selected", "mystery"])
+            self = Set(
+                [
+                    "Enzyme gradients", "chunked", "selected", "own slice",
+                    "env read", "mystery",
+                ]
+            )
             # Self-sharding and unknown items run on both shards.
             @test all(p -> issubset(self, names(p)), parts)
             # The rest are dealt whole, once each, in file then name order.
