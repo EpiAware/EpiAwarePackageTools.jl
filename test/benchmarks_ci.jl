@@ -190,7 +190,7 @@ end
             @test occursin("BENCHMARK_CACHE_EPOCH", hist)
             @test occursin("steps.setup-julia.outputs.julia-version", hist)
             @test !occursin("--tune", hist)
-            @test occursin("jq -s", hist)
+            @test occursin("jq -c -s", hist)
             # The page reads the merged files from here.
             @test occursin("public/results/latest.json", hist)
             before = hist
@@ -298,6 +298,54 @@ end
             @test !occursin(r"(?m)^  push:", hist)
             @test !occursin("schedule:", hist)
             @test !occursin(r"(?m)^    inputs:", hist)
+        end
+    end
+end
+
+@testitem "benchmark history fixtures and merged JSON (#623, #624)" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; benchmarks = true)
+        hist = read(
+            joinpath(dir, ".github", "workflows", "benchmark-history.yaml"),
+            String
+        )
+
+        @testset "fixtures come from the script's revision (#623)" begin
+            # --bench-on pins the script to the pushed commit, so the
+            # fixtures it loads must come from there too.
+            @test occursin("--bench-on=\"\${{ github.sha }}\"", hist)
+            @test occursin(
+                "git archive \"\$GITHUB_SHA\" test/ADFixtures", hist
+            )
+            # No revision's own fixtures are staged.
+            @test !occursin("\$candidate:test/ADFixtures", hist)
+            @test !occursin("git archive \"\$src\"", hist)
+            # Staged once, before the per-revision loop.
+            run_step = hist[findfirst("- name: Run benchmarks", hist)[1]:end]
+            stage = findfirst("git archive \"\$GITHUB_SHA\"", run_step)
+            loop = findfirst(
+                "for rev in \${REVS//,/ }; do\n" *
+                    "            if [ \"\$rev\"", run_step
+            )
+            @test stage !== nothing && loop !== nothing
+            @test stage[1] < loop[1]
+        end
+
+        @testset "merged JSON is compact (#624)" begin
+            # A pretty-printed merge is about five times the size and
+            # passes GitHub's 100 MB file limit.
+            @test !occursin("jq -s", hist)
+            @test count("jq -c -s 'reduce .[] as \$x ({}; . * \$x)'", hist) ==
+                2
         end
     end
 end
