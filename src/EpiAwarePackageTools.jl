@@ -45,6 +45,10 @@ first. [`update`](@ref) re-applies the managed standard files (the scheduled
 template-sync entry point), leaving package-owned tests, AD scenarios, and QA
 config values untouched.
 
+[`compat_audit`](@ref) reports dependencies that resolve below their declared
+compat in a workspace's shared manifest, and floors a workspace member raises
+above the root's.
+
 [`setup_checklist`](@ref) prints the handful of manual, dashboard-only setup
 steps `scaffold`/`scaffold_generate` cannot do for us (Codecov, GitHub Pages,
 the `DOCUMENTER_KEY` deploy key, branch protection, the first registry
@@ -110,6 +114,7 @@ include("qa.jl")
 include("scaffold.jl")
 include("run_tests.jl")
 include("setup_checklist.jl")
+include("compat_audit.jl")
 include("ad_harness.jl")
 include("benchmarks.jl")
 include("docs_build.jl")
@@ -125,6 +130,7 @@ export test_docs_layout, test_docs_pages_in_sync
 export on_surface_ambiguities, raw_ambiguity_count
 export test_option_validation
 export scaffold, scaffold_generate, scaffold_inputs, setup_checklist
+export compat_audit, CompatAudit, HeldBackDependency, RaisedFloor
 
 # `update` is `public`, not `export`ed: a scaffolded `docs/make.jl`
 # does `using EpiAwarePackageTools` alongside `using <ThePackage>`, so a
