@@ -344,8 +344,216 @@ end
             # A pretty-printed merge is about five times the size and
             # passes GitHub's 100 MB file limit.
             @test !occursin("jq -s", hist)
-            @test count("jq -c -s 'reduce .[] as \$x ({}; . * \$x)'", hist) ==
-                2
+            @test count("jq -c -s", hist) == 2
+            @test occursin("reduce .[] as \$x ({}; . * \$x)", hist)
+        end
+    end
+end
+
+@testitem "benchmark history sample cap and file size guard (#624)" begin
+    using Test
+    using JSON3
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: load_ad_benchmarks, update
+
+    rd(dir) = read(
+        joinpath(dir, ".github", "workflows", "benchmark-history.yaml"),
+        String
+    )
+    function fake_pkg(dir)
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        return dir
+    end
+    # The indented block that follows `marker` in `text`, dedented.
+    function block_after(text, marker)
+        r = findfirst(marker, text)
+        r === nothing && return nothing
+        lines = split(text[(r[end] + 1):end], '\n')[2:end]
+        indent = minimum(
+            length(l) - length(lstrip(l)) for l in lines[1:1]
+        )
+        body = String[]
+        for l in lines
+            if !isempty(strip(l)) && length(l) - length(lstrip(l)) < indent
+                break
+            end
+            push!(body, isempty(strip(l)) ? "" : l[(indent + 1):end])
+        end
+        return join(body, '\n')
+    end
+
+    @testset "the cap is off by default and recovered on update" begin
+        mktempdir() do dir
+            scaffold(fake_pkg(dir); benchmarks = true)
+            @test occursin("  BENCHMARK_HISTORY_MAX_SAMPLES: 0\n", rd(dir))
+            update(dir; benchmark_history_max_samples = 1000)
+            @test occursin("  BENCHMARK_HISTORY_MAX_SAMPLES: 1000\n", rd(dir))
+            before = rd(dir)
+            update(dir)
+            @test rd(dir) == before
+            update(dir; benchmark_history_max_samples = 0)
+            @test occursin("  BENCHMARK_HISTORY_MAX_SAMPLES: 0\n", rd(dir))
+            @test_throws Exception update(
+                dir; benchmark_history_max_samples = -1
+            )
+        end
+    end
+
+    mktempdir() do dir
+        scaffold(fake_pkg(dir); benchmarks = true)
+        hist = rd(dir)
+        filter = block_after(hist, "MERGE_FILTER: |")
+
+        @testset "both merges use the shared filter" begin
+            @test filter !== nothing
+            @test count("\"\$MERGE_FILTER\"", hist) == 2
+            @test count(
+                "--argjson max \"\$BENCHMARK_HISTORY_MAX_SAMPLES\"", hist
+            ) == 2
+        end
+
+        @testset "the guard runs before every deploy" begin
+            guard = findfirst("- name: Check published file sizes", hist)
+            @test guard !== nothing
+            for name in (
+                    "- name: Deploy to benchmarks branch",
+                    "- name: Deploy extra tiers to benchmarks branch",
+                )
+                @test guard[1] < findfirst(name, hist)[1]
+            end
+        end
+
+        jq = Sys.which("jq")
+        if jq === nothing || filter === nothing
+            @info "jq not found: skipping the merge filter run"
+        else
+            # Two groups of one revision, as two cells write them.
+            times = Float64[7, 3, 9, 1, 5, 8, 2, 6, 4, 10]
+            gc = times ./ 10
+            leaf(t, g) = Dict(
+                "times" => t, "gctimes" => g, "memory" => 64, "allocs" => 2
+            )
+            cell1 = Dict(
+                "data" => Dict(
+                    "AD gradients" => Dict(
+                        "data" => Dict(
+                            "scen" => Dict(
+                                "data" => Dict(
+                                    "ForwardDiff" => leaf(times, gc)
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+            cell2 = Dict(
+                "data" => Dict(
+                    "eval" => Dict(
+                        "data" => Dict("x" => leaf([4.0, 2.0], [0.0, 0.0]))
+                    )
+                )
+            )
+            f1 = joinpath(dir, "c1.json")
+            f2 = joinpath(dir, "c2.json")
+            write(f1, JSON3.write(cell1))
+            write(f2, JSON3.write(cell2))
+            merge(max) = JSON3.read(
+                read(
+                    `$jq -c -s --argjson max $max $filter $f1 $f2`, String
+                )
+            )
+
+            @testset "a cap of 0 keeps every sample" begin
+                m = merge(0)
+                l = m["data"]["AD gradients"]["data"]["scen"]["data"]
+                @test collect(l["ForwardDiff"]["times"]) == times
+                @test collect(m["data"]["eval"]["data"]["x"]["times"]) ==
+                    [4.0, 2.0]
+            end
+
+            @testset "a cap thins to order statistics" begin
+                m = merge(4)
+                l = m["data"]["AD gradients"]["data"]["scen"]["data"]
+                fd = l["ForwardDiff"]
+                kept = collect(fd["times"])
+                @test length(kept) == 4
+                # The fastest and slowest samples survive.
+                @test minimum(kept) == minimum(times)
+                @test maximum(kept) == maximum(times)
+                # Kept in the order they ran, each with its own GC time.
+                @test kept == [t for t in times if t in kept]
+                @test collect(fd["gctimes"]) == kept ./ 10
+                @test fd["memory"] == 64
+                @test fd["allocs"] == 2
+                # A leaf under the cap is untouched.
+                @test collect(m["data"]["eval"]["data"]["x"]["times"]) ==
+                    [4.0, 2.0]
+                # The AD page reads the same time as from every sample.
+                out = joinpath(dir, "capped.json")
+                write(out, JSON3.write(m))
+                full = joinpath(dir, "full.json")
+                write(full, JSON3.write(merge(0)))
+                capped = load_ad_benchmarks(out, ["ForwardDiff"])
+                whole = load_ad_benchmarks(full, ["ForwardDiff"])
+                @test only(capped.rows).time_us == only(whole.rows).time_us
+            end
+
+            @testset "a cap of 1 keeps the fastest sample" begin
+                m = merge(1)
+                l = m["data"]["AD gradients"]["data"]["scen"]["data"]
+                @test collect(l["ForwardDiff"]["times"]) == [minimum(times)]
+            end
+        end
+
+        @testset "the guard names an oversized file" begin
+            guard = block_after(
+                hist[findfirst("- name: Check published file sizes", hist)[1]:end],
+                "run: |"
+            )
+            @test guard !== nothing
+            bash = Sys.which("bash")
+            if bash !== nothing && guard !== nothing
+                work = mkpath(joinpath(dir, "guard"))
+                out = mkpath(joinpath(work, "public", "tiers", "ad", "results"))
+                sparse(path, bytes) = open(path, "w") do io
+                    seek(io, bytes - 1)
+                    write(io, UInt8(0))
+                end
+                function run_guard()
+                    buf = IOBuffer()
+                    p = run(
+                        pipeline(
+                            ignorestatus(Cmd(`$bash -c $guard`; dir = work));
+                            stdout = buf, stderr = buf
+                        )
+                    )
+                    return p.exitcode, String(take!(buf))
+                end
+                write(joinpath(out, "small.json"), "{}")
+                code, msg = run_guard()
+                @test code == 0
+                @test !occursin("::warning::", msg)
+                @test !occursin("::error::", msg)
+
+                sparse(joinpath(out, "latest.json"), 60 * 2^20)
+                code, msg = run_guard()
+                @test code == 0
+                @test occursin("::warning::", msg)
+                @test occursin("public/tiers/ad/results/latest.json", msg)
+
+                sparse(joinpath(out, "latest.json"), 101 * 2^20)
+                code, msg = run_guard()
+                @test code != 0
+                @test occursin("::error::", msg)
+                @test occursin("public/tiers/ad/results/latest.json", msg)
+                @test occursin("101", msg)
+                @test occursin("benchmark_history_max_samples", msg)
+            end
         end
     end
 end
