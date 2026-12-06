@@ -1338,6 +1338,16 @@ into a template:
     re-pass it, as `ad_timeout` does.
     The reusable ref the caller is pinned to must declare a `timeout_minutes`
     input.
+  - `test_os` / `test_os_pull_request` — optional runner operating systems
+    for the `test` job in `test.yaml`, each a vector of strings or a single
+    string, for example `test_os_pull_request = ["ubuntu-latest"]`. They are
+    rendered as the caller's `os` and `os_pull_request` inputs. The second
+    applies to pull request runs only, so a package can test pull requests on
+    fewer systems than pushes to `main`. Default `nothing` renders nothing, so
+    the reusable's own defaults apply (all three systems, and pull requests
+    following `os`). Survives a resync as above. Dropping a system that
+    branch protection requires leaves pull requests waiting on a check that
+    never runs.
   - `test_julia_threads` / `ad_julia_threads` — an optional `julia_threads`
     input for the `test.yaml` and `ad.yaml` callers. Default `nothing`
     renders nothing, leaving the thread count unset. Survives a resync as above.
@@ -1430,6 +1440,12 @@ function scaffold_inputs(
         ad_timeout::Union{Nothing, Integer} = nothing,
         downgrade_timeout::Union{Nothing, Integer} = nothing,
         test_timeout::Union{Nothing, Integer} = nothing,
+        test_os::Union{
+            Nothing, AbstractString, AbstractVector{<:AbstractString},
+        } = nothing,
+        test_os_pull_request::Union{
+            Nothing, AbstractString, AbstractVector{<:AbstractString},
+        } = nothing,
         test_julia_threads::Union{Nothing, Integer, AbstractString} = nothing,
         ad_julia_threads::Union{Nothing, Integer, AbstractString} = nothing,
         ad_julia_versions::Union{
@@ -1571,6 +1587,10 @@ function scaffold_inputs(
         AD_TIMEOUT_LINE = _ad_timeout_line(ad_timeout),
         DOWNGRADE_TIMEOUT_LINE = _downgrade_timeout_line(downgrade_timeout),
         TEST_TIMEOUT_LINE = _test_timeout_line(test_timeout),
+        TEST_OS_LINE = _test_os_line("os", test_os),
+        TEST_OS_PULL_REQUEST_LINE = _test_os_line(
+            "os_pull_request", test_os_pull_request
+        ),
         TEST_JULIA_THREADS_LINE = _julia_threads_line(test_julia_threads),
         AD_JULIA_THREADS_LINE = _julia_threads_line(ad_julia_threads),
         AD_JULIA_VERSIONS_LINE = _ad_julia_versions_line(ad_julia_versions),
@@ -5625,6 +5645,27 @@ function _test_timeout_line(timeout::Union{Nothing, Integer})
             repr(timeout)
     )
     return string("      timeout_minutes: ", timeout, "\n")
+end
+
+# The optional `os:` / `os_pull_request:` inputs on the `test.yaml` `test`
+# caller, each a JSON list of runner labels in the reusable. Empty unless set,
+# so the reusable's own default applies. A single string is one system.
+function _test_os_line(
+        key::AbstractString,
+        os::Union{Nothing, AbstractString, AbstractVector{<:AbstractString}}
+    )
+    os === nothing && return ""
+    list = os isa AbstractString ? [os] : collect(os)
+    stripped = String[strip(v) for v in list]
+    ok = !isempty(stripped) && all(!isempty, stripped) &&
+        all(v -> occursin(r"^[\w.-]+$", v), stripped) &&
+        allunique(stripped)
+    ok || error(
+        "test_" * key * " must be a non-empty list of distinct runner " *
+            "labels such as [\"ubuntu-latest\"], got " * repr(os)
+    )
+    json = join((string("\"", v, "\"") for v in stripped), ",")
+    return string("      ", key, ": '[", json, "]'\n")
 end
 
 # The optional `julia_threads:` input on the `test.yaml` / `ad.yaml` callers,

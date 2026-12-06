@@ -7763,6 +7763,65 @@ end
     end
 end
 
+@testitem "workflow templates: test_os sets the Test operating systems" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update, _test_os_line
+    _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
+
+    # Unset renders nothing, so the reusable's own default applies.
+    @test _test_os_line("os", nothing) == ""
+    @test _test_os_line("os", ["ubuntu-latest", "macOS-latest"]) ==
+        "      os: '[\"ubuntu-latest\",\"macOS-latest\"]'\n"
+    # A single string is one system.
+    @test _test_os_line("os_pull_request", "ubuntu-latest") ==
+        "      os_pull_request: '[\"ubuntu-latest\"]'\n"
+    @test_throws ErrorException _test_os_line("os", String[])
+    @test_throws ErrorException _test_os_line("os", [""])
+    @test_throws ErrorException _test_os_line("os", ["a", "a"])
+    @test_throws ErrorException _test_os_line("os", ["ubuntu'"])
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        path = _dest(dir, ".github/workflows/test.yaml")
+        scaffold(dir)
+        # Omitting both keywords renders neither input.
+        @test !occursin(r"^\s*os(_pull_request)?:"m, read(path, String))
+        scaffold(
+            dir; force = true, test_timeout = 75,
+            test_os = ["ubuntu-latest", "windows-latest", "macOS-latest"],
+            test_os_pull_request = "ubuntu-latest"
+        )
+        t = read(path, String)
+        @test occursin(
+            "      os: '[\"ubuntu-latest\",\"windows-latest\"," *
+                "\"macOS-latest\"]'\n" *
+                "      os_pull_request: '[\"ubuntu-latest\"]'\n" *
+                "      timeout_minutes: 75\n    secrets:", t
+        )
+        # A bare resync keeps them, unchanged.
+        update(dir)
+        @test read(path, String) == t
+        # Re-passing one replaces it and keeps the other.
+        update(dir; test_os_pull_request = ["ubuntu-latest", "windows-latest"])
+        t2 = read(path, String)
+        @test occursin(
+            "os_pull_request: '[\"ubuntu-latest\",\"windows-latest\"]'", t2
+        )
+        @test count("os_pull_request:", t2) == 1
+        @test occursin("\"macOS-latest\"]'", t2)
+        @test_throws ErrorException scaffold_inputs(dir; test_os = String[])
+        @test_throws ErrorException scaffold_inputs(
+            dir; test_os_pull_request = ["ubuntu latest"]
+        )
+    end
+end
+
 @testitem "benchmark_regression_threshold gates the PR benchmark check" begin
     using Test
     using EpiAwarePackageTools

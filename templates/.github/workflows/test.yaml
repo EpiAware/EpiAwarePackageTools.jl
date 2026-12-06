@@ -34,5 +34,5 @@ jobs:
       # with silently missing coverage; that is org policy and is left at
       # the default rather than restated here.
       upload_coverage: true
-{{TEST_TIMEOUT_LINE}}{{TEST_JULIA_THREADS_LINE}}    secrets:
+{{TEST_OS_LINE}}{{TEST_OS_PULL_REQUEST_LINE}}{{TEST_TIMEOUT_LINE}}{{TEST_JULIA_THREADS_LINE}}    secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}{{DOWNGRADE_COMPAT_JOB}}
