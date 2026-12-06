@@ -66,6 +66,10 @@
     const COMPAT = Dict(
         ("D", v"0.5.24") => Dict("A" => Pkg.Types.semver_spec("0.10")),
         ("E", v"1.0.0") => Dict("B" => Pkg.Types.semver_spec("1")),
+        # A 0.11 needs a newer C than the manifest holds, and G 2 a newer
+        # Julia than the manifest was resolved with.
+        ("A", v"0.11.0") => Dict("C" => Pkg.Types.semver_spec("2.6")),
+        ("G", v"2.0.0") => Dict("julia" => Pkg.Types.semver_spec("1.12")),
     )
     const FAKE_REGISTRY = (
         versions = (name, uuid) -> get(VERSIONS, name, nothing),
@@ -109,8 +113,9 @@ end
         @test a.compat == "0.10.5, 0.11"
         @test a.resolved == v"0.10.7"
         @test a.permitted == v"0.11.0"
-        @test length(a.held_by) == 1
-        @test occursin("D 0.5.24", only(a.held_by))
+        @test length(a.held_by) == 2
+        @test any(h -> occursin("D 0.5.24", h), a.held_by)
+        @test any(h -> occursin("A 0.11.0 needs C", h), a.held_by)
 
         # Nothing caps B, so the audit says it cannot tell.
         @test isempty(byname["B"].held_by)
@@ -120,6 +125,7 @@ end
         g = byname["G"]
         @test g.permitted == v"2.0.0"
         @test any(h -> occursin("test/Project.toml", h), g.held_by)
+        @test any(h -> occursin("julia 1.11.0", h), g.held_by)
     end
 end
 
@@ -170,6 +176,49 @@ end
         @test occursin("No dependency resolves below its compat", text)
         @test occursin("No workspace member raises a floor", text)
     end
+end
+
+@testitem "compat_audit: tracked and stale manifest entries" setup = [
+    CompatAuditFixture,
+] begin
+    mktempdir() do dir
+        held_back_workspace(dir)
+        # A path-tracked D takes its compat from its own Project.toml, so its
+        # registered compat no longer holds A back.
+        mf = joinpath(dir, "Manifest.toml")
+        write(
+            mf,
+            replace(read(mf, String), "[[deps.D]]\n" => "[[deps.D]]\npath = \"D\"\n")
+        )
+        audit = compat_audit(dir; registry = FAKE_REGISTRY)
+        a = only(filter(h -> h.name == "A", audit.held_back))
+        @test !any(h -> occursin("D 0.5.24", h), a.held_by)
+    end
+    mktempdir() do dir
+        # The manifest predates a compat bump, so A sits below the compat.
+        write_workspace(
+            dir;
+            root_compat = ["A" => "0.11"], docs = String[], test = String[],
+            manifest = [("A", "0.10.7", String[])]
+        )
+        audit = compat_audit(dir; registry = FAKE_REGISTRY)
+        a = only(audit.held_back)
+        @test occursin("stale manifest", only(a.held_by))
+    end
+end
+
+@testitem "compat_audit: printing caps a long holder list" setup = [
+    CompatAuditFixture,
+] begin
+    h = HeldBackDependency(
+        "A", "Project.toml", "1", v"1.0.0", v"1.1.0",
+        ["P$i 1.0.0 (A = \"1.0\")" for i in 1:8]
+    )
+    audit = CompatAudit("Foo", "Manifest.toml", [h], RaisedFloor[])
+    text = sprint(show, MIME"text/plain"(), audit)
+    @test occursin("P5 1.0.0", text)
+    @test !occursin("P6 1.0.0", text)
+    @test occursin("and 3 more", text)
 end
 
 @testitem "compat_audit: a missing manifest" setup = [CompatAuditFixture] begin

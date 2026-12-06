@@ -37,6 +37,7 @@ pages = [
         "Benchmarking" => "how-to/benchmarking.md",
         "AD tooling" => "how-to/ad-tooling.md",
         "Release notes convention" => "how-to/release-notes.md",
+        "Auditing compat bounds" => "how-to/compat-audit.md",
     ],
     "Explanation" => [
         "Documentation layout" => "explanation/docs-layout.md",
