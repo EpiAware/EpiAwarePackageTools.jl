@@ -20,54 +20,72 @@ const _JULIA_UUID = Base.UUID("1222c4b2-2114-5bfd-aeef-88e4692bbb3e")
 """
 A dependency that resolves below the highest registered version its declared
 compat permits.
+
+Built by [`compat_audit`](@ref).
+
+# Fields
+
+  - `name`: the dependency's name.
+  - `project`: the `Project.toml` whose compat entry was audited, relative to
+    the root.
+  - `compat`: the declared compat entry, as written.
+  - `resolved`: the version resolved in the shared manifest.
+  - `permitted`: the highest registered version the declared compat permits.
+  - `held_by`: what the audit found holding the dependency back, empty if it
+    found nothing.
 """
 struct HeldBackDependency
-    "The dependency's name."
     name::String
-    "The `Project.toml` whose compat entry was audited, relative to the root."
     project::String
-    "The declared compat entry, as written."
     compat::String
-    "The version resolved in the shared manifest."
     resolved::VersionNumber
-    "The highest registered version the declared compat permits."
     permitted::VersionNumber
-    "What the audit found holding the dependency back. Empty if it found nothing."
     held_by::Vector{String}
 end
 
 """
 A dependency whose floor in a workspace member is above the root's floor, so
 the shared resolve never tests the root's floor.
+
+Built by [`compat_audit`](@ref).
+
+# Fields
+
+  - `name`: the dependency's name.
+  - `member`: the workspace member, as listed in the root `[workspace]` table.
+  - `member_compat`: the member's compat entry, as written.
+  - `member_floor`: the lowest version the member's compat admits.
+  - `root_compat`: the root's compat entry, as written.
+  - `root_floor`: the lowest version the root's compat admits.
 """
 struct RaisedFloor
-    "The dependency's name."
     name::String
-    "The workspace member, as listed in the root `[workspace]` table."
     member::String
-    "The member's compat entry, as written."
     member_compat::String
-    "The lowest version the member's compat admits."
     member_floor::VersionNumber
-    "The root's compat entry, as written."
     root_compat::String
-    "The lowest version the root's compat admits."
     root_floor::VersionNumber
 end
 
 """
 The result of [`compat_audit`](@ref).
 
-`isempty` is `true` when the audit found nothing to report.
+It prints as a readable report. `isempty` on it is `true` when the audit found
+nothing to report.
+
+# Fields
+
+  - `package`: the package name from the root `Project.toml`.
+  - `manifest`: the shared manifest the audit read, relative to the root.
+  - `held_back`: dependencies resolved below their declared compat, as
+    [`HeldBackDependency`](@ref) values.
+  - `raised_floors`: floors raised by workspace members, as
+    [`RaisedFloor`](@ref) values.
 """
 struct CompatAudit
-    "The package name from the root `Project.toml`."
     package::String
-    "The shared manifest the audit read, relative to the root."
     manifest::String
-    "Dependencies resolved below their declared compat."
     held_back::Vector{HeldBackDependency}
-    "Floors raised by workspace members."
     raised_floors::Vector{RaisedFloor}
 end
 
