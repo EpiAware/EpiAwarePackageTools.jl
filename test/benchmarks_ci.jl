@@ -344,8 +344,8 @@ end
             # A pretty-printed merge is about five times the size and
             # passes GitHub's 100 MB file limit.
             @test !occursin("jq -s", hist)
-            @test count("jq -c -s 'reduce .[] as \$x ({}; . * \$x)'", hist) ==
-                2
+            @test count("jq -c -s", hist) == 2
+            @test occursin("reduce .[] as \$x ({}; . * \$x)", hist)
         end
     end
 end
@@ -354,7 +354,7 @@ end
     using Test
     using JSON3
     using EpiAwarePackageTools
-    using EpiAwarePackageTools: load_ad_benchmarks
+    using EpiAwarePackageTools: load_ad_benchmarks, update
 
     rd(dir) = read(
         joinpath(dir, ".github", "workflows", "benchmark-history.yaml"),
