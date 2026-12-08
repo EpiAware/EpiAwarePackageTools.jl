@@ -211,8 +211,9 @@ const HOW_TO_GUIDES = Pair{String, Any}[]
 # Explanation: concept pages, under `docs/src/explanation/`.
 const EXPLANATION = Pair{String, Any}[]
 
-# Reference pages after the generated API pages and Extensions, e.g. a
-# bibliography, under `docs/src/reference/`.
+# Reference pages after the generated API pages and Extensions, under
+# `docs/src/reference/`. A `docs/src/refs.bib` adds the generated
+# "References" page at the foot of the group, so it is not named here.
 const REFERENCE = Pair{String, Any}[]
 
 # Benchmark pages after the kit's own, under `docs/src/benchmarks/`.

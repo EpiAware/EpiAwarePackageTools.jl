@@ -659,6 +659,39 @@ function _release_notes_header(
     return header
 end
 
+# The bibliography page the docs build writes when the package has a
+# `refs.bib`.
+const _REFERENCES_PAGE_TEXT = """
+# [References](@id references)
+
+The works cited in these pages.
+
+```@bibliography
+```
+"""
+
+"""
+    build_references_page(; bib, dest)
+
+Write the bibliography page `dest` when the package has the BibTeX file
+`bib`.
+
+The managed nav places this page, `reference/references.md`, at the foot of
+the Reference group whenever `docs/src/refs.bib` exists.
+The page carries the `references` anchor and one `@bibliography` block, which
+lists every work cited in the docs.
+A page already at `dest` is the package's own and is kept.
+Returns `true` when the page was written.
+"""
+function build_references_page(; bib::AbstractString, dest::AbstractString)
+    isfile(bib) || return false
+    isfile(dest) && return false
+    mkpath(dirname(dest))
+    write(dest, _REFERENCES_PAGE_TEXT)
+    println("Generated reference/references.md for refs.bib")
+    return true
+end
+
 """
     build_release_notes(; repo, header_file, dest, fetch=true,
                         limit=$(_RELEASE_NOTES_COUNT), releases=nothing)
@@ -2776,6 +2809,10 @@ function build_docs(
         repo = repo,
         header_file = joinpath(docs_dir, "release_notes_header.jl"),
         dest = joinpath(src_dir, "release-notes.md")
+    )
+    build_references_page(;
+        bib = joinpath(src_dir, "refs.bib"),
+        dest = joinpath(src_dir, "reference", "references.md")
     )
     benchmark_linkcheck = Regex[]
     if benchmark_page

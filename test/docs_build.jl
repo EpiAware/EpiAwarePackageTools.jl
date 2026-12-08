@@ -3500,3 +3500,25 @@ end
         @test DB._default_deploy_root(dir) == joinpath(dir, "docs")
     end
 end
+
+@testitem "the bibliography page is written from refs.bib" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+    mktempdir() do dir
+        bib = joinpath(dir, "refs.bib")
+        dest = joinpath(dir, "reference", "references.md")
+        # No refs.bib: no page.
+        @test !DB.build_references_page(; bib, dest)
+        @test !isfile(dest)
+        write(bib, "@article{a, title = {A}, year = {2026}}\n")
+        @test DB.build_references_page(; bib, dest)
+        page = read(dest, String)
+        @test startswith(page, "# [References](@id references)")
+        @test occursin("```@bibliography\n```", page)
+        # A page the package wrote is kept.
+        write(dest, "# Our works\n")
+        @test !DB.build_references_page(; bib, dest)
+        @test read(dest, String) == "# Our works\n"
+    end
+end

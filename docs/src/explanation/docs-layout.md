@@ -26,6 +26,8 @@ Empty groups are left out.
 `PACKAGE_SECTIONS` adds whole groups for anything outside the skeleton, after Benchmarks and before Development.
 
 Reference opens with the generated Public API and Internal API pages, then one Extensions entry per declared extension.
+A package with a `docs/src/refs.bib` gets a generated References page at the foot of Reference, at `reference/references.md`.
+That page holds the bibliography of every work cited in the docs, and a page you write at that path replaces it.
 These stay at `lib/public.md`, `lib/internals.md` and `extensions/`, so their addresses do not change.
 Benchmarks opens with the kit's own pages, then the package's.
 
