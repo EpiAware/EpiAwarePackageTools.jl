@@ -3507,30 +3507,30 @@ end
     const DB = EpiAwarePackageTools.DocsBuild
 
     @eval module _LlmsFixturePkg
-        """
-            _LlmsFixturePkg
-
-        Module summary fallback for llms.txt.
-        """
+    """
         _LlmsFixturePkg
 
-        """
-            greet(name)
+    Module summary fallback for llms.txt.
+    """
+    _LlmsFixturePkg
 
-        Return a friendly greeting for `name`.
+    """
+        greet(name)
 
-        Longer second paragraph that should not appear in the llms.txt one-liner.
-        """
-        greet(name) = "Hello, \$name"
+    Return a friendly greeting for `name`.
 
-        """
-            _secret()
+    Longer second paragraph that should not appear in the llms.txt one-liner.
+    """
+    greet(name) = "Hello, \$name"
 
-        Internal helper that must stay out of public API listings.
-        """
-        _secret() = 42
+    """
+        _secret()
 
-        export greet
+    Internal helper that must stay out of public API listings.
+    """
+    _secret() = 42
+
+    export greet
     end
 
     @testset "base URL normalisation across subdomain, project path, and default GitHub Pages" begin
@@ -3736,6 +3736,39 @@ end
             @test isfile(joinpath(build_plain, "llms.txt"))
             @test isfile(joinpath(build_plain, "index.md"))
             @test !isfile(joinpath(build_plain, "llms-full.txt"))
+        end
+    end
+
+    @testset "real EpiAwarePackageTools module (DocStringExtensions templates + public bindings)" begin
+        mktempdir() do dir
+            src_dir = joinpath(dir, "src")
+            dest_dir = joinpath(dir, "out")
+            mkpath(src_dir)
+            write(joinpath(src_dir, "index.md"), "# EpiAwarePackageTools\n\nShared test tooling.\n")
+            pages = Any[
+                "Home" => "index.md",
+                "Reference" => Any["Public API" => "lib/public.md"],
+            ]
+            res = DB.build_llms_txt(
+                EpiAwarePackageTools;
+                pages = pages,
+                src_dir = src_dir,
+                dest_dir = dest_dir,
+                repo = "EpiAware/EpiAwarePackageTools.jl",
+                deploy_url = "epiawarepackagetools.epiaware.org",
+                base = "stable",
+            )
+            txt = read(res.llms, String)
+            @test startswith(txt, "# EpiAwarePackageTools.jl\n")
+            @test occursin("`scaffold`", txt)
+            @test occursin("`build_docs`", txt)
+            @test !occursin("Template{:before}", txt)
+            if VERSION >= v"1.11"
+                @test occursin("`update`", txt)
+            end
+            pub_md = read(joinpath(dest_dir, "lib", "public.md"), String)
+            @test occursin("## `scaffold`", pub_md)
+            @test !occursin("Template{:before}", pub_md)
         end
     end
 end

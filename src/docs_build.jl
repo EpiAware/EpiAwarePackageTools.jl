@@ -17,20 +17,21 @@ Generic documentation-build machinery shared across EpiAware packages.
 managed `docs/make.jl` is a thin caller that forwards the package-owned
 `pages.jl` + `docs_config.jl` values. The individual steps
 ([`build_index`](@ref), [`build_release_notes`](@ref),
-[`build_benchmark_page`](@ref), [`build_api_pages`](@ref)) are public so they
+[`build_benchmark_page`](@ref), [`build_api_pages`](@ref),
+[`build_llms_txt`](@ref)) are public so they
 can be unit-tested and reused in isolation.
 """
 module DocsBuild
 
 import Pkg
 
-import ..EpiAwarePackageTools: _require_pkg
+import ..EpiAwarePackageTools: _require_pkg, _docstr_text
 import ..Benchmarks: _is_regression
 import Downloads
 import Statistics
 
 export build_docs, deploy_built_docs, build_index, build_release_notes, build_benchmark_page,
-    build_api_pages, api_bindings, api_owning_modules, api_remotes
+    build_api_pages, build_llms_txt, api_bindings, api_owning_modules, api_remotes
 export ADBenchmarkResults, load_ad_benchmarks, ad_benchmark_note,
     ad_benchmark_results_path, published_ad_benchmark_results,
     history_results_path, published_benchmark_results,
@@ -2422,6 +2423,507 @@ function _copy_tutorial_data(src_root, build_root)
     return
 end
 
+# ---- progressive-disclosure llms.txt & per-page Markdown ------------------
+
+# Normalise `deploy_url` (or default GitHub Pages root from `repo`) plus an
+# optional versioned `base` (e.g. `"stable"`, `"dev"`, `"v1.0.0"`) into an
+# absolute HTTPS base URL with no trailing slash.
+function _llms_base_url(
+        deploy_url::Union{Nothing, AbstractString},
+        repo::AbstractString,
+        base::AbstractString = ""
+    )::String
+    root = if deploy_url !== nothing && !isempty(strip(String(deploy_url)))
+        raw = rstrip(strip(String(deploy_url)), '/')
+        (startswith(raw, "http://") || startswith(raw, "https://")) ?
+            String(raw) : "https://" * String(raw)
+    else
+        parts = split(String(repo), '/')
+        if length(parts) == 2
+            "https://$(lowercase(parts[1])).github.io/$(parts[2])"
+        else
+            "https://github.com/$(repo)"
+        end
+    end
+    b = strip(String(base), '/')
+    return isempty(b) ? root : "$(root)/$(b)"
+end
+
+# Absolute URL to a clean per-page `.md` file under `base_url`.
+function _llms_page_url(base_url::AbstractString, rel_path::AbstractString)::String
+    p = lstrip(replace(String(rel_path), '\\' => '/'), '/')
+    return "$(rstrip(String(base_url), '/'))/$(p)"
+end
+
+# Whether a fenced block opener belongs to a Documenter-only directive whose
+# body should not appear in cleaned agent-readable Markdown.
+function _is_documenter_skip_fence(line::AbstractString)::Bool
+    s = lstrip(line)
+    for prefix in ("```@meta", "```@raw", "```@setup", "```@contents", "```@index")
+        startswith(s, prefix) && return true
+    end
+    return false
+end
+
+# Strip Documenter/VitePress-only markup (badges, HTML comments, `@meta`/`@raw`
+# blocks, inline logo/badge `<img>` tags, `{#anchor}` heading suffixes, and
+# `:::` container markers) while keeping normal fenced code blocks intact.
+function _clean_markdown_for_llms(text::AbstractString)::String
+    buf = IOBuffer()
+    in_badges = false
+    in_comment = false
+    in_skip_fence = false
+    in_code_fence = false
+    in_container = false
+    code_fence_char = ""
+    for raw_line in split(replace(String(text), "\r\n" => "\n", "\r" => "\n"), '\n')
+        line = String(raw_line)
+        if !in_code_fence && !in_skip_fence
+            if occursin("<!-- badges:start -->", line)
+                in_badges = true
+                continue
+            elseif occursin("<!-- badges:end -->", line)
+                in_badges = false
+                continue
+            end
+            in_badges && continue
+        end
+
+        if in_skip_fence
+            if startswith(lstrip(line), "```")
+                in_skip_fence = false
+            end
+            continue
+        end
+
+        if in_code_fence
+            println(buf, line)
+            s = lstrip(line)
+            if !isempty(code_fence_char) && startswith(s, code_fence_char^3)
+                in_code_fence = false
+                code_fence_char = ""
+            end
+            continue
+        end
+
+        if in_comment
+            rest, in_comment = _strip_line_comments(line, true)
+            isempty(strip(rest)) || println(buf, rest)
+            continue
+        end
+
+        if _is_documenter_skip_fence(line)
+            in_skip_fence = true
+            continue
+        end
+
+        m_fence = match(r"^\s*(`{3,}|~{3,})", line)
+        if m_fence !== nothing
+            marker = String(something(m_fence.captures[1]))
+            in_code_fence = true
+            code_fence_char = string(marker[1])
+            if startswith(lstrip(line), "```@example")
+                println(buf, "```julia")
+            else
+                println(buf, line)
+            end
+            continue
+        end
+
+        # Convert VitePress callout containers (`::: tip` .. `:::`) into
+        # standard Markdown blockquotes so admonitions stay readable without
+        # displacing the page's opening prose paragraph.
+        if occursin(r"^\s*:::", line)
+            in_container = !in_container
+            continue
+        end
+
+        # Strip HTML comments outside inline code spans.
+        line, in_comment = _strip_line_comments_outside_code_spans(line, false)
+        # Strip inline HTML `<img>` tags (logos, badges).
+        line = replace(line, r"\s*<img[^>]*>" => "")
+        # Strip DocumenterVitepress `{#anchor}` heading suffixes.
+        line = replace(line, r"^(#+\s+.*?)\s*\{#[^}]+\}\s*$" => s"\1")
+        out_line = rstrip(line)
+        if in_container
+            println(buf, isempty(out_line) ? ">" : "> " * out_line)
+        else
+            println(buf, out_line)
+        end
+    end
+    cleaned = replace(String(take!(buf)), r"\n{3,}" => "\n\n")
+    return strip(cleaned) * "\n"
+end
+
+# Extract the opening sentence of the first prose paragraph in cleaned Markdown.
+function _first_summary_sentence(cleaned_md::AbstractString)::String
+    para_lines = String[]
+    in_fence = false
+    for raw_line in split(cleaned_md, '\n')
+        line = strip(String(raw_line))
+        if startswith(line, "```") || startswith(line, "~~~")
+            in_fence = !in_fence
+            !isempty(para_lines) && break
+            continue
+        end
+        in_fence && continue
+        if isempty(line)
+            !isempty(para_lines) && break
+            continue
+        end
+        # Skip headings, lists, tables, blockquotes, and standalone images/badges.
+        if isempty(para_lines) && (
+                startswith(line, "#") ||
+                    startswith(line, "- ") ||
+                    startswith(line, "* ") ||
+                    startswith(line, "|") ||
+                    startswith(line, ">") ||
+                    startswith(line, "!") ||
+                    startswith(line, "[![")
+            )
+            continue
+        end
+        push!(para_lines, line)
+    end
+    isempty(para_lines) && return ""
+    para = replace(join(para_lines, " "), r"\s+" => " ")
+    # Stop at the first sentence-ending punctuation followed by whitespace or
+    # end-of-string so package names like `CensoredDistributions.jl` stay intact.
+    m = match(r"^(.+?[.!?])(?:\s|$)", para)
+    return m === nothing ? para : strip(String(something(m.captures[1])))
+end
+
+# Plain-Markdown docstring text for `sym` in `mod`, or `""` when undocumented.
+# Reads `Base.Docs.meta` directly via `_docstr_text` (checking submodules via
+# their own self-binding, `mod` first for own methods, then the defining module
+# for re-exports) so it works cleanly without `REPL` loaded.
+function _binding_doc_markdown(mod::Module, sym::Symbol)::String
+    target_mod = mod
+    target_sym = sym
+    val = try
+        getfield(mod, sym)
+    catch
+        nothing
+    end
+    if val isa Module && val !== mod
+        target_mod = val
+        target_sym = nameof(val)
+    end
+    b_raw = Base.Docs.Binding(target_mod, target_sym)
+    b = Base.Docs.aliasof(b_raw)
+    md = get(Base.Docs.meta(target_mod), b_raw, nothing)
+    if md === nothing && b != b_raw
+        md = get(Base.Docs.meta(target_mod), b, nothing)
+    end
+    if md === nothing
+        md = get(Base.Docs.meta(b.mod), b, nothing)
+    end
+    md === nothing && return ""
+    chunks = String[]
+    if md isa Base.Docs.MultiDoc
+        for sig in md.order
+            ds = get(md.docs, sig, nothing)
+            ds === nothing && continue
+            rendered = rstrip(_docstr_text(ds))
+            isempty(strip(rendered)) || push!(chunks, rendered)
+        end
+    else
+        rendered = rstrip(_docstr_text(md))
+        isempty(strip(rendered)) || push!(chunks, rendered)
+    end
+    return join(chunks, "\n\n")
+end
+
+# Opening prose sentence from a docstring, skipping any leading indented
+# signature block or fenced code signature.
+function _docstring_one_liner(raw_doc::AbstractString)::String
+    isempty(raw_doc) && return ""
+    lines = split(replace(String(raw_doc), "\r\n" => "\n"), '\n')
+    prose = String[]
+    in_fence = false
+    for raw_line in lines
+        line = String(raw_line)
+        s = strip(line)
+        if startswith(s, "```") || startswith(s, "~~~")
+            in_fence = !in_fence
+            !isempty(prose) && break
+            continue
+        end
+        in_fence && continue
+        if isempty(prose) && (isempty(s) || startswith(line, "    ") || startswith(s, "#"))
+            continue
+        end
+        if isempty(s)
+            break
+        end
+        push!(prose, s)
+    end
+    isempty(prose) && return ""
+    return _first_summary_sentence(join(prose, " "))
+end
+
+# Clean Markdown rendering of `mod`'s public API (module docstring + public
+# bindings), avoiding VitePress `<article>` HTML wrappers.
+function _render_public_api_md(mod::Module)::String
+    public, _ = api_bindings(mod)
+    buf = IOBuffer()
+    println(buf, "# Public API — $(nameof(mod)).jl")
+    println(buf)
+    mod_doc = _binding_doc_markdown(mod, nameof(mod))
+    if !isempty(mod_doc)
+        println(buf, mod_doc)
+        println(buf)
+    end
+    for sym in public
+        doc_md = _binding_doc_markdown(mod, sym)
+        println(buf, "## `", sym, "`")
+        println(buf)
+        if isempty(doc_md)
+            println(buf, "Public binding `$(nameof(mod)).$(sym)`.")
+        else
+            println(buf, doc_md)
+        end
+        println(buf)
+    end
+    return strip(String(take!(buf))) * "\n"
+end
+
+# Flatten a Documenter `pages` specification into `(section_name, Vector{(title, rel_path)})`
+# groups preserving top-level section order.
+function _collect_llms_sections(pages)
+    sections = Pair{String, Vector{Tuple{String, String}}}[]
+    top_leaves = Tuple{String, String}[]
+
+    function _walk_leaves!(acc::Vector{Tuple{String, String}}, items)
+        for item in items
+            if item isa Pair && item.second isa AbstractString
+                push!(acc, (String(item.first), String(item.second)))
+            elseif item isa Pair && item.second isa AbstractVector
+                _walk_leaves!(acc, item.second)
+            elseif item isa AbstractString
+                push!(acc, (splitext(basename(item))[1], String(item)))
+            end
+        end
+        return acc
+    end
+
+    for entry in pages
+        if entry isa Pair && entry.second isa AbstractString
+            push!(top_leaves, (String(entry.first), String(entry.second)))
+        elseif entry isa Pair && entry.second isa AbstractVector
+            leaves = Tuple{String, String}[]
+            _walk_leaves!(leaves, entry.second)
+            isempty(leaves) || push!(sections, String(entry.first) => leaves)
+        elseif entry isa AbstractString
+            push!(top_leaves, (splitext(basename(entry))[1], String(entry)))
+        end
+    end
+    isempty(top_leaves) || pushfirst!(sections, "Overview" => top_leaves)
+    return sections
+end
+
+"""
+    build_llms_txt(mod; pages, src_dir, dest_dir, repo, deploy_url = nothing,
+                   base = "", built_md_dir = nothing)
+
+Emit a progressive-disclosure `llms.txt` index (per `https://llmstxt.org/`)
+together with cleaned per-page Markdown files into `dest_dir`.
+
+Each page listed in `pages` is cleaned of Documenter/VitePress directives and
+HTML chrome and written to its matching relative path inside `dest_dir` so
+agents can load individual `.md` files on demand without downloading HTML or a
+monolithic `llms-full.txt` bundle. `src_dir` is never modified.
+"""
+function build_llms_txt(
+        mod::Module;
+        pages,
+        src_dir::AbstractString,
+        dest_dir::AbstractString,
+        repo::AbstractString,
+        deploy_url::Union{Nothing, AbstractString} = nothing,
+        base::AbstractString = "",
+        built_md_dir::Union{Nothing, AbstractString} = nothing
+    )
+    mkpath(dest_dir)
+    base_url = _llms_base_url(deploy_url, repo, base)
+    sections = _collect_llms_sections(pages)
+
+    # Emit cleaned per-page Markdown files into `dest_dir` and capture each
+    # page's opening summary sentence for `llms.txt`.
+    page_summaries = Dict{String, String}()
+    emitted_pages = String[]
+    seen = Set{String}()
+
+    for (_, leaves) in sections
+        for (_, rel_raw) in leaves
+            rel = lstrip(replace(rel_raw, '\\' => '/'), '/')
+            rel in seen && continue
+            push!(seen, rel)
+            rel_parts = split(rel, '/')
+            out_path = joinpath(dest_dir, rel_parts...)
+            mkpath(dirname(out_path))
+
+            cleaned = if rel == "lib/public.md"
+                _render_public_api_md(mod)
+            else
+                cand_built = built_md_dir === nothing ? nothing :
+                    joinpath(built_md_dir, rel_parts...)
+                cand_src = joinpath(src_dir, rel_parts...)
+                src_path = if cand_built !== nothing && isfile(cand_built) && rel != "lib/internals.md"
+                    cand_built
+                elseif isfile(cand_src)
+                    cand_src
+                else
+                    nothing
+                end
+                src_path === nothing && continue
+                _clean_markdown_for_llms(read(src_path, String))
+            end
+
+            write(out_path, cleaned)
+            push!(emitted_pages, out_path)
+            summary = if rel == "lib/public.md"
+                "Full public API reference for $(nameof(mod)).jl."
+            elseif rel == "lib/internals.md"
+                "Internal implementation documentation for $(nameof(mod)).jl."
+            else
+                _first_summary_sentence(cleaned)
+            end
+            page_summaries[rel] = summary
+        end
+    end
+
+    # Package one-sentence blockquote summary: prefer `index.md`, fall back to
+    # the module docstring.
+    pkg_summary = get(page_summaries, "index.md", "")
+    if isempty(pkg_summary)
+        pkg_summary = _docstring_one_liner(_binding_doc_markdown(mod, nameof(mod)))
+    end
+
+    public_names, _ = api_bindings(mod)
+    llms_path = joinpath(dest_dir, "llms.txt")
+    open(llms_path, "w") do io
+        println(io, "# $(nameof(mod)).jl")
+        println(io)
+        if !isempty(pkg_summary)
+            println(io, "> ", pkg_summary)
+            println(io)
+        end
+        println(
+            io,
+            "Repository: https://github.com/$(repo). " *
+                "Load only the individual `.md` pages needed for your task, " *
+                "or query live installed docstrings with `@doc $(nameof(mod)).<symbol>`."
+        )
+        println(io)
+
+        for (sec_name, leaves) in sections
+            # Emit links only for pages that were actually written.
+            valid_leaves = filter(leaves) do (_, rel_raw)
+                rel = lstrip(replace(rel_raw, '\\' => '/'), '/')
+                haskey(page_summaries, rel)
+            end
+            isempty(valid_leaves) && continue
+            println(io, "## ", sec_name)
+            println(io)
+            for (title, rel_raw) in valid_leaves
+                rel = lstrip(replace(rel_raw, '\\' => '/'), '/')
+                url = _llms_page_url(base_url, rel)
+                desc = get(page_summaries, rel, "")
+                if isempty(desc)
+                    println(io, "- [", title, "](", url, ")")
+                else
+                    println(io, "- [", title, "](", url, "): ", desc)
+                end
+            end
+            println(io)
+        end
+
+        if !isempty(public_names)
+            println(io, "## Public API")
+            println(io)
+            if haskey(page_summaries, "lib/public.md")
+                pub_url = _llms_page_url(base_url, "lib/public.md")
+                println(
+                    io,
+                    "Full signatures and docstrings live in [Public API](",
+                    pub_url,
+                    ") or via `@doc $(nameof(mod)).<symbol>`."
+                )
+                println(io)
+            end
+            for sym in public_names
+                one_line = _docstring_one_liner(_binding_doc_markdown(mod, sym))
+                if isempty(one_line)
+                    println(io, "- `", sym, "`")
+                else
+                    println(io, "- `", sym, "`: ", one_line)
+                end
+            end
+        end
+    end
+    return (llms = llms_path, pages = emitted_pages)
+end
+
+# Write `llms.txt` and per-page clean Markdown into every built output root
+# produced by Documenter / DocumenterVitepress: each numbered base directory
+# listed in `docs/build/bases.txt` when VitePress built versioned outputs, or
+# `docs/build/` directly when `build_vitepress = false`.
+function _emit_llms_to_build(
+        mod::Module;
+        pages,
+        src_dir::AbstractString,
+        build_dir::AbstractString,
+        repo::AbstractString,
+        deploy_url::Union{Nothing, AbstractString} = nothing
+    )
+    built_md_candidate = joinpath(build_dir, ".documenter")
+    built_md_dir = isdir(built_md_candidate) ? built_md_candidate : nothing
+    bases_file = joinpath(build_dir, "bases.txt")
+    emitted = NamedTuple{(:llms, :pages), Tuple{String, Vector{String}}}[]
+
+    if isfile(bases_file)
+        bases = filter(!isempty, strip.(readlines(bases_file)))
+        for (i, base) in enumerate(bases)
+            target_dir = joinpath(build_dir, string(i))
+            isdir(target_dir) || continue
+            push!(
+                emitted,
+                build_llms_txt(
+                    mod;
+                    pages = pages,
+                    src_dir = src_dir,
+                    dest_dir = target_dir,
+                    repo = repo,
+                    deploy_url = deploy_url,
+                    base = base,
+                    built_md_dir = built_md_dir,
+                )
+            )
+        end
+    end
+
+    if isempty(emitted)
+        first_dir = joinpath(build_dir, "1")
+        target_dir = isdir(first_dir) ? first_dir : String(build_dir)
+        push!(
+            emitted,
+            build_llms_txt(
+                mod;
+                pages = pages,
+                src_dir = src_dir,
+                dest_dir = target_dir,
+                repo = repo,
+                deploy_url = deploy_url,
+                base = "",
+                built_md_dir = built_md_dir,
+            )
+        )
+    end
+    println("Generated llms.txt in $(length(emitted)) build output directory(ies)")
+    return emitted
+end
+
 # ---- orchestrator ---------------------------------------------------------
 
 # Remove any `... => "extensions/<page>.md"` leaf whose source page is absent
@@ -2604,7 +3106,8 @@ end
                index_strip_sections=[], benchmark_page=true,
                history_suites=[], history_commits=5,
                history_regression_threshold=1.1, extra_modules=[],
-               extra_remotes=Dict(), build_vitepress=true, deploy=true)
+               extra_remotes=Dict(), build_vitepress=true, deploy=true,
+               llms_txt=true)
 
 Run the standard EpiAware documentation build for package module `mod`. All
 paths derive from `pkgdir(mod)`, so the managed `docs/make.jl` only forwards
@@ -2696,6 +3199,11 @@ Each owning module also needs a source remote, which Documenter cannot derive
 for a dependency installed from a git URL. [`api_remotes`](@ref)
 derives one from the recorded git source URL; `extra_remotes` supplies the
 rest, e.g. `Dict(SomeDep => "EpiAware/SomeDep.jl")`.
+
+When `llms_txt=true` (the default), [`build_llms_txt`](@ref) writes a
+progressive-disclosure `llms.txt` index and cleaned per-page `.md` files into
+each built output directory (each versioned base in `docs/build/bases.txt`, or
+`docs/build/` when `build_vitepress=false`) without modifying `docs/src/`.
 """
 function build_docs(
         mod::Module; repo::AbstractString, authors::AbstractString,
@@ -2718,7 +3226,8 @@ function build_docs(
         history_commits::Integer = 5,
         history_regression_threshold::Real = 1.1, extra_modules = Module[],
         extra_remotes = Dict(),
-        build_vitepress::Bool = true, deploy::Bool = true
+        build_vitepress::Bool = true, deploy::Bool = true,
+        llms_txt::Bool = true
     )
     project_root = pkgdir(mod)
     # Narrow `pkgdir`'s `Union{Nothing,String}` up front so the downstream
@@ -2877,6 +3386,17 @@ function build_docs(
     )
 
     _copy_tutorial_data(src_dir, joinpath(docs_dir, "build"))
+
+    if llms_txt
+        _emit_llms_to_build(
+            mod;
+            pages = pages,
+            src_dir = src_dir,
+            build_dir = joinpath(docs_dir, "build"),
+            repo = repo,
+            deploy_url = deploy_url,
+        )
+    end
 
     if deploy && !_skip_deploy()
         deploy_built_docs(repo; root = docs_dir)
