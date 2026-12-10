@@ -2427,7 +2427,8 @@ end
 
 # Normalise `deploy_url` (or default GitHub Pages root from `repo`) plus an
 # optional versioned `base` (e.g. `"stable"`, `"dev"`, `"v1.0.0"`) into an
-# absolute HTTPS base URL with no trailing slash.
+# absolute HTTPS `Base URL` with a trailing slash per llmstxt.org v2.1, or `""`
+# when neither `deploy_url` nor `repo` is provided.
 function _llms_base_url(
         deploy_url::Union{Nothing, AbstractString},
         repo::AbstractString,
@@ -2437,22 +2438,24 @@ function _llms_base_url(
         raw = rstrip(strip(String(deploy_url)), '/')
         (startswith(raw, "http://") || startswith(raw, "https://")) ?
             String(raw) : "https://" * String(raw)
-    else
-        parts = split(String(repo), '/')
+    elseif !isempty(strip(String(repo)))
+        parts = split(strip(String(repo)), '/')
         if length(parts) == 2
             "https://$(lowercase(parts[1])).github.io/$(parts[2])"
         else
-            "https://github.com/$(repo)"
+            "https://github.com/$(strip(String(repo)))"
         end
+    else
+        return ""
     end
     b = strip(String(base), '/')
-    return isempty(b) ? root : "$(root)/$(b)"
+    return isempty(b) ? "$(root)/" : "$(root)/$(b)/"
 end
 
-# Absolute URL to a clean per-page `.md` file under `base_url`.
-function _llms_page_url(base_url::AbstractString, rel_path::AbstractString)::String
-    p = lstrip(replace(String(rel_path), '\\' => '/'), '/')
-    return "$(rstrip(String(base_url), '/'))/$(p)"
+# Relative `.md` path for a page link in `llms.txt` (resolved against `Base URL`
+# per llmstxt.org v2.1).
+function _llms_page_url(rel_path::AbstractString)::String
+    return lstrip(replace(String(rel_path), '\\' => '/'), '/')
 end
 
 # Whether a fenced block opener belongs to a Documenter-only directive whose
@@ -2473,12 +2476,13 @@ function _clean_markdown_for_llms(text::AbstractString)::String
     in_badges = false
     in_comment = false
     in_skip_fence = false
+    in_html_block = false
     in_code_fence = false
     in_container = false
     code_fence_char = ""
     for raw_line in split(replace(String(text), "\r\n" => "\n", "\r" => "\n"), '\n')
         line = String(raw_line)
-        if !in_code_fence && !in_skip_fence
+        if !in_code_fence && !in_skip_fence && !in_html_block
             if occursin("<!-- badges:start -->", line)
                 in_badges = true
                 continue
@@ -2487,6 +2491,13 @@ function _clean_markdown_for_llms(text::AbstractString)::String
                 continue
             end
             in_badges && continue
+        end
+
+        if in_html_block
+            if occursin(r"</(?:script|style)\s*>"i, line)
+                in_html_block = false
+            end
+            continue
         end
 
         if in_skip_fence
@@ -2514,6 +2525,15 @@ function _clean_markdown_for_llms(text::AbstractString)::String
 
         if _is_documenter_skip_fence(line)
             in_skip_fence = true
+            continue
+        end
+
+        # Strip VitePress `<script setup>` / `<style>` blocks emitted into
+        # `.documenter/` staged Markdown.
+        if occursin(r"^\s*<(?:script|style)\b"i, line)
+            if !occursin(r"</(?:script|style)\s*>"i, line)
+                in_html_block = true
+            end
             continue
         end
 
@@ -2809,6 +2829,10 @@ function build_llms_txt(
             println(io, "> ", pkg_summary)
             println(io)
         end
+        if !isempty(base_url)
+            println(io, "Base URL: ", base_url)
+            println(io)
+        end
         println(
             io,
             "Repository: https://github.com/$(repo). " *
@@ -2817,38 +2841,17 @@ function build_llms_txt(
         )
         println(io)
 
-        for (sec_name, leaves) in sections
-            # Emit links only for pages that were actually written.
-            valid_leaves = filter(leaves) do (_, rel_raw)
-                rel = lstrip(replace(rel_raw, '\\' => '/'), '/')
-                haskey(page_summaries, rel)
-            end
-            isempty(valid_leaves) && continue
-            println(io, "## ", sec_name)
-            println(io)
-            for (title, rel_raw) in valid_leaves
-                rel = lstrip(replace(rel_raw, '\\' => '/'), '/')
-                url = _llms_page_url(base_url, rel)
-                desc = get(page_summaries, rel, "")
-                if isempty(desc)
-                    println(io, "- [", title, "](", url, ")")
-                else
-                    println(io, "- [", title, "](", url, "): ", desc)
-                end
-            end
-            println(io)
-        end
-
+        # Per llmstxt.org v2.1, H2 (`##`) headings are reserved strictly for
+        # file-list sections; preamble notes such as the concise public API
+        # summary use H3 (`###`) before the first `##` section.
         if !isempty(public_names)
-            println(io, "## Public API")
+            println(io, "### Public API")
             println(io)
             if haskey(page_summaries, "lib/public.md")
-                pub_url = _llms_page_url(base_url, "lib/public.md")
                 println(
                     io,
-                    "Full signatures and docstrings live in [Public API](",
-                    pub_url,
-                    ") or via `@doc $(nameof(mod)).<symbol>`."
+                    "Full signatures and docstrings live in [Public API](lib/public.md) " *
+                        "or via `@doc $(nameof(mod)).<symbol>`."
                 )
                 println(io)
             end
@@ -2860,6 +2863,28 @@ function build_llms_txt(
                     println(io, "- `", sym, "`: ", one_line)
                 end
             end
+            println(io)
+        end
+
+        for (sec_name, leaves) in sections
+            # Emit links only for pages that were actually written.
+            valid_leaves = filter(leaves) do (_, rel_raw)
+                rel = lstrip(replace(rel_raw, '\\' => '/'), '/')
+                haskey(page_summaries, rel)
+            end
+            isempty(valid_leaves) && continue
+            println(io, "## ", sec_name)
+            println(io)
+            for (title, rel_raw) in valid_leaves
+                rel = _llms_page_url(rel_raw)
+                desc = get(page_summaries, rel, "")
+                if isempty(desc)
+                    println(io, "- [", title, "](", rel, ")")
+                else
+                    println(io, "- [", title, "](", rel, "): ", desc)
+                end
+            end
+            println(io)
         end
     end
     return (llms = llms_path, pages = emitted_pages)

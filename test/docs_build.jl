@@ -3535,24 +3535,22 @@ end
 
     @testset "base URL normalisation across subdomain, project path, and default GitHub Pages" begin
         @test DB._llms_base_url("censoreddistributions.epiaware.org", "EpiAware/CensoredDistributions.jl", "stable") ==
-            "https://censoreddistributions.epiaware.org/stable"
+            "https://censoreddistributions.epiaware.org/stable/"
         @test DB._llms_base_url("epiaware.org/ScoringRules.jl", "EpiAware/ScoringRules.jl", "stable") ==
-            "https://epiaware.org/ScoringRules.jl/stable"
+            "https://epiaware.org/ScoringRules.jl/stable/"
         @test DB._llms_base_url("https://epiaware.org/skills/", "EpiAware/skills", "dev") ==
-            "https://epiaware.org/skills/dev"
+            "https://epiaware.org/skills/dev/"
         @test DB._llms_base_url(nothing, "EpiAware/skills", "dev") ==
-            "https://epiaware.github.io/skills/dev"
+            "https://epiaware.github.io/skills/dev/"
         @test DB._llms_base_url("epiaware.org/skills", "EpiAware/skills", "") ==
-            "https://epiaware.org/skills"
+            "https://epiaware.org/skills/"
+        @test DB._llms_base_url(nothing, "", "") == ""
     end
 
-    @testset "page path to clean per-page Markdown URL mapping" begin
-        @test DB._llms_page_url("https://pkg.epiaware.org/stable", "index.md") ==
-            "https://pkg.epiaware.org/stable/index.md"
-        @test DB._llms_page_url("https://pkg.epiaware.org/stable", "tutorials/index.md") ==
-            "https://pkg.epiaware.org/stable/tutorials/index.md"
-        @test DB._llms_page_url("https://pkg.epiaware.org/stable", "tutorials/intro.md") ==
-            "https://pkg.epiaware.org/stable/tutorials/intro.md"
+    @testset "page path to clean relative Markdown URL mapping (llmstxt.org v2.1)" begin
+        @test DB._llms_page_url("index.md") == "index.md"
+        @test DB._llms_page_url("/tutorials/index.md") == "tutorials/index.md"
+        @test DB._llms_page_url("tutorials\\intro.md") == "tutorials/intro.md"
     end
 
     @testset "standalone build_llms_txt generation, per-page .md emission, and markdown cleaning" begin
@@ -3652,15 +3650,19 @@ end
             @test startswith(txt, "# _LlmsFixturePkg.jl\n")
             @test occursin("> Composable epidemiological helpers in Julia.", txt)
             @test !occursin("Second sentence stays out", txt)
+            @test occursin("Base URL: https://fixture.epiaware.org/stable/", txt)
             @test occursin("https://github.com/EpiAware/Fixture.jl", txt)
             @test occursin("@doc _LlmsFixturePkg.", txt)
+            # llmstxt.org v2.1: H3 preamble note appears before the first H2 file-list section
+            @test occursin("### Public API", txt)
+            @test !occursin(r"^## Public API"m, txt)
+            @test findfirst("### Public API", txt) < findfirst("## Tutorials", txt)
             @test occursin("## Tutorials", txt)
             @test occursin(
-                "- [Intro](https://fixture.epiaware.org/stable/tutorials/intro.md): Walk through a minimal greeting workflow.",
+                "- [Intro](tutorials/intro.md): Walk through a minimal greeting workflow.",
                 txt,
             )
-            @test occursin("- [Public API](https://fixture.epiaware.org/stable/lib/public.md)", txt)
-            @test occursin("## Public API", txt)
+            @test occursin("- [Public API](lib/public.md)", txt)
             # One-line signature / opening docstring line only (not full docstring body)
             @test occursin("`greet`", txt)
             @test occursin("Return a friendly greeting for `name`.", txt)
@@ -3717,8 +3719,9 @@ end
             @test isfile(joinpath(build_dir, "2", "llms.txt"))
             @test isfile(joinpath(build_dir, "2", "index.md"))
             @test !isfile(joinpath(build_dir, "2", "llms-full.txt"))
-            @test occursin("https://fixture.epiaware.org/v1.0.0/index.md", read(joinpath(build_dir, "1", "llms.txt"), String))
-            @test occursin("https://fixture.epiaware.org/stable/index.md", read(joinpath(build_dir, "2", "llms.txt"), String))
+            @test occursin("Base URL: https://fixture.epiaware.org/v1.0.0/", read(joinpath(build_dir, "1", "llms.txt"), String))
+            @test occursin("- [Home](index.md)", read(joinpath(build_dir, "1", "llms.txt"), String))
+            @test occursin("Base URL: https://fixture.epiaware.org/stable/", read(joinpath(build_dir, "2", "llms.txt"), String))
             @test !isfile(joinpath(src_dir, "llms.txt"))
 
             # Case 2: Non-VitePress build (`build_vitepress = false`, no bases.txt)
