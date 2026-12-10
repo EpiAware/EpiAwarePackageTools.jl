@@ -3500,3 +3500,242 @@ end
         @test DB._default_deploy_root(dir) == joinpath(dir, "docs")
     end
 end
+
+@testitem "DocsBuild.build_llms_txt emits progressive-disclosure llms.txt and clean per-page Markdown (#637)" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    @eval module _LlmsFixturePkg
+        """
+            _LlmsFixturePkg
+
+        Module summary fallback for llms.txt.
+        """
+        _LlmsFixturePkg
+
+        """
+            greet(name)
+
+        Return a friendly greeting for `name`.
+
+        Longer second paragraph that should not appear in the llms.txt one-liner.
+        """
+        greet(name) = "Hello, \$name"
+
+        """
+            _secret()
+
+        Internal helper that must stay out of public API listings.
+        """
+        _secret() = 42
+
+        export greet
+    end
+
+    @testset "base URL normalisation across subdomain, project path, and default GitHub Pages" begin
+        @test DB._llms_base_url("censoreddistributions.epiaware.org", "EpiAware/CensoredDistributions.jl", "stable") ==
+            "https://censoreddistributions.epiaware.org/stable"
+        @test DB._llms_base_url("epiaware.org/ScoringRules.jl", "EpiAware/ScoringRules.jl", "stable") ==
+            "https://epiaware.org/ScoringRules.jl/stable"
+        @test DB._llms_base_url("https://epiaware.org/skills/", "EpiAware/skills", "dev") ==
+            "https://epiaware.org/skills/dev"
+        @test DB._llms_base_url(nothing, "EpiAware/skills", "dev") ==
+            "https://epiaware.github.io/skills/dev"
+        @test DB._llms_base_url("epiaware.org/skills", "EpiAware/skills", "") ==
+            "https://epiaware.org/skills"
+    end
+
+    @testset "page path to clean per-page Markdown URL mapping" begin
+        @test DB._llms_page_url("https://pkg.epiaware.org/stable", "index.md") ==
+            "https://pkg.epiaware.org/stable/index.md"
+        @test DB._llms_page_url("https://pkg.epiaware.org/stable", "tutorials/index.md") ==
+            "https://pkg.epiaware.org/stable/tutorials/index.md"
+        @test DB._llms_page_url("https://pkg.epiaware.org/stable", "tutorials/intro.md") ==
+            "https://pkg.epiaware.org/stable/tutorials/intro.md"
+    end
+
+    @testset "standalone build_llms_txt generation, per-page .md emission, and markdown cleaning" begin
+        mktempdir() do dir
+            src_dir = joinpath(dir, "src")
+            dest_dir = joinpath(dir, "out")
+            mkpath(joinpath(src_dir, "tutorials"))
+            mkpath(joinpath(src_dir, "lib"))
+
+            write(
+                joinpath(src_dir, "index.md"),
+                """
+                ```@meta
+                EditURL = "https://github.com/EpiAware/Fixture.jl/blob/main/README.md"
+                ```
+
+                # _LlmsFixturePkg <img src="assets/logo.svg" width="100">
+
+                <!-- badges:start -->
+                [![CI](https://example.com/badge.svg)](https://example.com)
+                <!-- badges:end -->
+
+                Composable epidemiological helpers in Julia. Second sentence stays out of the blockquote.
+
+                ## Quickstart {#quickstart}
+
+                ```julia
+                <!-- literal comment inside fence survives -->
+                using _LlmsFixturePkg
+                greet("world")
+                ```
+                """
+            )
+            write(
+                joinpath(src_dir, "tutorials", "intro.md"),
+                """
+                # Getting started {#intro-anchor}
+
+                ::: tip
+                Read this tip.
+                :::
+
+                Walk through a minimal greeting workflow. Further details follow below.
+
+                ```@raw html
+                <div class="widget">ignore me</div>
+                ```
+                """
+            )
+            write(
+                joinpath(src_dir, "lib", "public.md"),
+                """
+                # Public Documentation
+
+                ```@docs
+                greet
+                ```
+                """
+            )
+            write(
+                joinpath(src_dir, "lib", "internals.md"),
+                """
+                # Internal Documentation
+
+                ```@docs
+                _secret
+                ```
+                """
+            )
+
+            pages = Any[
+                "Home" => "index.md",
+                "Tutorials" => Any["Intro" => "tutorials/intro.md"],
+                "Reference" => Any[
+                    "Public API" => "lib/public.md",
+                    "Internals" => "lib/internals.md",
+                ],
+            ]
+
+            res = DB.build_llms_txt(
+                _LlmsFixturePkg;
+                pages = pages,
+                src_dir = src_dir,
+                dest_dir = dest_dir,
+                repo = "EpiAware/Fixture.jl",
+                deploy_url = "fixture.epiaware.org",
+                base = "stable",
+            )
+            @test isfile(res.llms)
+            @test res.llms == joinpath(dest_dir, "llms.txt")
+            # Progressive disclosure: never emit a monolithic llms-full.txt bundle
+            @test !isfile(joinpath(dest_dir, "llms-full.txt"))
+            # src_dir must never be dirtied with llms.txt
+            @test !isfile(joinpath(src_dir, "llms.txt"))
+
+            txt = read(res.llms, String)
+            @test startswith(txt, "# _LlmsFixturePkg.jl\n")
+            @test occursin("> Composable epidemiological helpers in Julia.", txt)
+            @test !occursin("Second sentence stays out", txt)
+            @test occursin("https://github.com/EpiAware/Fixture.jl", txt)
+            @test occursin("@doc _LlmsFixturePkg.", txt)
+            @test occursin("## Tutorials", txt)
+            @test occursin(
+                "- [Intro](https://fixture.epiaware.org/stable/tutorials/intro.md): Walk through a minimal greeting workflow.",
+                txt,
+            )
+            @test occursin("- [Public API](https://fixture.epiaware.org/stable/lib/public.md)", txt)
+            @test occursin("## Public API", txt)
+            # One-line signature / opening docstring line only (not full docstring body)
+            @test occursin("`greet`", txt)
+            @test occursin("Return a friendly greeting for `name`.", txt)
+            @test !occursin("Longer second paragraph", txt)
+            @test !occursin("`_secret`", txt)
+
+            # Cleaned individual per-page Markdown files land alongside HTML routes in dest_dir
+            idx_md = read(joinpath(dest_dir, "index.md"), String)
+            @test occursin("Composable epidemiological helpers in Julia.", idx_md)
+            @test !occursin("EditURL =", idx_md)
+            @test !occursin("badges:start", idx_md)
+            @test !occursin("logo.svg", idx_md)
+            @test !occursin("{#quickstart}", idx_md)
+            @test occursin("<!-- literal comment inside fence survives -->", idx_md)
+
+            intro_md = read(joinpath(dest_dir, "tutorials", "intro.md"), String)
+            @test occursin("Walk through a minimal greeting workflow.", intro_md)
+            @test !occursin("{#intro-anchor}", intro_md)
+            @test !occursin("::: tip", intro_md)
+            @test !occursin("<div class=\"widget\">", intro_md)
+
+            pub_md = read(joinpath(dest_dir, "lib", "public.md"), String)
+            @test occursin("Return a friendly greeting for `name`.", pub_md)
+            @test occursin("Longer second paragraph", pub_md)
+            @test !occursin("Internal helper that must stay out", pub_md)
+        end
+    end
+
+    @testset "_emit_llms_to_build targets every versioned base in bases.txt or build root" begin
+        mktempdir() do dir
+            src_dir = joinpath(dir, "src")
+            build_dir = joinpath(dir, "build")
+            mkpath(src_dir)
+            write(joinpath(src_dir, "index.md"), "# _LlmsFixturePkg\n\nShort summary.\n")
+            pages = Any["Home" => "index.md"]
+
+            # Case 1: VitePress multi-base build (`bases.txt` -> build/1, build/2)
+            mkpath(joinpath(build_dir, "1"))
+            mkpath(joinpath(build_dir, "2"))
+            write(joinpath(build_dir, "bases.txt"), "v1.0.0\nstable\n")
+
+            emitted = DB._emit_llms_to_build(
+                _LlmsFixturePkg;
+                pages = pages,
+                src_dir = src_dir,
+                build_dir = build_dir,
+                repo = "EpiAware/Fixture.jl",
+                deploy_url = "fixture.epiaware.org",
+            )
+            @test length(emitted) == 2
+            @test isfile(joinpath(build_dir, "1", "llms.txt"))
+            @test isfile(joinpath(build_dir, "1", "index.md"))
+            @test !isfile(joinpath(build_dir, "1", "llms-full.txt"))
+            @test isfile(joinpath(build_dir, "2", "llms.txt"))
+            @test isfile(joinpath(build_dir, "2", "index.md"))
+            @test !isfile(joinpath(build_dir, "2", "llms-full.txt"))
+            @test occursin("https://fixture.epiaware.org/v1.0.0/index.md", read(joinpath(build_dir, "1", "llms.txt"), String))
+            @test occursin("https://fixture.epiaware.org/stable/index.md", read(joinpath(build_dir, "2", "llms.txt"), String))
+            @test !isfile(joinpath(src_dir, "llms.txt"))
+
+            # Case 2: Non-VitePress build (`build_vitepress = false`, no bases.txt)
+            build_plain = joinpath(dir, "build_plain")
+            mkpath(build_plain)
+            emitted_plain = DB._emit_llms_to_build(
+                _LlmsFixturePkg;
+                pages = pages,
+                src_dir = src_dir,
+                build_dir = build_plain,
+                repo = "EpiAware/Fixture.jl",
+                deploy_url = "fixture.epiaware.org",
+            )
+            @test length(emitted_plain) == 1
+            @test isfile(joinpath(build_plain, "llms.txt"))
+            @test isfile(joinpath(build_plain, "index.md"))
+            @test !isfile(joinpath(build_plain, "llms-full.txt"))
+        end
+    end
+end
