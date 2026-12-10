@@ -3064,97 +3064,51 @@ function _emit_llms_to_build(
     return emitted
 end
 
-# ---- GitHub Pages `.nojekyll` wrapper for DocumenterVitepress deploys -----
+# ---- GitHub Pages `.nojekyll` helper for `gh-pages` root ------------------
 
-# Thin wrapper around `DocumenterVitepress.BaseVersion` so `deploy_built_docs`
-# can ensure `.nojekyll` exists at the `gh-pages` branch root (preventing
-# GitHub Pages' Jekyll pipeline from converting or dropping companion `.md`
-# files) without overwriting any upstream method.
-struct _NoJekyllBaseVersion
-    inner::Any
-end
-
-# Derive the `gh-pages` root directory from `deploy_dir` and `base`, handling
-# multi-segment bases like `"previews/PR42"`, dots like `"v1.0.0"`, and Windows
-# separators safely.
-function _nojekyll_gh_root(
-        deploy_dir::AbstractString,
-        base::AbstractString
-    )::String
-    norm_dir = rstrip(replace(String(deploy_dir), '\\' => '/'), '/')
-    norm_base = strip(replace(String(base), '\\' => '/'), '/')
-    isempty(norm_base) && return String(deploy_dir)
-    suffix = "/" * norm_base
-    if endswith(norm_dir, suffix)
-        root = norm_dir[1:(lastindex(norm_dir) - ncodeunits(suffix))]
-        return isempty(root) ? "/" : root
-    elseif endswith(norm_dir, norm_base)
-        root = rstrip(norm_dir[1:(lastindex(norm_dir) - ncodeunits(norm_base))], '/')
-        return isempty(root) ? "." : root
+# Ensure `.nojekyll` sits at the root of `gh-pages` so GitHub Pages serves
+# companion `.md` files verbatim instead of letting Jekyll convert or drop
+# them. Runs after `DocumenterVitepress.deploydocs` without touching any
+# Documenter/DocumenterVitepress internals, and is a no-op once `.nojekyll`
+# exists on `gh-pages`. Failures warn and return `false` unless `strict = true`
+# so it can never block a docs deploy.
+function _ensure_gh_pages_nojekyll(
+        repo::AbstractString;
+        branch::AbstractString = "gh-pages",
+        remote_url::Union{Nothing, AbstractString} = nothing,
+        strict::Bool = false
+    )::Bool
+    url = if remote_url !== nothing
+        String(remote_url)
+    else
+        token = get(ENV, "GITHUB_TOKEN", "")
+        isempty(token) && return false
+        "https://x-access-token:$(token)@github.com/$(repo).git"
     end
-    return String(deploy_dir)
-end
-
-# Idempotently register `Documenter` deploy hooks on our private
-# `_NoJekyllBaseVersion` type so each base deploy delegates to
-# `DocumenterVitepress.BaseVersion` and then touches `<gh-pages-root>/.nojekyll`.
-function _register_nojekyll_hooks(Documenter)
-    existing = Base.invokelatest(
-        which, Documenter.postprocess_before_push,
-        Tuple{_NoJekyllBaseVersion}
-    )
-    existing.module === (@__MODULE__) && return nothing
-    Base.eval(
-        @__MODULE__,
-        quote
-            function $Documenter.determine_deploy_subfolder(
-                    deploy_decision,
-                    v::_NoJekyllBaseVersion
-                )
-                return $Documenter.determine_deploy_subfolder(
-                    deploy_decision, v.inner
-                )
-            end
-            function $Documenter.postprocess_before_push(
-                    v::_NoJekyllBaseVersion;
-                    subfolder, devurl, deploy_dir, dirname
-                )
-                $Documenter.postprocess_before_push(
-                    v.inner;
-                    subfolder = subfolder, devurl = devurl,
-                    deploy_dir = deploy_dir, dirname = dirname
-                )
-                gh_root = _nojekyll_gh_root(deploy_dir, v.inner.base)
-                touch(joinpath(gh_root, ".nojekyll"))
-                return nothing
-            end
-        end
-    )
-    return nothing
-end
-
-# Probe whether the installed `DocumenterVitepress` already creates `.nojekyll`
-# at the `gh-pages` root during `postprocess_before_push`. Self-retiring once
-# upstream writes `.nojekyll` itself.
-function _vitepress_writes_nojekyll(Documenter, DocumenterVitepress)::Bool
     return try
-        mktempdir() do d
-            sub = joinpath(d, "dev")
-            mkpath(sub)
-            redirect_stdout(devnull) do
-                Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
-                    Base.invokelatest(
-                        Documenter.postprocess_before_push,
-                        Base.invokelatest(DocumenterVitepress.BaseVersion, "dev");
-                        subfolder = nothing, devurl = "dev",
-                        deploy_dir = sub, dirname = "dev"
-                    )
-                end
+        mktempdir() do tmp
+            clone_cmd = `git clone --quiet --depth 1 --branch $branch --single-branch $url $tmp`
+            if !success(pipeline(clone_cmd; stdout = devnull, stderr = devnull))
+                return false
             end
-            isfile(joinpath(d, ".nojekyll"))
+            nojekyll = joinpath(tmp, ".nojekyll")
+            isfile(nojekyll) && return false
+            touch(nojekyll)
+            run(pipeline(`git -C $tmp add .nojekyll`; stdout = devnull, stderr = devnull))
+            run(
+                pipeline(
+                    `git -C $tmp -c 'user.name=github-actions[bot]' -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' commit -q -m "chore: add .nojekyll for GitHub Pages Markdown serving"`;
+                    stdout = devnull, stderr = devnull
+                )
+            )
+            run(pipeline(`git -C $tmp push --quiet origin $branch`; stdout = devnull, stderr = devnull))
+            return true
         end
-    catch
-        false
+    catch err
+        strict && rethrow()
+        @warn "Could not ensure .nojekyll at $(branch) root; continuing" exception =
+            (err, catch_backtrace())
+        return false
     end
 end
 
@@ -3677,51 +3631,14 @@ function deploy_built_docs(
         "deploy_built_docs needs a repo: pass \"owner/Package.jl\" or set " *
             "GITHUB_REPOSITORY"
     )
-    Documenter = _documenter()
     DocumenterVitepress = _vitepress()
     root = root === nothing ? _default_deploy_root() : String(root)
-    full_repo = "github.com/$repo"
-    if _vitepress_writes_nojekyll(Documenter, DocumenterVitepress)
-        Base.invokelatest(
-            DocumenterVitepress.deploydocs;
-            repo = full_repo, target = "build", branch = "gh-pages",
-            devbranch = "main", push_preview = true, root = root
-        )
-        return
-    end
-    # Ensure `.nojekyll` sits at the `gh-pages` root so GitHub Pages serves
-    # companion `.md` files verbatim instead of letting Jekyll process or drop
-    # them. Mirrors `DocumenterVitepress.deploydocs` with `_NoJekyllBaseVersion`.
-    _register_nojekyll_hooks(Documenter)
-    bases_file = joinpath(root, "build", "bases.txt")
-    isfile(bases_file) || error(
-        "Expected a file at $bases_file listing the separate bases that " *
-            "DocumenterVitepress has built the docs for."
-    )
-    bases = filter(!isempty, strip.(readlines(bases_file)))
-    if isempty(bases)
-        @info "Found no bases suitable for deployment (empty bases are skipped)."
-        return
-    end
-    for (i, base) in enumerate(bases)
-        dir = joinpath("build", string(i))
-        ver = _NoJekyllBaseVersion(
-            Base.invokelatest(DocumenterVitepress.BaseVersion, base)
-        )
-        Base.invokelatest(
-            Documenter.deploydocs;
-            root = root, repo = full_repo, target = dir,
-            branch = "gh-pages", devbranch = "main", push_preview = true,
-            versions = ver, dirname = base
-        )
-    end
-    first_version = last(bases)
-    isempty(first_version) && return
-    deploy_config = Base.invokelatest(Documenter.auto_detect_deploy_system)
     Base.invokelatest(
-        Documenter.post_status, deploy_config;
-        type = "success", repo = full_repo, subfolder = first_version
+        DocumenterVitepress.deploydocs;
+        repo = "github.com/$repo", target = "build", branch = "gh-pages",
+        devbranch = "main", push_preview = true, root = root
     )
+    _ensure_gh_pages_nojekyll(repo)
     return
 end
 

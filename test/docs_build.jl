@@ -3977,34 +3977,43 @@ end
         end
     end
 
-    @testset "_NoJekyllBaseVersion writes .nojekyll at the gh-pages root during deploy postprocessing" begin
-        @test DB._nojekyll_gh_root("/tmp/gh/stable", "stable") == "/tmp/gh"
-        @test DB._nojekyll_gh_root("/tmp/gh/v1.0.0", "v1.0.0") == "/tmp/gh"
-        @test DB._nojekyll_gh_root("/tmp/gh/previews/PR42", "previews/PR42") == "/tmp/gh"
-        @test DB._nojekyll_gh_root("C:\\tmp\\gh\\previews\\PR42", "previews/PR42") == "C:/tmp/gh"
+    @testset "_ensure_gh_pages_nojekyll adds .nojekyll idempotently on gh-pages" begin
+        # Without GITHUB_TOKEN and without an explicit remote_url, it is a safe no-op.
+        withenv("GITHUB_TOKEN" => nothing) do
+            @test DB._ensure_gh_pages_nojekyll("EpiAware/Fixture.jl") == false
+        end
 
-        DB._register_nojekyll_hooks(Documenter)
-        for base in ("stable", "previews/PR42")
-            mktempdir() do gh_root
-                deploy_dir = joinpath(gh_root, split(base, '/')...)
-                mkpath(deploy_dir)
-                ver = DB._NoJekyllBaseVersion(DocumenterVitepress.BaseVersion(base))
-                @test Base.invokelatest(Documenter.determine_deploy_subfolder, nothing, ver) === nothing
-                redirect_stdout(devnull) do
-                    Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
-                        Base.invokelatest(
-                            Documenter.postprocess_before_push,
-                            ver;
-                            subfolder = nothing,
-                            devurl = "dev",
-                            deploy_dir = deploy_dir,
-                            dirname = base,
-                        )
-                    end
-                end
-                @test isfile(joinpath(gh_root, ".nojekyll"))
-                @test isfile(joinpath(gh_root, "versions.js"))
-            end
+        mktempdir() do dir
+            bare = joinpath(dir, "remote.git")
+            seed = joinpath(dir, "seed")
+            run(pipeline(`git init --bare --quiet $bare`; stdout = devnull, stderr = devnull))
+            run(pipeline(`git clone --quiet $bare $seed`; stdout = devnull, stderr = devnull))
+            run(pipeline(`git -C $seed checkout --quiet -b gh-pages`; stdout = devnull, stderr = devnull))
+            write(joinpath(seed, "index.html"), "<meta http-equiv=\"refresh\" content=\"0; url=./stable/\"/>\n")
+            run(pipeline(`git -C $seed add index.html`; stdout = devnull, stderr = devnull))
+            run(
+                pipeline(
+                    `git -C $seed -c user.name=test -c user.email=test@example.com commit -q -m "seed"`;
+                    stdout = devnull, stderr = devnull
+                )
+            )
+            run(pipeline(`git -C $seed push --quiet origin gh-pages`; stdout = devnull, stderr = devnull))
+
+            # First run adds `.nojekyll` to gh-pages root and pushes.
+            @test DB._ensure_gh_pages_nojekyll("EpiAware/Fixture.jl"; remote_url = bare) == true
+            tree_files = split(readchomp(`git -C $bare ls-tree --name-only gh-pages`), '\n')
+            @test ".nojekyll" in tree_files
+            rev_after_first = readchomp(`git -C $bare rev-parse gh-pages`)
+
+            # Second run is a clean no-op (no extra commit).
+            @test DB._ensure_gh_pages_nojekyll("EpiAware/Fixture.jl"; remote_url = bare) == false
+            @test readchomp(`git -C $bare rev-parse gh-pages`) == rev_after_first
+
+            # Non-existent branch returns false cleanly without throwing.
+            @test DB._ensure_gh_pages_nojekyll(
+                "EpiAware/Fixture.jl";
+                branch = "missing-branch", remote_url = bare
+            ) == false
         end
     end
 
