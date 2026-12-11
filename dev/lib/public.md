@@ -46,6 +46,10 @@ first. [`update`](@ref) re-applies the managed standard files (the scheduled
 template-sync entry point), leaving package-owned tests, AD scenarios, and QA
 config values untouched.
 
+[`compat_audit`](@ref) reports dependencies that resolve below their declared
+compat in a workspace's shared manifest, and floors a workspace member raises
+above the root's.
+
 [`setup_checklist`](@ref) prints the handful of manual, dashboard-only setup
 steps `scaffold`/`scaffold_generate` cannot do for us (Codecov, GitHub Pages,
 the `DOCUMENTER_KEY` deploy key, branch protection, the first registry
@@ -148,6 +152,22 @@ legitimate when they name a specific thing (a test harness, a named framework)
 and padding when they stand in for one. A package that uses either as a domain
 term drops it from its own `banned` list rather than dropping the check.
 
+## `CompatAudit`
+
+The result of [`compat_audit`](@ref).
+
+It prints as a readable report. `isempty` on it is `true` when the audit found
+nothing to report.
+
+# Fields
+
+  - `package`: the package name from the root `Project.toml`.
+  - `manifest`: the shared manifest the audit read, relative to the root.
+  - `held_back`: dependencies resolved below their declared compat, as
+    [`HeldBackDependency`](@ref) values.
+  - `raised_floors`: floors raised by workspace members, as
+    [`RaisedFloor`](@ref) values.
+
 ## `DEFAULT_GRADIENT_ATOL`
 
     DEFAULT_GRADIENT_ATOL
@@ -162,6 +182,24 @@ Default relative tolerance for an AD gradient against its ForwardDiff
 reference. Correct backends agree to around `1e-14`, so this leaves a wide
 margin while still catching a wrong coordinate.
 
+## `HeldBackDependency`
+
+A dependency that resolves below the highest registered version its declared
+compat permits.
+
+Built by [`compat_audit`](@ref).
+
+# Fields
+
+  - `name`: the dependency's name.
+  - `project`: the `Project.toml` whose compat entry was audited, relative to
+    the root.
+  - `compat`: the declared compat entry, as written.
+  - `resolved`: the version resolved in the shared manifest.
+  - `permitted`: the highest registered version the declared compat permits.
+  - `held_by`: what the audit found holding the dependency back, empty if it
+    found nothing.
+
 ## `MANAGED_README_SECTIONS`
 
     MANAGED_README_SECTIONS
@@ -174,6 +212,22 @@ yet, so a package-owned section (commonly `## License`) can end up above,
 between, or below the sections the kit writes. Only the order *within* the block
 is the kit's to guarantee, and that is what [`test_readme_sections`](@ref)
 checks when the markers are present.
+
+## `RaisedFloor`
+
+A dependency whose floor in a workspace member is above the root's floor, so
+the shared resolve never tests the root's floor.
+
+Built by [`compat_audit`](@ref).
+
+# Fields
+
+  - `name`: the dependency's name.
+  - `member`: the workspace member, as listed in the root `[workspace]` table.
+  - `member_compat`: the member's compat entry, as written.
+  - `member_floor`: the lowest version the member's compat admits.
+  - `root_compat`: the root's compat entry, as written.
+  - `root_floor`: the lowest version the root's compat admits.
 
 ## `STALE_README_HEADINGS`
 
@@ -393,6 +447,45 @@ A scenario passes (`@test true`) when the gradient is a finite vector matching
 `scen.res1` within tolerance, and is marked `@test_broken` otherwise. This lets
 a partial backend record the coverage it does have without an all-or-nothing
 result. `DifferentiationInterface` must be loaded by the caller.
+
+## `compat_audit`
+
+    compat_audit(project_root = "."; registry)
+
+Audit a package's declared compat against its shared workspace manifest.
+
+It reports two things Dependabot and the downgrade-compat job cannot see.
+
+  - **Held-back dependencies.** A dependency whose version in the shared
+    manifest is below the highest registered version its declared compat
+    permits. For each, the audit names what it found holding it back: a
+    workspace member whose own compat excludes that version, a package in the
+    manifest whose registered compat excludes it, a dependency of that version
+    the manifest resolves outside its compat, or the manifest's Julia version.
+  - **Raised floors.** A dependency whose floor in a workspace member's
+    `Project.toml` is above the root's floor. The shared resolve takes the
+    tightest floor, so the root's declared floor is never tested.
+
+Each compat entry is audited once, from the root `Project.toml` first and
+then from each project listed in its `[workspace]` table. Dependencies the
+registry does not know, such as most standard libraries, are skipped.
+
+`registry` defaults to the registries already installed in the depot. They
+are read as they are, so run `Pkg.Registry.update()` first for an up-to-date
+answer. Any object with `versions(name, uuid)` and
+`compat(name, uuid, version)` functions can stand in for testing.
+
+The manifest must exist, so instantiate the project first.
+
+Returns a [`CompatAudit`](@ref). It prints as a readable report, and
+`isempty` on it is `true` when there is nothing to report.
+
+# Example
+
+```julia
+using EpiAwarePackageTools
+compat_audit(".")
+```
 
 ## `deploy_built_docs`
 
@@ -939,6 +1032,12 @@ MIT, Apache-2.0, GPL-2.0-or-later
     so they never replace the default tier's. Names are lowercase letters,
     digits and `_`, starting with a letter. Default `["default"]`, or the
     committed value.
+  - `benchmark_history_max_samples` — an opt-in cap on the samples each
+    benchmark keeps in the results `benchmark-history.yaml` publishes, for
+    every tier. A benchmark with more keeps that many order statistics, evenly
+    spaced from its fastest sample to its slowest, so its minimum is exact and
+    its quartiles close, and the file size no longer grows with the samples
+    taken. Default `0` (keep every sample), or the committed value.
   - `benchmark_regression_threshold` — an opt-in gate on the pull request
     comparison: a ratio above 1 (`1.2` means 20% slower) at or above which a
     benchmark's PR/base minimum time fails the check, after the comment is

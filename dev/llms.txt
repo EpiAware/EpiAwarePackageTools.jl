@@ -10,7 +10,7 @@ Repository: https://github.com/EpiAware/EpiAwarePackageTools.jl. Load only the i
 
 Full signatures and docstrings live in [Public API](lib/public.md) or via `@doc EpiAwarePackageTools.<symbol>`.
 
-Public symbols (42): `ADRegistry`, `BANNED_README_WORDS`, `DEFAULT_GRADIENT_ATOL`, `DEFAULT_GRADIENT_RTOL`, `MANAGED_README_SECTIONS`, `STALE_README_HEADINGS`, `STANDARD_README_SECTIONS`, `ad_backend_support_table`, `ad_benchmark_note`, `ad_shard_filter`, `build_docs`, `check_broken`, `deploy_built_docs`, `dynamicppl_model_filter`, `load_ad_benchmarks`, `on_surface_ambiguities`, `raw_ambiguity_count`, `run_selected`, `scaffold`, `scaffold_generate`, `scaffold_inputs`, `scaffold_update`, `setup_checklist`, `test_aqua`, `test_docs_layout`, `test_docs_pages_in_sync`, `test_docstring_format`, `test_doctest`, `test_explicit_imports`, `test_ext_ambiguities`, `test_formatting`, `test_import_centralisation`, `test_jet`, `test_linting`, `test_option_validation`, `test_partial_backend`, `test_readme_bullets`, `test_readme_placeholders`, `test_readme_prose`, `test_readme_sections`, `test_working_backend`, `update`.
+Public symbols (46): `ADRegistry`, `BANNED_README_WORDS`, `CompatAudit`, `DEFAULT_GRADIENT_ATOL`, `DEFAULT_GRADIENT_RTOL`, `HeldBackDependency`, `MANAGED_README_SECTIONS`, `RaisedFloor`, `STALE_README_HEADINGS`, `STANDARD_README_SECTIONS`, `ad_backend_support_table`, `ad_benchmark_note`, `ad_shard_filter`, `build_docs`, `check_broken`, `compat_audit`, `deploy_built_docs`, `dynamicppl_model_filter`, `load_ad_benchmarks`, `on_surface_ambiguities`, `raw_ambiguity_count`, `run_selected`, `scaffold`, `scaffold_generate`, `scaffold_inputs`, `scaffold_update`, `setup_checklist`, `test_aqua`, `test_docs_layout`, `test_docs_pages_in_sync`, `test_docstring_format`, `test_doctest`, `test_explicit_imports`, `test_ext_ambiguities`, `test_formatting`, `test_import_centralisation`, `test_jet`, `test_linting`, `test_option_validation`, `test_partial_backend`, `test_readme_bullets`, `test_readme_placeholders`, `test_readme_prose`, `test_readme_sections`, `test_working_backend`, `update`.
 
 ## Overview
 
@@ -27,6 +27,7 @@ Public symbols (42): `ADRegistry`, `BANNED_README_WORDS`, `DEFAULT_GRADIENT_ATOL
 - [Benchmarking](how-to/benchmarking.md): Benchmarking is off unless you pass `benchmarks = true`.
 - [AD tooling](how-to/ad-tooling.md): The kit checks each package's gradients against a ForwardDiff reference on every supported AD backend, in CI.
 - [Release notes convention](how-to/release-notes.md): Release notes live on the GitHub release.
+- [Auditing compat bounds](how-to/compat-audit.md): A workspace shares one manifest between the package, `test/` and `docs/`.
 
 ## Explanation
 
