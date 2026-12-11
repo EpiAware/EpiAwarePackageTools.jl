@@ -137,6 +137,18 @@ A run by hand replaces only the folder of the tier it names.
 Given no revision, it reads the newest revision timed, which `published_benchmark_revision` returns, and falls back to `latest.json`.
 `load_ad_benchmarks` takes `scenarios` to keep only some scenarios, such as the registry's.
 
+GitHub refuses a file over 100 MiB, and a large grid with many samples per benchmark can reach that.
+The deploy checks every file first and fails with its name and size if one is over, or warns above 50 MiB.
+To keep the files small, cap the samples each published benchmark keeps.
+
+```julia
+update("."; benchmark_history_max_samples = 1000)
+```
+
+A benchmark with more samples keeps that many, evenly spaced from its fastest to its slowest.
+The minimum the AD comparison page reads is unchanged, and the quartiles on the history plots shift only slightly.
+The cap applies to every tier and is off (`0`) by default.
+
 The step that lists the benchmark groups sets `BENCHMARK_LIST_ONLY=true`.
 The seeded suite then adds a placeholder for each gradient rather than preparing it.
 A suite of your own can do the same.
