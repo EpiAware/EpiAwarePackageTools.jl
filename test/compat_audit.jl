@@ -229,6 +229,22 @@ end
     end
 end
 
+@testitem "compat_audit: unparseable compat entry is skipped" setup = [
+    CompatAuditFixture,
+] begin
+    mktempdir() do dir
+        write_workspace(
+            dir;
+            root_compat = ["A" => "not-a-semver"],
+            docs = String[],
+            test = String[],
+            manifest = [("A", "0.10.7", String[])]
+        )
+        audit = compat_audit(dir; registry = FAKE_REGISTRY)
+        @test isempty(audit)
+    end
+end
+
 @testitem "compat_audit: the default registry lookup" setup = [
     CompatAuditFixture,
 ] begin
@@ -237,4 +253,15 @@ end
     lookup = EpiAwarePackageTools._depot_registry()
     @test lookup.versions("NotAPackage", Base.UUID(12345)) === nothing
     @test isempty(lookup.compat("NotAPackage", Base.UUID(12345), v"1.0.0"))
+
+    # A known registered package exercises the hit paths (versions and compat)
+    # against the depot's installed General registry without network access.
+    dse_uuid = Base.UUID("ffbed154-4ef7-542d-bbb7-c09d3a79fcae")
+    vs = lookup.versions("DocStringExtensions", dse_uuid)
+    @test vs isa Vector{VersionNumber}
+    @test !isempty(vs)
+    @test issorted(vs)
+    c = lookup.compat("DocStringExtensions", dse_uuid, last(vs))
+    @test c isa AbstractDict
+    @test !isempty(c)
 end
