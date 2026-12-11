@@ -521,7 +521,7 @@ _docs_nav(target_dir, cfg; benchmarks, ad)
 
 The managed docs navigation tree for `target_dir`, as the value `pages` binds to.
 
-The top-level groups and their order are the kit's: Home, Tutorials, How-to guides, Explanation, Reference, Benchmarks, the package's `PACKAGE_SECTIONS`, Development and Release notes, with any group that has no pages left out. `cfg` is the evaluated `docs/docs_config.jl` (or `nothing`), whose `TUTORIALS`, `HOW_TO_GUIDES`, `EXPLANATION`, `REFERENCE` and `BENCHMARK_PAGES` name pages relative to the group's folder. The earlier `PACKAGE_TUTORIALS` and `GETTING_STARTED_FAQ` are still placed, at their old paths, under Tutorials and How-to guides, so a package that has not moved its pages keeps building.
+The top-level groups and their order are the kit's: Home, Tutorials, How-to guides, Explanation, Reference, Benchmarks, the package's `PACKAGE_SECTIONS`, Development and Release notes, with any group that has no pages left out. `cfg` is the evaluated `docs/docs_config.jl` (or `nothing`), whose `TUTORIALS`, `HOW_TO_GUIDES`, `EXPLANATION`, `REFERENCE` and `BENCHMARK_PAGES` name pages relative to the group's folder. The earlier `PACKAGE_TUTORIALS` and `GETTING_STARTED_FAQ` are still placed, at their old paths, under Tutorials and How-to guides, so a package that has not moved its pages keeps building. A package with a `docs/src/refs.bib` gets a "References" page at the foot of Reference.
 
 EpiAwarePackageTools._docstr_text
 
