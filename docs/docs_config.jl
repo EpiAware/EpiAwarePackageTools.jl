@@ -82,6 +82,7 @@ const HOW_TO_GUIDES = Pair{String, Any}[
     "Benchmarking" => "benchmarking.md",
     "AD tooling" => "ad-tooling.md",
     "Release notes convention" => "release-notes.md",
+    "Auditing compat bounds" => "compat-audit.md",
 ]
 
 const EXPLANATION = Pair{String, Any}[
