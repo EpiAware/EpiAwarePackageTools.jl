@@ -1389,6 +1389,12 @@ into a template:
     so they never replace the default tier's. Names are lowercase letters,
     digits and `_`, starting with a letter. Default `["default"]`, or the
     committed value.
+  - `benchmark_history_max_samples` — an opt-in cap on the samples each
+    benchmark keeps in the results `benchmark-history.yaml` publishes, for
+    every tier. A benchmark with more keeps that many order statistics, evenly
+    spaced from its fastest sample to its slowest, so its minimum is exact and
+    its quartiles close, and the file size no longer grows with the samples
+    taken. Default `0` (keep every sample), or the committed value.
   - `benchmark_regression_threshold` — an opt-in gate on the pull request
     comparison: a ratio above 1 (`1.2` means 20% slower) at or above which a
     benchmark's PR/base minimum time fails the check, after the comment is
@@ -1461,6 +1467,7 @@ function scaffold_inputs(
             Nothing, AbstractString, AbstractVector{<:AbstractString},
         } = nothing,
         benchmark_regression_threshold::Union{Nothing, Real} = nothing,
+        benchmark_history_max_samples::Union{Nothing, Integer} = nothing,
         ad_backends::Union{Nothing, AbstractString, AbstractVector} = nothing,
         ad_shards::Union{Nothing, AbstractDict} = nothing
     )
@@ -1562,7 +1569,7 @@ function scaffold_inputs(
         target_dir, benchmark_julia_version, benchmark_threads,
         benchmark_layout, benchmark_split, benchmark_rounds,
         benchmark_history_tags, benchmark_regression_threshold,
-        benchmark_history_tiers
+        benchmark_history_tiers, benchmark_history_max_samples
     )
     # The managed `.gitignore` tracks the package's tutorial subdir, and the
     # ad=true `codecov.yml` gate holds the status notification until all flag
@@ -1626,6 +1633,7 @@ function scaffold_inputs(
         BENCHMARK_ROUNDS = string(bench_opts.rounds),
         BENCHMARK_HISTORY_TAGS = string(bench_opts.history_tags),
         BENCHMARK_HISTORY_TIERS = join(bench_opts.history_tiers, ","),
+        BENCHMARK_HISTORY_MAX_SAMPLES = string(bench_opts.max_samples),
         BENCHMARK_REGRESSION_THRESHOLD_LINE = _bench_threshold_line(
             bench_opts.regression_threshold
         ),
@@ -5882,7 +5890,7 @@ end
 function _benchmark_options(
         target_dir::AbstractString, julia_version, threads, layout, split,
         rounds, history_tags, regression_threshold = nothing,
-        history_tiers = nothing
+        history_tiers = nothing, max_samples = nothing
     )
     ver = something(
         julia_version,
@@ -5926,6 +5934,11 @@ function _benchmark_options(
     nthreads >= 1 || error("benchmark_threads must be at least 1")
     nrounds >= 1 || error("benchmark_rounds must be at least 1")
     ntags >= 0 || error("benchmark_history_tags must not be negative")
+    nsamples = intopt(
+        max_samples, r"(?m)^  BENCHMARK_HISTORY_MAX_SAMPLES: (\d+)", 0
+    )
+    nsamples >= 0 ||
+        error("benchmark_history_max_samples must not be negative")
     threshold = if regression_threshold !== nothing
         Float64(regression_threshold)
     else
@@ -5950,7 +5963,7 @@ function _benchmark_options(
     )
     return (
         julia_version = String(ver), threads = nthreads, rounds = nrounds,
-        history_tags = ntags, history_tiers = tiers,
+        history_tags = ntags, history_tiers = tiers, max_samples = nsamples,
         layout = String(layout), split = String(split),
         regression_threshold = threshold,
     )
