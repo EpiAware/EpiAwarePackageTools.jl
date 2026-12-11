@@ -1151,3 +1151,50 @@ end
         end
     end
 end
+
+@testitem "a refs.bib puts the References page under Reference" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: _render_pages
+    _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
+    function _fake_pkg(dir)
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        return dir
+    end
+    reference(dir) = last(
+        only(
+            filter(
+                e -> first(e) == "Reference",
+                include_string(
+                    Module(), _render_pages(dir; benchmarks = false, ad = false)
+                )
+            )
+        )
+    )
+    mktempdir() do dir
+        _fake_pkg(dir)
+        scaffold(dir; ad = false, benchmarks = false)
+        @test !("References" in first.(reference(dir)))
+        write(_dest(dir, "docs/src/refs.bib"), "")
+        @test last(reference(dir)) ==
+            ("References" => "reference/references.md")
+        # Named in REFERENCE already: listed once, where the package put it.
+        cfg = _dest(dir, "docs/docs_config.jl")
+        write(
+            cfg,
+            replace(
+                read(cfg, String),
+                r"(?m)^const REFERENCE = .*$" =>
+                    "const REFERENCE = [\"Works cited\" => \"references.md\"]"
+            )
+        )
+        entries = reference(dir)
+        @test count(e -> last(e) == "reference/references.md", entries) == 1
+        @test last(entries) == ("Works cited" => "reference/references.md")
+    end
+end

@@ -3902,6 +3902,10 @@ const _DOCS_GROUPS = (
     (:BENCHMARK_PAGES, "Benchmarks", "benchmarks"),
 )
 
+# The bibliography page, relative to `docs/src`: placed under Reference when
+# the package has a `docs/src/refs.bib`, and written by the docs build.
+const _REFERENCES_PAGE = "reference/references.md"
+
 # Every page path in a nav value, depth first.
 function _nav_leaves(value)
     leaves = String[]
@@ -4050,7 +4054,8 @@ Development and Release notes, with any group that has no pages left out.
 `BENCHMARK_PAGES` name pages relative to the group's folder. The earlier
 `PACKAGE_TUTORIALS` and `GETTING_STARTED_FAQ` are still placed, at their old
 paths, under Tutorials and How-to guides, so a package that has not moved
-its pages keeps building.
+its pages keeps building. A package with a `docs/src/refs.bib` gets a
+"References" page at the foot of Reference.
 """
 function _docs_nav(target_dir::AbstractString, cfg; benchmarks::Bool, ad::Bool)
     nav = Any["Home" => "index.md"]
@@ -4069,6 +4074,12 @@ function _docs_nav(target_dir::AbstractString, cfg; benchmarks::Bool, ad::Bool)
     extensions = _extensions_nav_entries(target_dir, cfg)
     isempty(extensions) || push!(reference, "Extensions" => extensions)
     append!(reference, group[:REFERENCE])
+    # A package with a bibliography gets its page at the foot of Reference,
+    # unless `REFERENCE` already names it. The docs build writes the page.
+    if isfile(_dest_path(target_dir, "docs/src/refs.bib")) &&
+            !(_REFERENCES_PAGE in _nav_leaves(reference))
+        push!(reference, "References" => _REFERENCES_PAGE)
+    end
     _push_group!(nav, "Reference", reference)
     bench = Any[_benchmarks_nav_entries(benchmarks, ad)...]
     append!(bench, group[:BENCHMARK_PAGES])
