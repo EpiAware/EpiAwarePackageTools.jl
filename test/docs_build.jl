@@ -3771,6 +3771,12 @@ end
     end
 
     @testset "real DocumenterVitepress .documenter/ output strips all HTML/Vue tags outside code" begin
+        # `@docs` blocks resolve `EpiAwarePackageTools.…` in `Main`, which a
+        # TestItemRunner sandbox does not populate. Bind it as `run_doctests`
+        # does, only when absent, so the docstrings are found whatever ran
+        # before this item.
+        isdefined(Main, :EpiAwarePackageTools) ||
+            Core.eval(Main, :(const EpiAwarePackageTools = $EpiAwarePackageTools))
         mktempdir() do raw_dir
             # Resolve macOS `/var` -> `/private/var` symlink so DocumenterVitepress's
             # `relpath(page.build, builddir)` sees a single canonical root.
@@ -3779,6 +3785,10 @@ end
             src_dir = joinpath(docs_dir, "src")
             mkpath(joinpath(src_dir, "tutorials"))
             mkpath(joinpath(src_dir, "lib"))
+            # The oldest DocumenterVitepress the downgrade job resolves runs
+            # `git tag` without catching its failure, which outside a
+            # repository aborts the build.
+            run(pipeline(`git init -q $dir`; stdout = devnull, stderr = devnull))
 
             write(
                 joinpath(src_dir, "index.md"),
