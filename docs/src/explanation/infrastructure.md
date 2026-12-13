@@ -184,7 +184,30 @@ The managed `registrability.yaml` caller runs two read-only checks when `Project
   It warns by default.
   Set `fail_on_revdep_break: true` on the caller job to make it fail.
 
-## Unregistered `[sources]` pins and the Julia floor
+## The Julia floor
+
+The EpiAware ecosystem supports Julia 1.12 and later.
+A new package is generated with `julia = "1.12"`, and its `tests.yml` matrix is `["1", "pre"]` with no `lts` leg.
+The managed `[workspace]` layout also needs 1.12, where workspace loading starts.
+
+A package that still declares an older Julia keeps working.
+Its `[compat] julia` is its own, and `update` seeds the matrix with `lts` when that compat reaches below 1.12.
+A `julia_versions` value you committed is never changed.
+Raise `[compat] julia` to `"1.12"` and drop `lts` from `julia_versions` when you move to the floor.
+
+## Upgrading to 0.6
+
+Run `update(".")` and commit the result.
+It changes four things for you:
+
+- With `ad = true` the root `[workspace]` lists only `test`, so the docs environment resolves on its own.
+- `ad.yaml` gains an `ad-enzyme-reverse` job on Julia 1.12. Update any required status check on `ad / Enzyme reverse`.
+- `TestItemRunner` and `EpiAwarePackageTools` bounds in `test/`, `test/ad`, `docs/` and `benchmark/` are raised to `1.3` and `0.6`. The `0.6` bound resolves once 0.6.0 is registered.
+- The seeded test matrix is `["1.12", "1", "pre"]`.
+
+Do these yourself: set `julia = "1.12"` in `Project.toml`, drop `lts` from `julia_versions`, and set `benchmark_julia_version = "1.12"` if your benchmarks load Enzyme.
+
+## Unregistered `[sources]` pins and the older Julia floor
 
 `[sources]` needs Julia 1.11.
 Earlier versions ignore it without error.
@@ -192,7 +215,7 @@ Earlier versions ignore it without error.
 If your package pins a dependency by git `[sources]`, the kit holds it to Julia 1.11.
 It detects the pin from the committed environments, or you pass `unregistered_sources = true` to `scaffold` or `update`.
 It then warns about any `[compat]` bound or CI leg below 1.11.
-Other packages can reach Julia 1.10, and their `tests.yml` matrix includes an `lts` leg.
+Other packages that declare Julia 1.10 keep an `lts` leg in their `tests.yml` matrix.
 
 Every `[compat]` bound in `test/Project.toml` must resolve on every matrix leg.
 JET has nothing past 0.9.18 for Julia 1.10, so its seeded bound reaches back to 0.9.
