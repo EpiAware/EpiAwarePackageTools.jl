@@ -3785,6 +3785,10 @@ end
             src_dir = joinpath(docs_dir, "src")
             mkpath(joinpath(src_dir, "tutorials"))
             mkpath(joinpath(src_dir, "lib"))
+            # The oldest DocumenterVitepress the downgrade job resolves runs
+            # `git tag` without catching its failure, which outside a
+            # repository aborts the build.
+            run(pipeline(`git init -q $dir`; stdout = devnull, stderr = devnull))
 
             write(
                 joinpath(src_dir, "index.md"),
