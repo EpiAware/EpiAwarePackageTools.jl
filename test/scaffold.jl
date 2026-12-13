@@ -7825,6 +7825,47 @@ end
     end
 end
 
+@testitem "update keeps a package's own entries in test/jet/Project.toml" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = false)
+        path = joinpath(dir, "test", "jet", "Project.toml")
+        seeded = read(path, String)
+        # A hard dependency pinned by git, as the package itself declares it.
+        extra = replace(
+            seeded,
+            "[sources]\n" => "[sources]\nOther = {url = \"https://github.com/Org/Other.jl\", rev = \"dev\"}\n",
+            "[deps]\n" => "[deps]\nOther = \"11111111-1111-1111-1111-111111111111\"\n",
+            "[compat]\n" => "[compat]\nOther = \"0.1\"\n"
+        )
+        @test extra != seeded
+        write(path, extra)
+        update(dir)
+        after = read(path, String)
+        @test occursin("Other = \"11111111-1111-1111-1111-111111111111\"", after)
+        @test occursin("Other = {url = \"https://github.com/Org/Other.jl\", rev = \"dev\"}", after)
+        @test occursin("Other = \"0.1\"", after)
+        # Managed entries stay where the kit renders them, and a second sync
+        # changes nothing.
+        @test occursin("Wombat = {path = \"../..\"}", after)
+        update(dir)
+        @test read(path, String) == after
+        # Without extras the file is exactly what the template renders.
+        write(path, seeded)
+        update(dir)
+        @test read(path, String) == seeded
+    end
+end
+
 @testitem "test environment floors are raised on a sync (#640)" begin
     using Test
     using EpiAwarePackageTools

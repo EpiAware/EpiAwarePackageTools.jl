@@ -2159,6 +2159,72 @@ function _preserve_compat(content::AbstractString, dest::AbstractString)
     return join(lines, '\n')
 end
 
+# The `[deps]`, `[sources]` and `[compat]` entries a package added to a managed
+# environment it also needs: a hard dependency pinned by git `[sources]`, for
+# instance, which the JET environment must resolve like the package does.
+# Re-emitting the template would drop them, so the committed entries the
+# template does not render are kept, except the kit's own, which the kit
+# manages (a leftover git pin on it is fixed, not kept). Only the JET
+# environment, whose package dependencies are the package's own.
+const _EXTRAS_ENVS = r"[/\\]test[/\\]jet[/\\]Project\.toml$"
+const _EXTRAS_TABLES = ("deps", "sources", "compat")
+
+# The single-line `key = value` entries of each table in a TOML text.
+function _table_entries(text::AbstractString)
+    tables = Dict{String, Vector{Pair{String, String}}}()
+    current = nothing
+    for line in eachline(IOBuffer(text))
+        h = match(r"^\[([^\]]+)\]\s*$", line)
+        if h !== nothing
+            current = String(something(h.captures[1]))
+            continue
+        end
+        current === nothing && continue
+        m = match(r"^([A-Za-z0-9_.-]+)\s*=", line)
+        m === nothing && continue
+        push!(
+            get!(tables, current, Pair{String, String}[]),
+            String(something(m.captures[1])) => String(line)
+        )
+    end
+    return tables
+end
+
+function _preserve_env_extras(content::AbstractString, dest::AbstractString)
+    occursin(_EXTRAS_ENVS, dest) || return content
+    isfile(dest) || return content
+    committed = _table_entries(read(dest, String))
+    rendered = _table_entries(content)
+    lines = split(String(content), '\n')
+    for table in _EXTRAS_TABLES
+        have = Set(first(p) for p in get(rendered, table, Pair{String, String}[]))
+        extra = [
+            last(p) for p in get(committed, table, Pair{String, String}[])
+                if !(first(p) in have) && first(p) != KIT_NAME
+        ]
+        isempty(extra) && continue
+        header = findfirst(==("[" * table * "]"), lines)
+        if header === nothing
+            while !isempty(lines) && isempty(last(lines))
+                pop!(lines)
+            end
+            append!(lines, ["", "[" * table * "]"], extra, [""])
+            continue
+        end
+        stop = something(
+            findnext(l -> startswith(l, "["), lines, header + 1),
+            length(lines) + 1
+        )
+        # After the table's last entry, ahead of any trailing blank lines.
+        at = stop
+        while at - 1 > header && isempty(lines[at - 1])
+            at -= 1
+        end
+        splice!(lines, at:(at - 1), extra)
+    end
+    return join(lines, '\n')
+end
+
 # Compat bounds the kit always sets itself in a managed environment.
 const _KIT_OWNED_COMPAT = ("Runic",)
 
@@ -2382,6 +2448,7 @@ function _emit(
         content = _preserve_caller_with_inputs(content, to)
         content = _preserve_downstreams(content, to)
         content = _preserve_compat(content, to)
+        content = _preserve_env_extras(content, to)
         write(to, content)
     elseif endswith(to, ".yaml") || endswith(to, ".yml")
         # A verbatim workflow still keeps its Dependabot-bumped action pins.
