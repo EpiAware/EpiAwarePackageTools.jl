@@ -3825,7 +3825,8 @@
                         SubstitutionString(
                         "\\1\\2" * guard_comment *
                             "\\1coverage_directories: 'src,ext'\n"
-                    )
+                    );
+                    count = 1  # the `ad` job only, not the pinned Enzyme job
                 )
                 @test ad_overridden != ad_before
                 write(ad_caller, ad_overridden)
@@ -7801,6 +7802,54 @@ end
         @test_throws TypeError scaffold_inputs(
             dir; ad_julia_versions = [1]
         )
+    end
+end
+
+@testitem "ad.yaml pins the Enzyme reverse backends to Julia 1.12 (#640)" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+    _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        ad_path = _dest(dir, ".github/workflows/ad.yaml")
+        scaffold(dir; ad = true)
+        ad = read(ad_path, String)
+        jobs = split(ad, "\njobs:\n")[2]
+        main, pinned = split(jobs, "  ad-enzyme-reverse:\n")
+        # The main job keeps every other backend on the current release.
+        @test !occursin("enzyme_reverse", main)
+        @test occursin("enzyme_forward", main)
+        @test !occursin("julia-version", main)
+        # The pinned job carries only the reverse backends, on 1.12.
+        @test occursin("\"tag\":\"enzyme_reverse\"", pinned)
+        @test !occursin("mooncake", pinned)
+        @test occursin("julia-version: '1.12'", pinned)
+        @test occursin("issues/4153", ad)
+        @test endswith(ad, "}}\n")
+        # A resync keeps one block per job, so the pin never reaches `ad`.
+        update(dir)
+        @test read(ad_path, String) == ad
+        update(dir; ad_timeout = 90)
+        main, pinned = split(
+            split(read(ad_path, String), "\njobs:\n")[2],
+            "  ad-enzyme-reverse:\n"
+        )
+        @test occursin("timeout_minutes: 90", main)
+        @test occursin("timeout_minutes: 90", pinned)
+        @test !occursin("julia-version", main)
+        # Without a reverse backend there is no second job.
+        scaffold(
+            dir; force = true, ad = true,
+            ad_backends = ["forwarddiff", "enzyme_forward"]
+        )
+        @test !occursin("ad-enzyme-reverse", read(ad_path, String))
     end
 end
 

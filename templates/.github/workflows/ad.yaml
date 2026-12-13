@@ -45,4 +45,4 @@ jobs:
     with:
       backends: '{{AD_BACKENDS_JSON}}'
 {{AD_SHARDS_LINE}}{{AD_TIMEOUT_LINE}}{{AD_JULIA_THREADS_LINE}}{{AD_JULIA_VERSIONS_LINE}}    secrets:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}{{AD_ENZYME_JOB}}
