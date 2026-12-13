@@ -138,6 +138,8 @@ Enzyme reverse segfaults in LLVM on Julia 1.13 ([Enzyme.jl#4153](https://github.
 The managed `ad.yaml` calls the reusable a second time for them, as the job `ad-enzyme-reverse`.
 Drop the pin once Enzyme or Julia fixes it.
 Enzyme forward and every other backend stay on the current release.
+The check names of these legs change from `ad / Enzyme reverse` to `ad-enzyme-reverse / Enzyme reverse`, so update any required status check on that name.
+`ad_julia_versions` does not apply to this job, and its package-owned inputs, such as `test_project`, are carried over from the `ad` job.
 
 `ad_julia_versions` runs each backend on each listed version.
 

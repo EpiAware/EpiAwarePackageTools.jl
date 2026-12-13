@@ -4967,6 +4967,15 @@
         end
 
         @testset "ad = true keeps docs (ADFixtures, Mooncake) out of the workspace (#639)" begin
+            # Spacing the kit did not write still migrates.
+            mktempdir() do dir
+                _fake_pkg(dir; name = "Wombat")
+                scaffold(dir; ad = false)
+                path = joinpath(dir, "Project.toml")
+                write(path, replace(read(path, String), "[\"test\", \"docs\"]" => "[\"test\",\"docs\"]"))
+                @test update(dir; ad = true).workspace === :migrated
+                @test occursin("projects = [\"test\"]", read(path, String))
+            end
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")
                 res = scaffold(dir; ad = true)
@@ -5703,7 +5712,7 @@ end
     using Test
     using EpiAwarePackageTools
     using EpiAwarePackageTools: _JULIA_FLOOR, _JULIA_COMPAT,
-        _JULIA_COMPAT_SOURCES, _JULIA_TEST_VERSIONS,
+        _JULIA_TEST_VERSIONS,
         _JULIA_TEST_VERSIONS_BELOW_FLOOR, _ECOSYSTEM_JULIA_FLOOR,
         _julia_test_versions,
         _julia_compat_below_floor, _julia_versions_below_floor, update
@@ -5727,19 +5736,21 @@ end
         # The ecosystem floor is 1.12, where `[workspace]` loading starts.
         @test _ECOSYSTEM_JULIA_FLOOR == v"1.12"
         @test _JULIA_COMPAT == "1.12"
-        @test _JULIA_COMPAT_SOURCES == "1.12"
         # No lts leg at the floor; lts stays for a package declaring lower.
         @test _JULIA_TEST_VERSIONS == "'[\"1\", \"pre\"]'"
         @test _JULIA_TEST_VERSIONS_BELOW_FLOOR == "'[\"1\", \"lts\", \"pre\"]'"
-        @test _julia_test_versions(false) == _JULIA_TEST_VERSIONS
-        @test _julia_test_versions(true) == _JULIA_TEST_VERSIONS
         mktempdir() do dir
+            @test _julia_test_versions(false, dir) == _JULIA_TEST_VERSIONS
+            @test _julia_test_versions(true, dir) == _JULIA_TEST_VERSIONS
             _fake_pkg(dir; julia = "1.10, 1.11, 1.12")
             @test _julia_test_versions(false, dir) ==
                 _JULIA_TEST_VERSIONS_BELOW_FLOOR
             # A pinned `[sources]` dependency still rules lts out.
             @test _julia_test_versions(true, dir) == _JULIA_TEST_VERSIONS
             _fake_pkg(dir; julia = "1.12")
+            @test _julia_test_versions(false, dir) == _JULIA_TEST_VERSIONS
+            # Compat that excludes lts gets no lts leg either.
+            _fake_pkg(dir; julia = "1.11, 1.12")
             @test _julia_test_versions(false, dir) == _JULIA_TEST_VERSIONS
         end
     end
@@ -7843,6 +7854,10 @@ end
         @test "test/Project.toml" in replace.(res.updated, "\\" => "/") ||
             any(endswith("test/Project.toml"), res.updated)
         @test read(path, String) == seeded
+        # A newer major the package admits survives the raise.
+        write(path, replace(seeded, "TestItemRunner = \"1.3\"" => "TestItemRunner = \"1, 2\""))
+        update(dir)
+        @test occursin("TestItemRunner = \"1.3, 2\"", read(path, String))
         # The `[deps]` UUID line is untouched, and a bound already at or
         # above the floor is left alone.
         write(path, replace(seeded, "TestItemRunner = \"1.3\"" => "TestItemRunner = \"1.4\""))
@@ -7891,6 +7906,31 @@ end
         @test occursin("timeout_minutes: 90", main)
         @test occursin("timeout_minutes: 90", pinned)
         @test !occursin("julia-version", main)
+        # A single-job `ad.yaml` committed before the pinned job existed: the
+        # package's own inputs reach the new job, the Julia pin stays.
+        old = replace(
+            read(ad_path, String),
+            r"\n\n  # Enzyme reverse segfaults.*\z"s => "\n"
+        )
+        # As an older sync wrote it, the reverse backend sits in `ad`.
+        old = replace(
+            old,
+            "\"flag\":\"ad-mooncake-forward\"}]'" =>
+                "\"flag\":\"ad-mooncake-forward\"},{\"name\":\"Enzyme reverse\"," *
+                "\"tag\":\"enzyme_reverse\",\"flag\":\"ad-enzyme-reverse\"}]'"
+        )
+        old = replace(old, "    secrets:" => "      test_project: test/ad2\n      julia_versions: '[\"lts\"]'\n    secrets:"; count = 1)
+        write(ad_path, old)
+        update(dir)
+        main, pinned = split(
+            split(read(ad_path, String), "\njobs:\n")[2],
+            "  ad-enzyme-reverse:\n"
+        )
+        @test occursin("test_project: test/ad2", main)
+        @test occursin("test_project: test/ad2", pinned)
+        @test occursin("julia_versions", main)
+        @test !occursin("julia_versions", pinned)
+        @test occursin("julia-version: '1.12'", pinned)
         # Without a reverse backend there is no second job.
         scaffold(
             dir; force = true, ad = true,

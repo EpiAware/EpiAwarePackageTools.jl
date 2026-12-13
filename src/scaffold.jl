@@ -702,11 +702,6 @@ const _ECOSYSTEM_JULIA_FLOOR = v"1.12"
 # `unregistered_sources`.
 const _JULIA_COMPAT = "1.12"
 
-# Compat for a newly generated package that declares `unregistered_sources`:
-# its `[sources]` pins have to be honoured, which the ecosystem floor already
-# guarantees.
-const _JULIA_COMPAT_SOURCES = _JULIA_COMPAT
-
 # The `julia_versions` matrix for the `tests.yml` caller at the ecosystem floor:
 # the current release and the pre-release. No `lts` leg, since lts (1.10) is
 # below what the package declares, so it could not resolve.
@@ -727,28 +722,17 @@ function _target_julia_compat_lowest(target_dir::AbstractString)
     proj = joinpath(target_dir, "Project.toml")
     isfile(proj) || return nothing
     m = match(r"(?m)^julia\s*=\s*\"([^\"]*)\"", read(proj, String))
-    m === nothing && return nothing
-    lowest = nothing
-    for range in split(String(something(m.captures[1])), ',')
-        r = match(r"(\d+)(?:\.(\d+))?", range)
-        r === nothing && continue
-        major = parse(Int, something(r.captures[1]))
-        minor = r.captures[2] === nothing ? 0 : parse(Int, something(r.captures[2]))
-        v = VersionNumber(major, minor)
-        (lowest === nothing || v < lowest) && (lowest = v)
-    end
-    return lowest
+    return m === nothing ? nothing : _compat_lowest(String(something(m.captures[1])))
 end
 
 # The seeded matrix for a target: the floor matrix, unless its own compat
-# reaches below the ecosystem floor and no `[sources]` pin forbids that.
+# admits lts (1.10) and no `[sources]` pin forbids that leg.
 function _julia_test_versions(
-        unregistered_sources::Bool, target_dir::AbstractString = ""
+        unregistered_sources::Bool, target_dir::AbstractString
     )
     unregistered_sources && return _JULIA_TEST_VERSIONS
-    lowest = isempty(target_dir) ? nothing :
-        _target_julia_compat_lowest(target_dir)
-    return lowest !== nothing && lowest < _ECOSYSTEM_JULIA_FLOOR ?
+    lowest = _target_julia_compat_lowest(target_dir)
+    return lowest !== nothing && lowest <= v"1.10" ?
         _JULIA_TEST_VERSIONS_BELOW_FLOOR : _JULIA_TEST_VERSIONS
 end
 
@@ -1988,7 +1972,7 @@ const _LOCAL_CALLER_HAS_INPUTS = r"with:\r?\n[ \t]+\S"
 
 # A job's name: a bare `^  <name>:` line. Used to recover which job a
 # `_LOCAL_CALLER_JOB` match belongs to by searching backward from the match.
-const _JOB_NAME_LINE = r"(?m)^  ([\w-]+):[ \t]*\r?$"
+const _JOB_NAME_LINE = r"(?m)^  ([\w-]+):[ \t]*(?:#[^\r\n]*)?\r?$"
 
 # Keeping a package-owned `with:` block across `update()`. A package can
 # override a reusable's defaults by adding a `with:` block to a managed caller;
@@ -2253,10 +2237,12 @@ function _preserve_caller_with_inputs(
     # Keyed by reusable and job, so two jobs calling the same reusable (the
     # AD caller's pinned Enzyme job) each keep their own block.
     existing = Dict{Tuple{String, String}, String}()
+    first_block = Dict{String, String}()
     committed = read(dest, String)
     for m in eachmatch(_CALLER_JOB, committed)
         block = String(something(m.captures[3], ""))
         isempty(block) && continue
+        get!(first_block, String(something(m.captures[2])), block)
         existing[(String(something(m.captures[2])), _caller_job_name(committed, m))] =
             block
     end
@@ -2269,7 +2255,15 @@ function _preserve_caller_with_inputs(
         workflow = String(something(m.captures[2]))
         seed = String(something(m.captures[3], ""))
         suffix = String(something(m.captures[5]))
-        kept = get(existing, (workflow, _caller_job_name(content, m)), "")
+        job = _caller_job_name(content, m)
+        kept = get(existing, (workflow, job), "")
+        if isempty(kept)
+            # A job new to the committed file (the pinned Enzyme job, for an
+            # adopter synced before it existed) inherits the package's inputs
+            # from the first committed job calling the same reusable, less the
+            # Julia versions, which the pin owns.
+            kept = _without_julia_versions(get(first_block, workflow, ""))
+        end
         replacement = isempty(kept) ? seed :
             _merge_with_blocks(seed, kept, workflow)
         write(out, prefix, replacement, suffix)
@@ -2277,6 +2271,18 @@ function _preserve_caller_with_inputs(
     end
     write(out, SubString(content, last))
     return String(take!(out))
+end
+
+# A `with:` block less the keys that choose the Julia versions.
+function _without_julia_versions(block::AbstractString)
+    isempty(block) && return String(block)
+    parsed = _parse_with_block(block)
+    parsed.indent === nothing && return String(block)
+    inputs = [
+        p for p in parsed.inputs
+            if !(first(p) in ("julia_versions", "julia-version"))
+    ]
+    return _render_with_block(parsed.head, parsed.indent, inputs, parsed.trailing)
 end
 
 # The job a `_CALLER_JOB` match belongs to: the nearest `^  <name>:` line
@@ -5273,9 +5279,10 @@ function _apply_workspace(target_dir::AbstractString; ad::Bool = false)
     if occursin(r"(?m)^\[workspace\]", text)
         ad || return :preserved
         _workspace_projects(proj) == WORKSPACE_PROJECTS || return :preserved
-        retired = _workspace_stanza(WORKSPACE_PROJECTS)
-        occursin(retired, text) || return :preserved
-        write(proj, replace(text, retired => _workspace_stanza(["test"])))
+        # Rewritten by pattern, so spacing the kit did not write still migrates.
+        rx = r"(?m)^(projects\s*=\s*)\[[^\]]*\]"
+        occursin(rx, text) || return :preserved
+        write(proj, replace(text, rx => s"\1[\"test\"]"; count = 1))
         return :migrated
     end
     endswith(text, "\n") || (text *= "\n")
@@ -5285,7 +5292,7 @@ end
 
 # --- managed floors in the package-owned test environments ------------------
 #
-# `test/Project.toml` and `test/ad/Project.toml` are seeded once, so a bound
+# `test/Project.toml` is seeded once, so a bound
 # the kit later raises never reaches an adopter that already has the file.
 # The floors below are ones the managed CI cannot run without, so they are
 # re-applied on every sync, and only ever raised.
@@ -5317,7 +5324,7 @@ end
 # relative paths rewritten. A bound it cannot read is left for the package.
 function _raise_env_floors!(target_dir::AbstractString)
     changed = String[]
-    for rel in ("test/Project.toml", "test/ad/Project.toml")
+    for rel in ("test/Project.toml",)
         path = _dest_path(target_dir, rel)
         isfile(path) || continue
         text = read(path, String)
@@ -5325,13 +5332,22 @@ function _raise_env_floors!(target_dir::AbstractString)
             rx = Regex("(?m)^(" * name * "[ \\t]*=[ \\t]*\")([^\"]*)(\")")
             # The `[deps]` line of the same name holds a UUID, which
             # `_compat_lowest` cannot read, so only `[compat]` is rewritten.
-            bound = string(floor.major, ".", floor.minor)
             text = replace(
                 text, rx => function (m)
                     mm = match(rx, m)
-                    lowest = _compat_lowest(String(something(mm.captures[2])))
+                    bound = String(something(mm.captures[2]))
+                    lowest = _compat_lowest(bound)
                     (lowest === nothing || lowest >= floor) && return String(m)
-                    return string(mm.captures[1], bound, mm.captures[3])
+                    # Keep any range that starts at or above the floor, so a
+                    # newer major the package admits is not dropped.
+                    kept = [
+                        strip(r) for r in split(bound, ',')
+                            if something(_compat_lowest(r), v"0") >= floor
+                    ]
+                    raised = join(
+                        vcat(string(floor.major, ".", floor.minor), kept), ", "
+                    )
+                    return string(mm.captures[1], raised, mm.captures[3])
                 end
             )
         end
@@ -6010,11 +6026,11 @@ end
 # `_detect_benchmark_history_parked` recovers the parked triggers. An explicit
 # keyword wins; with none, the committed value; with no file, the default.
 
-# The ecosystem floor, not the current release: the AD benchmark group loads
+# The Enzyme pin, not the current release: the AD benchmark group loads
 # Enzyme, whose reverse mode segfaults on Julia 1.13
 # (https://github.com/EnzymeAD/Enzyme.jl/issues/4153), which took the
 # `benchmark-history` job red. A resync keeps a version a package committed.
-const _BENCH_DEFAULT_JULIA = "1.12"
+const _BENCH_DEFAULT_JULIA = _AD_ENZYME_REVERSE_JULIA
 const _BENCH_DEFAULT_THREADS = 1
 const _BENCH_DEFAULT_ROUNDS = 2
 const _BENCH_DEFAULT_HISTORY_TAGS = 5
@@ -6627,7 +6643,7 @@ function _apply(
                         "so needs ", _JULIA_FLOOR, ": `[sources]` is silently ",
                         "ignored before 1.11, so those pins resolve from a ",
                         "registry instead. Set julia = \"",
-                        _JULIA_COMPAT_SOURCES, "\"."
+                        _JULIA_COMPAT, "\"."
                     )
                 )
             end
@@ -7034,7 +7050,7 @@ ignored before then. It defaults to `nothing`, detecting the state from the
 committed environments (any `[sources]` entry with a `url`, other than one on
 the kit itself), so a resync preserves an adopter's position rather than
 resetting it. On (or detected), a generated package is seeded at
-`julia = "$(_JULIA_COMPAT_SOURCES)"` and a `[compat]`/CI matrix reaching below
+`julia = "$(_JULIA_COMPAT)"` and a `[compat]`/CI matrix reaching below
 the floor is warned about; off, neither happens and the package is free to
 support $(_JULIA_COMPAT). The kit itself no longer needs the floor: it is
 registered, so managed environments bound it in `[compat]`. The
@@ -7353,7 +7369,7 @@ function _emit_package_skeleton(
         uuid::AbstractString, authors_array::AbstractString;
         unregistered_sources::Bool = false
     )
-    julia_compat = unregistered_sources ? _JULIA_COMPAT_SOURCES : _JULIA_COMPAT
+    julia_compat = _JULIA_COMPAT
     mkpath(joinpath(target_dir, "src"))
     proj = joinpath(target_dir, "Project.toml")
     write(
@@ -7424,10 +7440,9 @@ source module, so it works from an empty or non-existent directory.
   - `benchmarks` — forwarded to [`scaffold`](@ref): opt into the benchmark CI +
     suite + docs page. A fresh package has no benchmark workflows to detect, so
     this defaults to `false` (opt-out); pass `benchmarks = true` to enable.
-  - `unregistered_sources` — forwarded to [`scaffold`](@ref), and also seeds
-    the new `Project.toml`'s `[compat] julia`: `julia = "$(_JULIA_COMPAT)"` by
-    default, or `julia = "$(_JULIA_COMPAT_SOURCES)"` when `true`, because
-    `[sources]` is silently ignored below $(_JULIA_FLOOR). A fresh
+  - `unregistered_sources` — forwarded to [`scaffold`](@ref). The new
+    `Project.toml` is seeded with `julia = "$(_JULIA_COMPAT)"` either way,
+    since `[sources]` is silently ignored below $(_JULIA_FLOOR). A fresh
     package has no environments to detect a pin from, so this defaults to
     `false` rather than `nothing`.
 
