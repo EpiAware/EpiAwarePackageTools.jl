@@ -4965,6 +4965,47 @@
             end
         end
 
+        @testset "ad = true keeps docs (ADFixtures, Mooncake) out of the workspace (#639)" begin
+            mktempdir() do dir
+                _fake_pkg(dir; name = "Wombat")
+                res = scaffold(dir; ad = true)
+                @test res.workspace === :injected
+                proj = read(joinpath(dir, "Project.toml"), String)
+                @test occursin("projects = [\"test\"]", proj)
+                @test !occursin("\"docs\"", proj)
+                res2 = update(dir; ad = true)
+                @test res2.workspace === :preserved
+                @test read(joinpath(dir, "Project.toml"), String) == proj
+            end
+            # The retired `["test", "docs"]` default is narrowed on update,
+            # once; a package-extended list is left alone.
+            mktempdir() do dir
+                _fake_pkg(dir; name = "Wombat")
+                scaffold(dir; ad = false)
+                res = update(dir; ad = true)
+                @test res.workspace === :migrated
+                proj = read(joinpath(dir, "Project.toml"), String)
+                @test occursin("projects = [\"test\"]", proj)
+                @test update(dir; ad = true).workspace === :preserved
+            end
+            mktempdir() do dir
+                _fake_pkg(dir; name = "Wombat")
+                scaffold(dir; ad = false)
+                path = joinpath(dir, "Project.toml")
+                write(
+                    path,
+                    replace(
+                        read(path, String),
+                        "projects = [\"test\", \"docs\"]" =>
+                            "projects = [\"test\", \"docs\", \"bench\"]"
+                    )
+                )
+                before = read(path, String)
+                @test update(dir; ad = true).workspace === :preserved
+                @test read(path, String) == before
+            end
+        end
+
         @testset "benchmark CI workflows present, no comment env" begin
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")

@@ -5159,18 +5159,38 @@ end
 
 const WORKSPACE_PROJECTS = ["test", "docs"]
 
+# With `ad = true` the docs environment carries `ADFixtures`, and so every AD
+# backend (Mooncake, Enzyme, ...). `julia-buildpkg` resolves the whole root
+# workspace, so a docs-only backend that allows no pre-release Julia (Mooncake
+# on 1.14) made `test (pre)` unresolvable in every AD package. The docs
+# environment then resolves standalone, like the other isolated environments,
+# and the test job never sees its AD dependencies.
+_workspace_projects_for(ad::Bool) = ad ? ["test"] : WORKSPACE_PROJECTS
+
+_workspace_stanza(projects) =
+    "[workspace]\nprojects = [" *
+    join(("\"" * p * "\"" for p in projects), ", ") * "]\n"
+
 # Ensure the root Project.toml declares a `[workspace]` table. Returns
-# `:injected` when one was appended, `:preserved` when already present, or
-# `:skipped` when there is no Project.toml to amend.
-function _apply_workspace(target_dir::AbstractString)
+# `:injected` when one was appended, `:migrated` when a stanza holding the
+# retired `["test", "docs"]` default was narrowed for an `ad = true` package,
+# `:preserved` when already present, or `:skipped` when there is no
+# Project.toml to amend. Only that exact retired default is rewritten, so a
+# package that extended `projects` keeps its list.
+function _apply_workspace(target_dir::AbstractString; ad::Bool = false)
     proj = joinpath(target_dir, "Project.toml")
     isfile(proj) || return :skipped
     text = read(proj, String)
-    occursin(r"(?m)^\[workspace\]", text) && return :preserved
-    projects = join(("\"" * p * "\"" for p in WORKSPACE_PROJECTS), ", ")
-    stanza = "\n[workspace]\nprojects = [" * projects * "]\n"
+    if occursin(r"(?m)^\[workspace\]", text)
+        ad || return :preserved
+        _workspace_projects(proj) == WORKSPACE_PROJECTS || return :preserved
+        retired = _workspace_stanza(WORKSPACE_PROJECTS)
+        occursin(retired, text) || return :preserved
+        write(proj, replace(text, retired => _workspace_stanza(["test"])))
+        return :migrated
+    end
     endswith(text, "\n") || (text *= "\n")
-    write(proj, text * stanza)
+    write(proj, text * "\n" * _workspace_stanza(_workspace_projects_for(ad)))
     return :injected
 end
 
@@ -6427,7 +6447,7 @@ function _apply(
     # scaffold and update, and preserved thereafter. Any manifest on disk was
     # resolved under the layout the root Project.toml declared before this
     # call, so the stdlib scan above reads it under that same layout.
-    workspace_action = _apply_workspace(target_dir)
+    workspace_action = _apply_workspace(target_dir; ad)
     # A package's `[compat] julia` is package-owned, and the managed standard
     # no longer needs 1.11 of its own accord — so this fires only for a
     # package that declared `unregistered_sources`, where the pins it depends

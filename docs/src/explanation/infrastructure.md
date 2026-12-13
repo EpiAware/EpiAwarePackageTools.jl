@@ -68,6 +68,9 @@ An overridden file no longer receives kit fixes, so prefer the supported hooks w
 
 - `scaffold` with `force = true` ignores the marker, so a new package always starts fully managed.
 - Marker-delimited regions in package-owned files are refreshed on every sync regardless: the README badge block, the README standard sections, the `.gitignore` managed block, the `CLAUDE.md` standards block, and the `[workspace]` stanza in `Project.toml`.
+The stanza lists `test` and `docs`, or only `test` when `ad = true`.
+With AD enabled the docs environment holds `ADFixtures` and so every AD backend, and a docs-only backend that supports no pre-release Julia (Mooncake on 1.14) would make `test (pre)` unresolvable.
+The docs environment then resolves on its own, and `update` narrows the retired `["test", "docs"]` default once.
   Edit outside their markers instead.
   There is no region-level opt-out.
 - A retired path is deleted on sync even if it carries the marker.
