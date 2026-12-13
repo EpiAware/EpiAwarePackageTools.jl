@@ -5699,12 +5699,13 @@ end # @testitem "scaffold + update (logic)"
     end
 end
 
-@testitem "Julia 1.11 floor in the managed standard (#246)" begin
+@testitem "Julia floors in the managed standard (#246)" begin
     using Test
     using EpiAwarePackageTools
     using EpiAwarePackageTools: _JULIA_FLOOR, _JULIA_COMPAT,
         _JULIA_COMPAT_SOURCES, _JULIA_TEST_VERSIONS,
-        _JULIA_TEST_VERSIONS_SOURCES, _julia_test_versions,
+        _JULIA_TEST_VERSIONS_BELOW_FLOOR, _ECOSYSTEM_JULIA_FLOOR,
+        _julia_test_versions,
         _julia_compat_below_floor, _julia_versions_below_floor, update
 
     function _fake_pkg(dir; name = "Wombat", julia = nothing)
@@ -5719,43 +5720,53 @@ end
     end
     _p(dir, rel) = joinpath(dir, split(rel, '/')...)
 
-    @testset "the floor is 1.11 (where [sources] starts working)" begin
+    @testset "the floors" begin
         # `[sources]` is a Pkg 1.11 feature, silently ignored on 1.10. That is
-        # the whole reason for the floor, so pin it rather than let it drift.
+        # the reason for the `unregistered_sources` floor, so pin it.
         @test _JULIA_FLOOR == v"1.11"
-        # The default no longer imposes that floor on a consuming package: the
-        # kit is registered, so the standard pins nothing by git (#410/#361).
-        @test _JULIA_COMPAT == "1.10, 1.11, 1.12"
-        # A package that does still pin something unregistered keeps it.
-        @test _JULIA_COMPAT_SOURCES == "1.11, 1.12"
-        # And the same split for the CI matrix: the standard tests lts, unless
-        # the package's own git `[sources]` pins would be ignored there.
-        @test _JULIA_TEST_VERSIONS == "'[\"1\", \"lts\", \"pre\"]'"
-        @test _JULIA_TEST_VERSIONS_SOURCES == "'[\"1\", \"pre\"]'"
+        # The ecosystem floor is 1.12, where `[workspace]` loading starts.
+        @test _ECOSYSTEM_JULIA_FLOOR == v"1.12"
+        @test _JULIA_COMPAT == "1.12"
+        @test _JULIA_COMPAT_SOURCES == "1.12"
+        # No lts leg at the floor; lts stays for a package declaring lower.
+        @test _JULIA_TEST_VERSIONS == "'[\"1\", \"pre\"]'"
+        @test _JULIA_TEST_VERSIONS_BELOW_FLOOR == "'[\"1\", \"lts\", \"pre\"]'"
         @test _julia_test_versions(false) == _JULIA_TEST_VERSIONS
-        @test _julia_test_versions(true) == _JULIA_TEST_VERSIONS_SOURCES
+        @test _julia_test_versions(true) == _JULIA_TEST_VERSIONS
+        mktempdir() do dir
+            _fake_pkg(dir; julia = "1.10, 1.11, 1.12")
+            @test _julia_test_versions(false, dir) ==
+                _JULIA_TEST_VERSIONS_BELOW_FLOOR
+            # A pinned `[sources]` dependency still rules lts out.
+            @test _julia_test_versions(true, dir) == _JULIA_TEST_VERSIONS
+            _fake_pkg(dir; julia = "1.12")
+            @test _julia_test_versions(false, dir) == _JULIA_TEST_VERSIONS
+        end
     end
 
-    @testset "the test caller keeps the lts leg" begin
+    @testset "the test caller drops lts at the floor and keeps it below" begin
+        function vline(dir)
+            wf = read(_p(dir, ".github/workflows/test.yaml"), String)
+            # Asserted against the `julia_versions:` line itself, not the whole
+            # file: the block's own comment mentions the lts leg.
+            @test !occursin("{{JULIA_TEST_VERSIONS}}", wf)
+            return only(
+                filter(l -> occursin("julia_versions:", l), split(wf, '\n'))
+            )
+        end
         mktempdir() do dir
             _fake_pkg(dir)
             scaffold(dir)
-            wf = read(_p(dir, ".github/workflows/test.yaml"), String)
-            # The lts (1.10) leg runs `Pkg.test`, which develops the package
-            # under test itself, so `[sources]` being a Pkg 1.11 feature costs
-            # it nothing. The environments that do need the pin honoured are
-            # separate jobs on the current release, not legs of this matrix
-            # (#410).
-            #
-            # Asserted against the `julia_versions:` line itself, not the whole
-            # file: the block's own comment mentions the lts leg, and a naive
-            # `occursin("lts", wf)` would match that comment rather than the
-            # matrix — passing or failing for the wrong reason.
-            lines = split(wf, '\n')
-            vline = only(filter(l -> occursin("julia_versions:", l), lines))
-            @test occursin("[\"1\", \"lts\", \"pre\"]", vline)
-            # And no placeholder survives into the emitted workflow.
-            @test !occursin("{{JULIA_TEST_VERSIONS}}", wf)
+            @test occursin("[\"1\", \"pre\"]", vline(dir))
+            @test !occursin("lts", vline(dir))
+        end
+        mktempdir() do dir
+            _fake_pkg(dir; julia = "1.10, 1.11, 1.12")
+            scaffold(dir)
+            @test occursin("[\"1\", \"lts\", \"pre\"]", vline(dir))
+            # A package that named its own matrix keeps it on a resync.
+            update(dir)
+            @test occursin("[\"1\", \"lts\", \"pre\"]", vline(dir))
         end
     end
 
@@ -5825,13 +5836,11 @@ end
         end
     end
 
-    @testset "a generated package is seeded below the floor by default" begin
+    @testset "a generated package is seeded at the ecosystem floor" begin
         mktempdir() do dir
             scaffold_generate(dir, "Fresh"; authors = ["Ada Lovelace"])
             proj = read(joinpath(dir, "Project.toml"), String)
-            # 1.10 LTS is not dropped for a reason internal to the kit's own
-            # release process (#410).
-            @test occursin("julia = \"1.10, 1.11, 1.12\"", proj)
+            @test occursin("julia = \"1.12\"", proj)
         end
         # Unless the package declares it pins something unregistered.
         mktempdir() do dir
@@ -5840,7 +5849,7 @@ end
                 unregistered_sources = true
             )
             proj = read(joinpath(dir, "Project.toml"), String)
-            @test occursin("julia = \"1.11, 1.12\"", proj)
+            @test occursin("julia = \"1.12\"", proj)
             @test !occursin("1.10", proj)
         end
     end
@@ -7802,6 +7811,44 @@ end
         @test_throws TypeError scaffold_inputs(
             dir; ad_julia_versions = [1]
         )
+    end
+end
+
+@testitem "test environment floors are raised on a sync (#640)" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update, _compat_lowest
+
+    @test _compat_lowest("1") == v"1"
+    @test _compat_lowest("1.1, 1.2") == v"1.1"
+    @test _compat_lowest("^1.2.3") == v"1.2.3"
+    @test _compat_lowest("1, < 0.0.1") === nothing
+    @test _compat_lowest("f8b46487-2199") === nothing
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true)
+        path = joinpath(dir, "test", "Project.toml")
+        seeded = read(path, String)
+        @test occursin("TestItemRunner = \"1.3\"", seeded)
+        # An adopter that seeded a looser bound is raised, and told so.
+        loose = replace(seeded, "TestItemRunner = \"1.3\"" => "TestItemRunner = \"1\"")
+        write(path, loose)
+        res = update(dir)
+        @test "test/Project.toml" in replace.(res.updated, "\\" => "/") ||
+            any(endswith("test/Project.toml"), res.updated)
+        @test read(path, String) == seeded
+        # The `[deps]` UUID line is untouched, and a bound already at or
+        # above the floor is left alone.
+        write(path, replace(seeded, "TestItemRunner = \"1.3\"" => "TestItemRunner = \"1.4\""))
+        update(dir)
+        @test occursin("TestItemRunner = \"1.4\"", read(path, String))
+        @test occursin("TestItemRunner = \"f8b46487", read(path, String))
     end
 end
 
