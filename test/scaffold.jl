@@ -7866,6 +7866,56 @@ end
     end
 end
 
+@testitem "sync helpers handle absent and unreadable inputs" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: _preserve_env_extras, _without_julia_versions,
+        _target_julia_compat_lowest, _raise_env_floors!, _compat_lowest,
+        _caller_job_name, _CALLER_JOB
+
+    mktempdir() do dir
+        # No Project.toml, or no julia compat, means no lowest version.
+        @test _target_julia_compat_lowest(dir) === nothing
+        write(joinpath(dir, "Project.toml"), "name = \"X\"\n")
+        @test _target_julia_compat_lowest(dir) === nothing
+        write(joinpath(dir, "Project.toml"), "[compat]\njulia = \"1.10, 1.12\"\n")
+        @test _target_julia_compat_lowest(dir) == v"1.10"
+        # Nothing to raise without the environments.
+        @test isempty(_raise_env_floors!(dir))
+        mkpath(joinpath(dir, "test"))
+        write(
+            joinpath(dir, "test", "Project.toml"),
+            "[compat]\nTestItemRunner = \"^1.0\"\nOther = \"weird\"\n"
+        )
+        @test _raise_env_floors!(dir) == ["test/Project.toml"]
+        @test occursin("TestItemRunner = \"1.3\"", read(joinpath(dir, "test", "Project.toml"), String))
+        @test _compat_lowest("weird") === nothing
+    end
+
+    # A table the template does not render is appended with the package's
+    # entries, and a path that is not the JET environment is untouched.
+    mktempdir() do dir
+        jet = joinpath(dir, "test", "jet")
+        mkpath(jet)
+        path = joinpath(jet, "Project.toml")
+        write(path, "[deps]\nA = \"1\"\n\n[sources]\nB = {path = \"..\"}\n")
+        content = "[deps]\nA = \"1\"\n"
+        out = _preserve_env_extras(content, path)
+        @test occursin("[sources]\nB = {path = \"..\"}", out)
+        @test _preserve_env_extras(content, joinpath(dir, "Project.toml")) == content
+        @test _preserve_env_extras(content, joinpath(jet, "absent", "Project.toml")) == content
+    end
+
+    # A block with no `with:` or only Julia-version keys.
+    @test _without_julia_versions("") == ""
+    @test _without_julia_versions("    uses: x\n") == "    uses: x\n"
+    kept = _without_julia_versions(
+        "    with:\n      a: 1\n      julia_versions: '[\"1\"]'\n      julia-version: '1.12'\n"
+    )
+    @test occursin("a: 1", kept)
+    @test !occursin("julia", kept)
+end
+
 @testitem "test environment floors are raised on a sync (#640)" begin
     using Test
     using EpiAwarePackageTools
