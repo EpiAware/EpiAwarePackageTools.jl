@@ -195,6 +195,18 @@ Its `[compat] julia` is its own, and `update` seeds the matrix with `lts` when t
 A `julia_versions` value you committed is never changed.
 Raise `[compat] julia` to `"1.12"` and drop `lts` from `julia_versions` when you move to the floor.
 
+## Upgrading to 0.6
+
+Run `update(".")` and commit the result.
+It changes four things for you:
+
+- With `ad = true` the root `[workspace]` lists only `test`, so the docs environment resolves on its own.
+- `ad.yaml` gains an `ad-enzyme-reverse` job on Julia 1.12. Update any required status check on `ad / Enzyme reverse`.
+- `TestItemRunner` and `EpiAwarePackageTools` bounds in `test/`, `test/ad`, `docs/` and `benchmark/` are raised to `1.3` and `0.6`. The `0.6` bound resolves once 0.6.0 is registered.
+- The seeded test matrix is `["1.12", "1", "pre"]`.
+
+Do these yourself: set `julia = "1.12"` in `Project.toml`, drop `lts` from `julia_versions`, and set `benchmark_julia_version = "1.12"` if your benchmarks load Enzyme.
+
 ## Unregistered `[sources]` pins and the older Julia floor
 
 `[sources]` needs Julia 1.11.

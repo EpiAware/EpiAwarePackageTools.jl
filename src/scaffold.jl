@@ -703,18 +703,19 @@ const _ECOSYSTEM_JULIA_FLOOR = v"1.12"
 const _JULIA_COMPAT = "1.12"
 
 # The `julia_versions` matrix for the `tests.yml` caller at the ecosystem floor:
-# the current release and the pre-release. No `lts` leg, since lts (1.10) is
+# the floor itself (so it is tested), the current release and the pre-release.
+# No `lts` leg, since lts (1.10) is
 # below what the package declares, so it could not resolve.
 #
 # Seeded rather than managed (`_WITH_SEED_DEFAULT_KEYS`): which versions to
 # test is the package's call, so an adopter naming its own matrix
 # keeps it across a resync.
-const _JULIA_TEST_VERSIONS = "'[\"1\", \"pre\"]'"
+const _JULIA_TEST_VERSIONS = "'[\"1.12\", \"1\", \"pre\"]'"
 
 # The matrix for a package that still declares a Julia below the ecosystem
 # floor (an adopter not yet moved, with `[compat] julia` reaching 1.10): lts
 # stays, so what it declares is what it tests.
-const _JULIA_TEST_VERSIONS_BELOW_FLOOR = "'[\"1\", \"lts\", \"pre\"]'"
+const _JULIA_TEST_VERSIONS_BELOW_FLOOR = "'[\"1.12\", \"1\", \"lts\", \"pre\"]'"
 
 # The lowest Julia a target's root `[compat] julia` admits, or `nothing` when
 # it declares none (a package yet to be generated holds the floor).
@@ -5292,7 +5293,7 @@ end
 
 # --- managed floors in the package-owned test environments ------------------
 #
-# `test/Project.toml` is seeded once, so a bound
+# `test/Project.toml` and the other environments below are seeded once, so a bound
 # the kit later raises never reaches an adopter that already has the file.
 # The floors below are ones the managed CI cannot run without, so they are
 # re-applied on every sync, and only ever raised.
@@ -5300,7 +5301,21 @@ end
 # TestItemRunner before 1.3 depends on `Test.push_testset`, which Julia 1.13
 # removed, so the downgrade job (resolving the lowest admitted version) and
 # any 1.13 leg fail to run a single item.
-const _TEST_ENV_FLOORS = ("TestItemRunner" => v"1.3",)
+#
+# The kit itself is floored at the series that wrote the file, so a managed
+# environment never keeps a bound that resolves an older kit than the one
+# syncing it. That bound is only usable once the series is registered.
+_env_floors() = (
+    "TestItemRunner" => v"1.3",
+    KIT_NAME => VersionNumber(_kit_series()),
+)
+
+# The environments a sync raises floors in: the package-owned ones that carry
+# the managed dependencies.
+const _FLOOR_ENVS = (
+    "test/Project.toml", "test/ad/Project.toml", "docs/Project.toml",
+    "benchmark/Project.toml",
+)
 
 # The lowest version a `[compat]` bound admits, read the way
 # `_julia_compat_below_floor` reads one: the lowest of its comma-separated
@@ -5324,11 +5339,11 @@ end
 # relative paths rewritten. A bound it cannot read is left for the package.
 function _raise_env_floors!(target_dir::AbstractString)
     changed = String[]
-    for rel in ("test/Project.toml",)
+    for rel in _FLOOR_ENVS
         path = _dest_path(target_dir, rel)
         isfile(path) || continue
         text = read(path, String)
-        for (name, floor) in _TEST_ENV_FLOORS
+        for (name, floor) in _env_floors()
             rx = Regex("(?m)^(" * name * "[ \\t]*=[ \\t]*\")([^\"]*)(\")")
             # The `[deps]` line of the same name holds a UUID, which
             # `_compat_lowest` cannot read, so only `[compat]` is rewritten.

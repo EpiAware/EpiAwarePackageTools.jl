@@ -5737,8 +5737,8 @@ end
         @test _ECOSYSTEM_JULIA_FLOOR == v"1.12"
         @test _JULIA_COMPAT == "1.12"
         # No lts leg at the floor; lts stays for a package declaring lower.
-        @test _JULIA_TEST_VERSIONS == "'[\"1\", \"pre\"]'"
-        @test _JULIA_TEST_VERSIONS_BELOW_FLOOR == "'[\"1\", \"lts\", \"pre\"]'"
+        @test _JULIA_TEST_VERSIONS == "'[\"1.12\", \"1\", \"pre\"]'"
+        @test _JULIA_TEST_VERSIONS_BELOW_FLOOR == "'[\"1.12\", \"1\", \"lts\", \"pre\"]'"
         mktempdir() do dir
             @test _julia_test_versions(false, dir) == _JULIA_TEST_VERSIONS
             @test _julia_test_versions(true, dir) == _JULIA_TEST_VERSIONS
@@ -5768,16 +5768,16 @@ end
         mktempdir() do dir
             _fake_pkg(dir)
             scaffold(dir)
-            @test occursin("[\"1\", \"pre\"]", vline(dir))
+            @test occursin("[\"1.12\", \"1\", \"pre\"]", vline(dir))
             @test !occursin("lts", vline(dir))
         end
         mktempdir() do dir
             _fake_pkg(dir; julia = "1.10, 1.11, 1.12")
             scaffold(dir)
-            @test occursin("[\"1\", \"lts\", \"pre\"]", vline(dir))
+            @test occursin("[\"1.12\", \"1\", \"lts\", \"pre\"]", vline(dir))
             # A package that named its own matrix keeps it on a resync.
             update(dir)
-            @test occursin("[\"1\", \"lts\", \"pre\"]", vline(dir))
+            @test occursin("[\"1.12\", \"1\", \"lts\", \"pre\"]", vline(dir))
         end
     end
 
@@ -5791,7 +5791,7 @@ end
             # Its git `[sources]` pins are silently ignored on 1.10, so the leg
             # would resolve a registry instead. Seeding it would contradict the
             # warning `_julia_versions_below_floor` raises for exactly that leg.
-            @test occursin("[\"1\", \"pre\"]", vline)
+            @test occursin("[\"1.12\", \"1\", \"pre\"]", vline)
             @test !occursin("lts", vline)
         end
     end
@@ -7854,6 +7854,13 @@ end
         @test "test/Project.toml" in replace.(res.updated, "\\" => "/") ||
             any(endswith("test/Project.toml"), res.updated)
         @test read(path, String) == seeded
+        # The kit bound is raised to the series that syncs the file, in each
+        # environment that carries one.
+        kit = EpiAwarePackageTools.KIT_COMPAT
+        @test occursin("EpiAwarePackageTools = \"$kit\"", seeded)
+        write(path, replace(seeded, "EpiAwarePackageTools = \"$kit\"" => "EpiAwarePackageTools = \"0.5.3\""))
+        res = update(dir)
+        @test occursin("EpiAwarePackageTools = \"$kit\"", read(path, String))
         # A newer major the package admits survives the raise.
         write(path, replace(seeded, "TestItemRunner = \"1.3\"" => "TestItemRunner = \"1, 2\""))
         update(dir)

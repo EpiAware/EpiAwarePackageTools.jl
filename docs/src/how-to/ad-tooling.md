@@ -145,22 +145,22 @@ The check names of these legs change from `ad / Enzyme reverse` to `ad-enzyme-re
 
 ```julia
 using EpiAwarePackageTools
-update("."; ad_julia_versions = ["1", "lts"])
+update("."; ad_julia_versions = ["1", "1.12"])
 ```
 
 ::: details Details and an alternative
 
 The value is written as `julia_versions` in the caller's `with:` block and kept by later syncs.
 Coverage is uploaded from the first listed version only, so each per-backend flag gets one report.
-With more than one version, each job name ends with the version, for example `ForwardDiff (Julia lts)`.
+With more than one version, each job name ends with the version, for example `ForwardDiff (Julia 1.12)`.
 
 Alternatively, add a second caller of your own beside the managed `ad.yaml`, which syncs leave alone.
 Turn coverage off in it, so each flag still gets one report.
 Copy `backends` from the managed `ad.yaml`.
 
 ```yaml
-# .github/workflows/ad-lts.yaml
-name: AD (Julia LTS)
+# .github/workflows/ad-112.yaml
+name: AD (Julia 1.12)
 
 on:
   push:
@@ -172,7 +172,7 @@ jobs:
     uses: EpiAware/.github/.github/workflows/ad.yml@24fcf1ef918d135df4a0675f57db15f6d572fd66
     with:
       backends: '...'
-      julia-version: 'lts'
+      julia-version: '1.12'
       coverage: false
 ```
 
