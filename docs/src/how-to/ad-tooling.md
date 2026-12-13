@@ -133,7 +133,12 @@ Check first whether the job is slow or hanging, since a higher cap only stops it
 
 ### Running the backends on another Julia version
 
-The backends run on Julia `1`.
+The backends run on Julia `1`, except the Enzyme reverse backends, which run on Julia 1.12.
+Enzyme reverse segfaults in LLVM on Julia 1.13 ([Enzyme.jl#4153](https://github.com/EnzymeAD/Enzyme.jl/issues/4153)).
+The managed `ad.yaml` calls the reusable a second time for them, as the job `ad-enzyme-reverse`.
+Drop the pin once Enzyme or Julia fixes it.
+Enzyme forward and every other backend stay on the current release.
+
 `ad_julia_versions` runs each backend on each listed version.
 
 ```julia

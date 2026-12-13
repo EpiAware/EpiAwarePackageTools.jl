@@ -1605,7 +1605,14 @@ function scaffold_inputs(
         DOI = resolved_doi, ZENODO_BADGE = resolved_zenodo,
         TUTORIALS_SUBDIR = tutorials_subdir, AD_BUILD_COUNT = ad_build_count,
         AD_CODECOV_FLAGS = _ad_codecov_flags(target_dir, ad_bs),
-        AD_BACKENDS_JSON = _ad_backends_json(ad_bs),
+        AD_BACKENDS_JSON = _ad_backends_json(_ad_main_backends(ad_bs)),
+        AD_ENZYME_JOB = _ad_enzyme_job(
+            ad_bs,
+            string(
+                _ad_shards_line(ad_shard_map), _ad_timeout_line(ad_timeout),
+                _julia_threads_line(ad_julia_threads)
+            )
+        ),
         AD_BACKEND_PACKAGES = _ad_backend_packages(ad_bs),
         AD_BACKEND_DEPS = _ad_backend_deps(ad_bs),
         AD_ADTYPES_IMPORTS = _ad_adtypes_imports(ad_bs),
@@ -2222,28 +2229,43 @@ function _preserve_caller_with_inputs(
     )
     occursin(_CALLER_JOB, content) || return content
     isfile(dest) || return content
-    existing = Dict{String, String}()
-    for m in eachmatch(_CALLER_JOB, read(dest, String))
+    # Keyed by reusable and job, so two jobs calling the same reusable (the
+    # AD caller's pinned Enzyme job) each keep their own block.
+    existing = Dict{Tuple{String, String}, String}()
+    committed = read(dest, String)
+    for m in eachmatch(_CALLER_JOB, committed)
         block = String(something(m.captures[3], ""))
         isempty(block) && continue
-        existing[String(something(m.captures[2]))] = block
+        existing[(String(something(m.captures[2])), _caller_job_name(committed, m))] =
+            block
     end
     isempty(existing) && return content
-    return replace(
-        content,
-        _CALLER_JOB => function (s)
-            m = match(_CALLER_JOB, s)
-            m === nothing && return String(s)
-            prefix = String(something(m.captures[1]))
-            workflow = String(something(m.captures[2]))
-            seed = String(something(m.captures[3], ""))
-            suffix = String(something(m.captures[5]))
-            kept = get(existing, workflow, "")
-            replacement = isempty(kept) ? seed :
-                _merge_with_blocks(seed, kept, workflow)
-            return prefix * replacement * suffix
-        end
-    )
+    out = IOBuffer()
+    last = 1
+    for m in eachmatch(_CALLER_JOB, content)
+        write(out, SubString(content, last, m.offset - 1))
+        prefix = String(something(m.captures[1]))
+        workflow = String(something(m.captures[2]))
+        seed = String(something(m.captures[3], ""))
+        suffix = String(something(m.captures[5]))
+        kept = get(existing, (workflow, _caller_job_name(content, m)), "")
+        replacement = isempty(kept) ? seed :
+            _merge_with_blocks(seed, kept, workflow)
+        write(out, prefix, replacement, suffix)
+        last = m.offset + ncodeunits(m.match)
+    end
+    write(out, SubString(content, last))
+    return String(take!(out))
+end
+
+# The job a `_CALLER_JOB` match belongs to: the nearest `^  <name>:` line
+# before it, found by a plain backward scan (see `_LOCAL_CALLER_JOB`).
+function _caller_job_name(text::AbstractString, m::RegexMatch)
+    job = ""
+    for jm in eachmatch(_JOB_NAME_LINE, SubString(text, 1, m.offset - 1))
+        job = String(something(jm.captures[1]))
+    end
+    return job
 end
 
 """
@@ -2500,6 +2522,9 @@ function _detect_ad_backends(target_dir::AbstractString)
             m.captures[1] in valid && push!(tags, String(something(m.captures[1])))
         end
     end
+    # The catalogue's order, whichever job a backend sits in.
+    order = Dict(b.tag => i for (i, b) in enumerate(_AD_BACKENDS))
+    sort!(unique!(tags); by = t -> order[t])
     return isempty(tags) ? nothing : tags
 end
 
@@ -2589,6 +2614,49 @@ function _ad_backends_json(bs = _ad_default_backends())
         ) for b in bs
     ]
     return "[" * join(entries, ",") * "]"
+end
+
+# The Julia version the Enzyme reverse backends run on. Enzyme's reverse-mode
+# compilation segfaults in LLVM 20 (`ADCEPass`, an `!invariant.group` load
+# taken from another function) on Julia 1.13, which ships it; Julia 1.12 is
+# unaffected. Tracking: https://github.com/EnzymeAD/Enzyme.jl/issues/4153.
+# Drop the pin once an Enzyme release or a Julia 1.13 patch fixes it. Only the
+# reverse backends move, so forward mode and every other backend still test
+# the current release.
+const _AD_ENZYME_REVERSE_JULIA = "1.12"
+
+_ad_enzyme_reverse(b) = startswith(b.tag, "enzyme_reverse")
+
+# The backends the `ad` job keeps: all of them, less the pinned ones that
+# `_ad_enzyme_job` moves to a job of their own.
+function _ad_main_backends(bs)
+    main = [b for b in bs if !_ad_enzyme_reverse(b)]
+    return isempty(main) ? bs : main
+end
+
+# The AD caller jobs after the first (`ad`): one more reusable call for the
+# pinned Enzyme reverse backends, empty when none is selected. The reusable
+# takes one Julia version per call, so a per-backend version is a second job.
+# Built with the seed ref, which `_preserve_reusable_refs` overwrites with the
+# destination's Dependabot-bumped ref, like the `downgrade-compat` job.
+function _ad_enzyme_job(bs, extra_lines::AbstractString)
+    pinned = [b for b in bs if _ad_enzyme_reverse(b)]
+    # With nothing else selected the one `ad` job keeps them, on the
+    # package's own versions, rather than leaving it with an empty matrix.
+    (isempty(pinned) || length(pinned) == length(bs)) && return ""
+    return string(
+        "\n\n  # Enzyme reverse segfaults on Julia 1.13 (LLVM 20 ADCE); see\n",
+        "  # https://github.com/EnzymeAD/Enzyme.jl/issues/4153.\n",
+        "  ad-enzyme-reverse:\n",
+        "    uses: ", WORKFLOWS_ORG, "/.github/.github/workflows/ad.yml@",
+        _seed_ref("ad.yml"), "\n",
+        "    with:\n",
+        "      backends: '", _ad_backends_json(pinned), "'\n",
+        extra_lines,
+        "      julia-version: '", _AD_ENZYME_REVERSE_JULIA, "'\n",
+        "    secrets:\n",
+        "      CODECOV_TOKEN: \${{ secrets.CODECOV_TOKEN }}"
+    )
 end
 
 # The packages the scaffolded `test/ad/setup.jl` `using` line loads, derived
@@ -5862,7 +5930,11 @@ end
 # `_detect_benchmark_history_parked` recovers the parked triggers. An explicit
 # keyword wins; with none, the committed value; with no file, the default.
 
-const _BENCH_DEFAULT_JULIA = "1"
+# The ecosystem floor, not the current release: the AD benchmark group loads
+# Enzyme, whose reverse mode segfaults on Julia 1.13
+# (https://github.com/EnzymeAD/Enzyme.jl/issues/4153), which took the
+# `benchmark-history` job red. A resync keeps a version a package committed.
+const _BENCH_DEFAULT_JULIA = "1.12"
 const _BENCH_DEFAULT_THREADS = 1
 const _BENCH_DEFAULT_ROUNDS = 2
 const _BENCH_DEFAULT_HISTORY_TAGS = 5

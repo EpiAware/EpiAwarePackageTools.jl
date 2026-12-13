@@ -84,7 +84,7 @@ end
         mktempdir() do dir
             scaffold(fake_pkg(dir); benchmarks = true)
             pr = rd(dir, "benchmark.yaml")
-            @test occursin("BENCHMARK_JULIA_VERSION: '1'", pr)
+            @test occursin("BENCHMARK_JULIA_VERSION: '1.12'", pr)
             @test occursin("JULIA_NUM_THREADS: '1'", pr)
             @test occursin("BENCHMARK_ROUNDS: 2", pr)
             @test occursin("min_merge", pr)
@@ -93,7 +93,7 @@ end
             @test occursin("fromJSON", pr)
             @test occursin("benchmark-comparison", pr)
             hist = rd(dir, "benchmark-history.yaml")
-            @test occursin("BENCHMARK_JULIA_VERSION: '1'", hist)
+            @test occursin("BENCHMARK_JULIA_VERSION: '1.12'", hist)
             @test occursin("JULIA_NUM_THREADS: '1'", hist)
             @test occursin("BENCHMARK_HISTORY_TAGS: 5", hist)
             before = pr
