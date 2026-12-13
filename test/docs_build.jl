@@ -3771,6 +3771,12 @@ end
     end
 
     @testset "real DocumenterVitepress .documenter/ output strips all HTML/Vue tags outside code" begin
+        # `@docs` blocks resolve `EpiAwarePackageTools.…` in `Main`, which a
+        # TestItemRunner sandbox does not populate. Bind it as `run_doctests`
+        # does, only when absent, so the docstrings are found whatever ran
+        # before this item.
+        isdefined(Main, :EpiAwarePackageTools) ||
+            Core.eval(Main, :(const EpiAwarePackageTools = $EpiAwarePackageTools))
         mktempdir() do raw_dir
             # Resolve macOS `/var` -> `/private/var` symlink so DocumenterVitepress's
             # `relpath(page.build, builddir)` sees a single canonical root.
