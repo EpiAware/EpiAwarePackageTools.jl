@@ -255,7 +255,7 @@
 
     @testset "QA helpers" begin
         @testset "test_docstring_format passes a conforming module" begin
-            test_docstring_format(_Conforming)
+            @test !check_flags(() -> test_docstring_format(_Conforming))
         end
 
         @testset "test_docstring_format flags a non-conforming module" begin
@@ -266,7 +266,7 @@
 
         @testset "test_docstring_format example rule" begin
             # A plain julia fence in an Examples section counts.
-            test_docstring_format(_ExPlain)
+            @test !check_flags(() -> test_docstring_format(_ExPlain))
             # `@example` never expands in a docstring, so it is flagged.
             @test check_flags(() -> test_docstring_format(_ExAtExample))
             # A fence outside an Examples section does not count.
@@ -274,7 +274,9 @@
             # A fence under a later heading does not count either.
             @test check_flags(() -> test_docstring_format(_ExLaterHeading))
             # Dropping the requirement drops the flag too.
-            test_docstring_format(_ExAtExample; require_examples = false)
+            @test !check_flags(
+                () -> test_docstring_format(_ExAtExample; require_examples = false)
+            )
         end
 
         @testset "test_docstring_format exemptions name a family" begin
@@ -289,8 +291,12 @@
             @test _name_exempt(:plot_x, r"^plot_")
             @test !_name_exempt(:g, "f")
             # An exempt symbol skips only the named requirement.
-            test_docstring_format(_ExAtExample; examples_exempt = (:f,))
-            test_docstring_format(_ExAtExample; examples_exempt = (r"^f$",))
+            @test !check_flags(
+                () -> test_docstring_format(_ExAtExample; examples_exempt = (:f,))
+            )
+            @test !check_flags(
+                () -> test_docstring_format(_ExAtExample; examples_exempt = (r"^f$",))
+            )
             @test check_flags(
                 () -> test_docstring_format(_ExAtExample; examples_exempt = (:g,))
             )
@@ -420,6 +426,20 @@
             )
             doc = EpiAwarePackageTools._docstring_content(reexporter, :thing)
             @test occursin("re-exporter documents", doc)
+        end
+
+        @testset "_docstring_content follows a const alias" begin
+            owner = Module(:_KitAliasOwner)
+            Core.eval(
+                owner, quote
+                    "A function documented where it is defined."
+                    original() = 1
+                end
+            )
+            aliaser = Module(:_KitAliaser)
+            Core.eval(aliaser, :(const copy_of_original = $(owner.original)))
+            doc = EpiAwarePackageTools._docstring_content(aliaser, :copy_of_original)
+            @test occursin("documented where it is defined", doc)
         end
 
         @testset "_docstring_content joins interpolated fragments" begin
@@ -741,9 +761,11 @@
             # freshly-`scaffold_generate`d package with no README yet); the function
             # returns early with `nothing` rather than a testset.
             mktempdir() do dir
-                @test test_readme_sections(
-                    joinpath(dir, "no-such-readme.md")
-                ) === nothing
+                r = Ref{Any}(missing)
+                @test !check_flags(
+                    () -> (r[] = test_readme_sections(joinpath(dir, "no-such-readme.md")))
+                )
+                @test r[] === nothing
             end
 
             # A Related packages section is required, in the slot after Getting
@@ -873,9 +895,11 @@
 
             # A missing README skips rather than erroring.
             mktempdir() do dir
-                @test test_readme_placeholders(
-                    joinpath(dir, "no-such-readme.md")
-                ) === nothing
+                r = Ref{Any}(missing)
+                @test !check_flags(
+                    () -> (r[] = test_readme_placeholders(joinpath(dir, "no-such-readme.md")))
+                )
+                @test r[] === nothing
             end
         end
 
@@ -1110,9 +1134,11 @@
 
             # A missing README skips rather than erroring.
             mktempdir() do dir
-                @test test_readme_prose(
-                    joinpath(dir, "no-such-readme.md")
-                ) === nothing
+                r = Ref{Any}(missing)
+                @test !check_flags(
+                    () -> (r[] = test_readme_prose(joinpath(dir, "no-such-readme.md")))
+                )
+                @test r[] === nothing
             end
         end
 
@@ -1270,9 +1296,11 @@
 
             # A missing README skips rather than erroring.
             mktempdir() do dir
-                @test test_readme_bullets(
-                    joinpath(dir, "no-such-readme.md")
-                ) === nothing
+                r = Ref{Any}(missing)
+                @test !check_flags(
+                    () -> (r[] = test_readme_bullets(joinpath(dir, "no-such-readme.md")))
+                )
+                @test r[] === nothing
             end
         end
 
@@ -1309,8 +1337,11 @@
         end
 
         @testset "test_formatting skips missing dirs" begin
-            res = test_formatting([joinpath(tempdir(), "does-not-exist-xyz")])
-            @test res isa Test.AbstractTestSet
+            res = Ref{Any}(nothing)
+            @test !check_flags(
+                () -> (res[] = test_formatting([joinpath(tempdir(), "does-not-exist-xyz")]))
+            )
+            @test res[] isa Test.AbstractTestSet
         end
 
         @testset "test_formatting env mode runs a subprocess runner" begin
@@ -1647,7 +1678,9 @@
                 # inside the `@testset` body (same idiom as
                 # `test_readme_sections`'s missing-README skip), so the
                 # function returns `nothing`, not a testset.
-                @test test_jet(EpiAwarePackageTools) === nothing
+                r = Ref{Any}(missing)
+                @test !check_flags(() -> (r[] = test_jet(EpiAwarePackageTools)))
+                @test r[] === nothing
             end
         end
 
@@ -1661,19 +1694,23 @@
             # A name that does not resolve in the module (`getfield` throws)
             # is skipped rather than erroring, for both the type and the
             # function check.
-            EpiAwarePackageTools._check_type_docstring(
-                _Conforming, :NoSuchBinding123; require_field_docs = true
-            )
-            EpiAwarePackageTools._check_func_docstring(
-                _Conforming, :NoSuchBinding123; exported_only_examples = true,
-                require_arg_sections = true, require_examples = true
-            )
+            @test !check_flags() do
+                EpiAwarePackageTools._check_type_docstring(
+                    _Conforming, :NoSuchBinding123; require_field_docs = true
+                )
+                EpiAwarePackageTools._check_func_docstring(
+                    _Conforming, :NoSuchBinding123; exported_only_examples = true,
+                    require_arg_sections = true, require_examples = true
+                )
+            end
 
             # A type whose docstring is too short to count as "meaningful"
             # is skipped too.
-            EpiAwarePackageTools._check_type_docstring(
-                _ShortDoc, :Thingy; require_field_docs = true
-            )
+            @test !check_flags() do
+                EpiAwarePackageTools._check_type_docstring(
+                    _ShortDoc, :Thingy; require_field_docs = true
+                )
+            end
             # With `require_docstrings` the same name fails instead of
             # skipping, for a type and for a function.
             @test check_flags() do
