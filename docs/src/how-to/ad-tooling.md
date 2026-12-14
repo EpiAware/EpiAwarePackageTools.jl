@@ -155,6 +155,14 @@ Check first whether the job is slow or hanging, since a higher cap only stops it
 
 :::
 
+### Strict and runtime-activity Enzyme
+
+The default backend set uses plain `Enzyme.Forward` and `Enzyme.Reverse`, so a bug in Enzyme's activity analysis fails the harness instead of reaching users.
+`enzyme_forward_runtime` and `enzyme_reverse_runtime` wrap the mode in `Enzyme.set_runtime_activity`, and are off by default.
+Do not wrap a strict row in `set_runtime_activity` inside the registry.
+A package that needs runtime activity lists the `*_runtime` backends in `ad_backends`, keeps the strict rows, and gives the strict failures a reason in `backend_broken_scenarios()`.
+The support table shows each variant on its own row.
+
 ### Running the backends on another Julia version
 
 The backends run on Julia `1`, except the Enzyme reverse backends, which run on Julia 1.12.
