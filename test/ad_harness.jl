@@ -188,6 +188,42 @@
         # A registry that names its loadable backends accepts them.
         named = merge(gone, (backend_names = () -> ["ForwardDiff", "Nope"],))
         @test failures(() -> test_ad_broken_reasons(named)) == 2
+        # A workflow pin on Enzyme reverse is reported as an open failure.
+        mktempdir() do repo
+            wf = joinpath(repo, ".github", "workflows")
+            mkpath(wf)
+            mkpath(joinpath(repo, "test", "ad"))
+            write(
+                joinpath(wf, "ad.yaml"),
+                "jobs:\n  ad:\n    uses: x\n\n  ad-enzyme-reverse:\n    with:\n      julia-version: '1.12'\n"
+            )
+            sub = joinpath(repo, "test", "ad")
+            pbuf = IOBuffer()
+            @test EpiAwarePackageTools.report_ad_open_failures(
+                reg, "Enzyme reverse"; io = pbuf, start = sub
+            ) == 1
+            @test occursin("pinned to 1.12 in ad.yaml", String(take!(pbuf)))
+            # Double-quoted and bare pins are read as well.
+            for lit in ("\"1.11\"", "1.11")
+                write(
+                    joinpath(wf, "ad.yaml"),
+                    "jobs:\n  ad-enzyme-reverse:\n    with:\n      julia-version: $lit\n"
+                )
+                @test EpiAwarePackageTools._workflow_enzyme_pin(sub) == "1.11"
+            end
+            write(
+                joinpath(wf, "ad.yaml"),
+                "jobs:\n  ad:\n    uses: x\n\n  ad-enzyme-reverse:\n    with:\n      julia-version: '1.12'\n"
+            )
+            # Other backends, and a package with no pin, report nothing.
+            @test EpiAwarePackageTools.report_ad_open_failures(
+                reg, "ForwardDiff"; io = pbuf, start = sub
+            ) == 0
+            write(joinpath(wf, "ad.yaml"), "jobs:\n  ad:\n    uses: x\n")
+            @test EpiAwarePackageTools.report_ad_open_failures(
+                reg, "Enzyme reverse"; io = pbuf, start = sub
+            ) == 0
+        end
         # A plain registry has none, and reports none.
         @test EpiAwarePackageTools.report_ad_open_failures(reg, "ForwardDiff"; io = buf) == 0
     end
