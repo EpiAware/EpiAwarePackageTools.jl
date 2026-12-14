@@ -2897,12 +2897,12 @@ function _detect_push_branches(target_dir::AbstractString)
     head = r"(?m)^  push:\n(?:    (?!branches:)[^\n]*\n)*?    branches:"
     m = match(Regex(head.pattern * raw" *\[([^\]\n]*)\]"), text)
     raw = if m !== nothing
-        split(m.captures[1], ',')
+        split(something(m.captures[1]), ',')
     else
         # The block form older releases wrote: one `- name` line per branch.
         b = match(Regex(head.pattern * raw"[ \t]*\n((?:      - .*\n)+)"), text)
         b === nothing && return nothing
-        split(b.captures[1], '\n')
+        split(something(b.captures[1]), '\n')
     end
     names = String[
         strip(strip(replace(x, r"^\s*-\s*" => "", r"\s+#.*$" => "")), ['\'', '"'])
