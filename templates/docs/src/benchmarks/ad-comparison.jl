@@ -369,8 +369,9 @@ Above it, switch to a reverse-mode backend through the sampler's `adtype`.
 For example, use `sample(model, NUTS(; adtype = AutoMooncake()), 1000)`.
 The surest choice is to benchmark the backends on your own model.
 
-Where the registry enables Enzyme, the standard configuration defers per-value activity decisions to runtime.
-It is set as follows.
+Where the registry enables Enzyme, the standard rows use plain `Enzyme.Forward` and `Enzyme.Reverse`, with no runtime activity.
+Runtime activity defers per-value activity decisions to runtime, which hides activity bugs that users on plain `AutoEnzyme` then hit.
+A package that needs it lists the `*_runtime` backend beside the strict one, with the reason in its broken or skip entry.
 
 ```julia
 using ADTypes, Enzyme
