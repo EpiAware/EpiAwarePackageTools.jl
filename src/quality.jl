@@ -1538,10 +1538,11 @@ end
 
 # --- development history in comments and release-note files -----------------
 
-# Ways a comment names an issue or pull request: a bare `#123` (or
-# `Org/Repo#123`), `GH-123`, an issues/pull URL, or the words "issue 123" /
-# "PR 123". An `&#123;` HTML entity and a `#` inside a string are not
-# references; `_comment_text` drops strings first.
+# Ways a comment names an issue or pull request: a hash followed by digits
+# (bare, or after a repository name), a `GH-` prefix, an issues or pull URL, or
+# the word issue or PR followed by a number. An HTML entity such as an
+# ampersand, hash and digits is not a reference, and a `#` inside a string is
+# dropped by `_comment_text` first.
 const _HISTORY_REFERENCE = [
     r"(?<![&\w])#\d+\b",
     r"\w#\d+\b",
@@ -1567,8 +1568,9 @@ Assert no source comment names an issue or pull request.
 
 A comment says what is true now. The discussion that led to it is in the
 commit and the pull request, and a second copy in the source is the one that
-goes stale. This flags `#123`, `Org/Repo#123`, `GH-123`, issue and pull URLs,
-and "issue 123" or "PR 123" in a `#` comment of any `.jl` file under `dirs`
+goes stale. This flags a hash and digits (bare or after a repository name), a
+`GH-` prefix, issue and pull URLs, and the words issue or PR followed by a
+number, in a `#` comment of any `.jl` file under `dirs`
 of the package at `root`.
 
 # Keyword Arguments

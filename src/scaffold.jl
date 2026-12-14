@@ -2762,7 +2762,8 @@ end
 # The Julia version the Enzyme reverse backends run on. Enzyme's reverse-mode
 # compilation segfaults in LLVM 20 (`ADCEPass`, an `!invariant.group` load
 # taken from another function) on Julia 1.13, which ships it; Julia 1.12 is
-# unaffected. Tracking: https://github.com/EnzymeAD/Enzyme.jl/issues/4153.
+# unaffected. The upstream report is in EnzymeAD/Enzyme.jl, found by its
+# title (`!invariant.group` load taken from another function).
 # Drop the pin once an Enzyme release or a Julia 1.13 patch fixes it. Only the
 # reverse backends move, so forward mode and every other backend still test
 # the current release.
@@ -6158,7 +6159,7 @@ end
 
 # The Enzyme pin, not the current release: the AD benchmark group loads
 # Enzyme, whose reverse mode segfaults on Julia 1.13
-# (https://github.com/EnzymeAD/Enzyme.jl/issues/4153), which took the
+# (the upstream Enzyme.jl report named at the pin in `_AD_ENZYME_REVERSE_JULIA`), which took the
 # `benchmark-history` job red. A resync keeps a version a package committed.
 const _BENCH_DEFAULT_JULIA = _AD_ENZYME_REVERSE_JULIA
 const _BENCH_DEFAULT_THREADS = 1
