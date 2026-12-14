@@ -20,7 +20,7 @@ inputs:
       fails with replaceActorsForAssignable. Defaults to the reviewer handle,
       or empty when none was configured.
     required: false
-    default: ''
+    default: 'seabbs'
 outputs:
   old-version:
     description: 'The previous version'
