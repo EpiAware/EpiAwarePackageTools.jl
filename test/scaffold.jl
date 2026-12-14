@@ -8954,7 +8954,8 @@ end
                 "authors = [\"Ada Lovelace\"]\n\n[compat]\njulia = \"1.12\"\n"
         )
         doc = joinpath(dir, ".github", "workflows", "document.yaml")
-        scaffold(dir)
+        # Unpinned Enzyme reverse leaves the docs on the reusable's default.
+        scaffold(dir; ad_enzyme_reverse_julia = false)
         @test !occursin("julia_version", read(doc, String))
         # An explicit version is written and survives a bare resync.
         update(dir; docs_julia_version = "1.12")
@@ -8973,5 +8974,53 @@ end
         )
         update(dir)
         @test occursin("      julia_version: '1.14'\n", read(doc, String))
+    end
+end
+
+@testitem "benchmark and docs builds follow the Enzyme reverse pin" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    function fresh(dir)
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        return joinpath(dir, ".github", "workflows")
+    end
+
+    mktempdir() do dir
+        wf = fresh(dir)
+        scaffold(dir; benchmarks = true)
+        doc = joinpath(wf, "document.yaml")
+        bench = joinpath(wf, "benchmark.yaml")
+        # A new package already runs both on the pin.
+        @test occursin("julia_version: '1.12'", read(doc, String))
+        @test occursin("BENCHMARK_JULIA_VERSION: '1.12'", read(bench, String))
+        # A workflow still on the previous kit default moves to the pin.
+        write(doc, replace(read(doc, String), "      julia_version: '1.12'\n" => ""))
+        write(bench, replace(read(bench, String), "BENCHMARK_JULIA_VERSION: '1.12'" => "BENCHMARK_JULIA_VERSION: '1'"))
+        update(dir)
+        @test occursin("julia_version: '1.12'", read(doc, String))
+        @test occursin("BENCHMARK_JULIA_VERSION: '1.12'", read(bench, String))
+        # Another committed value is the package's own and stays.
+        write(bench, replace(read(bench, String), "BENCHMARK_JULIA_VERSION: '1.12'" => "BENCHMARK_JULIA_VERSION: '1.11'"))
+        update(dir)
+        @test occursin("BENCHMARK_JULIA_VERSION: '1.11'", read(bench, String))
+        update(dir)
+        @test count("julia_version", read(doc, String)) == 1
+    end
+
+    # A package running Enzyme reverse unpinned has no pin to follow.
+    mktempdir() do dir
+        wf = fresh(dir)
+        scaffold(dir; benchmarks = true, ad_enzyme_reverse_julia = false)
+        doc = joinpath(wf, "document.yaml")
+        @test !occursin("julia_version", read(doc, String))
+        update(dir)
+        @test !occursin("julia_version", read(doc, String))
     end
 end
