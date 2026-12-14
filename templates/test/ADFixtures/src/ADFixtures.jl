@@ -19,7 +19,7 @@ import {{AD_BACKEND_PACKAGES}}
 using {{PACKAGE}}
 
 export scenarios, backends, broken_scenario_names,
-    backend_broken_scenarios, backend_skip_scenarios
+    backend_broken_scenarios, backend_skip_scenarios, reference_skip_scenarios
 
 # ForwardDiff reference gradient for a scenario function.
 function _reference(f, θ, contexts)
@@ -68,13 +68,30 @@ function backends()
     ]
 end
 
-"Scenario names broken on every backend."
-broken_scenario_names() = String[]
+"""
+Scenarios broken on every backend, as `name => reason`.
 
-"Per-backend broken scenario names (`Dict{String, Set{String}}`)."
-backend_broken_scenarios() = Dict{String, Set{String}}()
+Every entry states its cause, and a scenario that starts passing fails the
+suite until it is removed from here.
+"""
+broken_scenario_names() = Dict{String, String}()
 
-"Per-backend scenario names too unstable to run at all."
-backend_skip_scenarios() = Dict{String, Set{String}}()
+"""
+Per-backend broken scenarios, as `backend => Dict(scenario => reason)`, for
+example `Dict("Enzyme reverse" => Dict("AR" => "needs runtime activity"))`.
+"""
+backend_broken_scenarios() = Dict{String, Dict{String, String}}()
+
+"""
+Per-backend scenarios too unstable to run at all, in the same shape, with the
+reason each cannot run.
+"""
+backend_skip_scenarios() = Dict{String, Dict{String, String}}()
+
+"""
+Scenarios whose ForwardDiff reference is not cross-checked against finite
+differences (non-smooth ones), as `name => reason`.
+"""
+reference_skip_scenarios() = Dict{String, String}()
 
 end # module ADFixtures

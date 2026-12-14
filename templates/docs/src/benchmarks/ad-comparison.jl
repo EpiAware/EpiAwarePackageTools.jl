@@ -96,20 +96,7 @@ function markdown_table(df)
 end
 
 backend_entries = ADFixtures.backends()
-scenario_list = ADFixtures.scenarios()
-
-## The registry's optional bookkeeping accessors (see the ADRegistry
-## contract): a missing accessor means no broken or skipped scenarios.
-function _optional(name, default)
-    return isdefined(ADFixtures, name) ? getfield(ADFixtures, name)() : default
-end
-global_broken = Set(String.(_optional(:broken_scenario_names, String[])))
-backend_broken = _optional(
-    :backend_broken_scenarios, Dict{String, Set{String}}()
-)
-backend_skip = _optional(
-    :backend_skip_scenarios, Dict{String, Set{String}}()
-);
+scenario_list = ADFixtures.scenarios();
 
 md"""
 ```@raw html
@@ -162,10 +149,9 @@ end
 ## Measure every (backend, scenario) pair here, one backend at a time.
 function measure_backends()
     parts = map(backend_entries) do entry
-        excluded = union(
-            global_broken,
-            get(backend_broken, entry.name, Set{String}()),
-            get(backend_skip, entry.name, Set{String}())
+        ## What the registry declares broken or skipped on this backend.
+        excluded = EpiAwarePackageTools.ad_excluded_scenarios(
+            ADFixtures, entry.name
         )
         scens = filter(s -> !(s.name in excluded), scenario_list)
         part = DataFrame(
