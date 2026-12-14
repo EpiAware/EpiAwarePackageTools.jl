@@ -3,7 +3,7 @@ name: Documenter
 
 on:
   push:
-    branches: main
+    branches: {{PUSH_BRANCHES}}
     tags: '*'
   pull_request:
   merge_group:

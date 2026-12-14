@@ -8779,3 +8779,43 @@ end
         @test occursin("using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,\n    TYPEDEF", text)
     end
 end
+
+@testitem "push_branches sets the push trigger and survives a sync" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        wf = joinpath(dir, ".github", "workflows")
+        names = ("test", "ad", "pre-commit", "document", "registrability")
+        scaffold(dir)
+        for n in names
+            @test occursin("  push:\n    branches: [main]\n", read(joinpath(wf, n * ".yaml"), String))
+        end
+        update(dir; push_branches = ["main", "dev"])
+        for n in names
+            @test occursin("branches: [main, dev]", read(joinpath(wf, n * ".yaml"), String))
+        end
+        # The version workflows stay on `main`.
+        @test occursin("branches: [main]", read(joinpath(wf, "auto-version-increment.yaml"), String))
+        # A bare resync keeps the list, and an explicit one replaces it.
+        update(dir)
+        @test occursin("branches: [main, dev]", read(joinpath(wf, "test.yaml"), String))
+        update(dir; push_branches = "main")
+        @test occursin("branches: [main]", read(joinpath(wf, "test.yaml"), String))
+        # The block form older releases wrote is read back too.
+        write(
+            joinpath(wf, "test.yaml"),
+            "on:\n  push:\n    branches:\n      - main\n      - dev\n  pull_request:\n"
+        )
+        @test EpiAwarePackageTools._detect_push_branches(dir) == ["main", "dev"]
+        @test_throws ErrorException update(dir; push_branches = ["ma in"])
+        @test_throws ErrorException update(dir; push_branches = String[])
+    end
+end

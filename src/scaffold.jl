@@ -1364,6 +1364,12 @@ into a template:
     renders nothing, leaving the thread count unset. Survives a resync as above.
     The reusable ref the caller is pinned to must declare a `julia_threads`
     input.
+  - `push_branches` — the branches whose pushes trigger the managed `test.yaml`,
+    `ad.yaml`, `pre-commit.yaml`, `document.yaml` and `registrability.yaml`.
+    Default `["main"]`. A repository that integrates through another branch,
+    such as `dev`, passes `["main", "dev"]`. Read back from the committed
+    `test.yaml`, so a bare resync keeps it. The version workflows stay on
+    `main`.
   - `ad_enzyme_reverse_julia` — the Julia the Enzyme reverse backends run on in
     `ad.yaml`: the default `1.12`, a version string, or `false` to run them with
     every other backend on the newest Julia. Enzyme reverse can segfault on
@@ -1475,6 +1481,9 @@ function scaffold_inputs(
             Nothing, AbstractString, AbstractVector{<:AbstractString},
         } = nothing,
         ad_enzyme_reverse_julia::Union{Nothing, Bool, AbstractString} = nothing,
+        push_branches::Union{
+            Nothing, AbstractString, AbstractVector{<:AbstractString},
+        } = nothing,
         benchmark_julia_version::Union{Nothing, AbstractString} = nothing,
         benchmark_threads::Union{Nothing, Integer} = nothing,
         benchmark_layout::Union{Nothing, AbstractString} = nothing,
@@ -1607,6 +1616,7 @@ function scaffold_inputs(
         ad_bs; explicit = ad_shards !== nothing
     )
     enzyme_pin = _resolve_ad_enzyme_pin(target_dir, ad_enzyme_reverse_julia)
+    push_branch_list = _resolve_push_branches(target_dir, push_branches)
     ad_build_count = string(
         1 + sum(get(ad_shard_map, b.tag, 1) for b in ad_bs)
     )
@@ -1655,6 +1665,7 @@ function scaffold_inputs(
         KIT_DEP_LINE = kit_dep, KIT_COMPAT_LINE = kit_compat,
         AD_ENV_COMPAT_SECTION = _ad_compat_section(ad_bs, ad_test_extra),
         ADFIXTURES_COMPAT_SECTION = _ad_compat_section(ad_bs),
+        PUSH_BRANCHES = _push_branches_flow(push_branch_list),
         KIT_SERIES = _kit_series(),
         RUNIC_VERSION = _RUNIC_VERSION,
         RUNIC_PRE_COMMIT_REV = _RUNIC_PRE_COMMIT_REV,
@@ -2869,6 +2880,50 @@ end
 # Julia with every other backend. Only the reverse backends move while pinned,
 # so forward mode and every other backend always test the current release.
 const _AD_ENZYME_REVERSE_JULIA = "1.12"
+
+# The branches whose pushes trigger the managed test, AD, pre-commit,
+# documentation and registrability workflows. Only `main` by default; a
+# repository that integrates through another branch, such as `dev`, lists it.
+const _DEFAULT_PUSH_BRANCHES = ["main"]
+
+# The branches the target's committed `test.yaml` runs on push, or `nothing`.
+# Read back so a bare `update` keeps a package's integration branches.
+function _detect_push_branches(target_dir::AbstractString)
+    f = joinpath(target_dir, ".github", "workflows", "test.yaml")
+    isfile(f) || return nothing
+    text = read(f, String)
+    m = match(r"(?m)^  push:\n    branches: *\[([^\]\n]*)\]", text)
+    raw = if m !== nothing
+        split(m.captures[1], ',')
+    else
+        # The block form older releases wrote: one `- name` line per branch.
+        b = match(r"(?m)^  push:\n    branches:\n((?:      - .*\n)+)", text)
+        b === nothing && return nothing
+        [replace(l, r"^\s*-\s*" => "") for l in split(b.captures[1], '\n')]
+    end
+    names = String[strip(strip(x), ['\'', '"']) for x in raw]
+    filter!(!isempty, names)
+    return isempty(names) ? nothing : names
+end
+
+function _resolve_push_branches(target_dir::AbstractString, given)
+    names = if given === nothing
+        something(_detect_push_branches(target_dir), _DEFAULT_PUSH_BRANCHES)
+    elseif given isa AbstractString
+        [String(given)]
+    else
+        String.(given)
+    end
+    isempty(names) && error("push_branches must name at least one branch")
+    for n in names
+        occursin(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$", n) || error(
+            "push_branches entry $(repr(n)) is not a plain branch name"
+        )
+    end
+    return unique(names)
+end
+
+_push_branches_flow(names) = string("[", join(names, ", "), "]")
 
 # The comment that records an unpinned choice in `ad.yaml`, so a resync keeps it.
 const _AD_ENZYME_UNPINNED_NOTE =
