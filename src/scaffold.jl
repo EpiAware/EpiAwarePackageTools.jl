@@ -3359,7 +3359,11 @@ function _ad_bench_suite(ad::Bool)
         import DifferentiationInterface as DI
 
         let grad = BenchmarkGroup()
-            broken = Set(ADFixtures.broken_scenario_names())
+            # A declaration is a `Dict` of scenario => reason, or a plain
+            # collection of names.
+            names(x) = x isa AbstractDict ? Set(String.(keys(x))) :
+                Set(String.(x))
+            broken = names(ADFixtures.broken_scenario_names())
             per_backend = ADFixtures.backend_broken_scenarios()
             skipped = ADFixtures.backend_skip_scenarios()
             # The benchmark workflows give each backend its own runner and
@@ -3372,8 +3376,8 @@ function _ad_bench_suite(ad::Bool)
                 isempty(only) || entry.name == only || continue
                 excluded = union(
                     broken,
-                    get(per_backend, entry.name, Set{String}()),
-                    get(skipped, entry.name, Set{String}())
+                    names(get(per_backend, entry.name, String[])),
+                    names(get(skipped, entry.name, String[]))
                 )
                 for scen in ADFixtures.scenarios()
                     scen.name in excluded && continue

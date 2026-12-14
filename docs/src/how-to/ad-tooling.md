@@ -60,8 +60,30 @@ Optional accessors, which default to empty:
 - `broken_scenario_names()` for scenarios broken on every backend.
 - `backend_broken_scenarios()` for per-backend broken scenarios.
 - `backend_skip_scenarios()` for per-backend scenarios too unstable to run at all.
+- `reference_skip_scenarios()` for scenarios whose ForwardDiff reference is not cross-checked (see below).
 
-A broken scenario still runs through [`check_broken`](@ref), which asserts it fails, so a broken scenario that starts passing is flagged.
+Each is a `Dict` from scenario name to the reason it is broken, and the per-backend ones are keyed by backend name first.
+
+```julia
+backend_broken_scenarios() = Dict(
+    "Enzyme reverse" => Dict("AR" => "needs runtime activity: ..."),
+)
+```
+
+A broken or skipped scenario is an open failure, so it states its cause.
+`test_working_backend` fails an entry with no reason, and one that names a scenario or backend that no longer exists ([`test_ad_broken_reasons`](@ref)).
+It also fails an entry that now passes, naming the backend and scenario, so a fixed gap cannot stay on the list.
+Each backend's open failures are printed with their causes, and added to the GitHub Actions job summary, so the count is visible in the run.
+[`ad_backend_support_table`](@ref) shows the open-failure count and each cause.
+
+### Checking the reference
+
+Every backend is compared to the ForwardDiff reference, so an error specific to ForwardDiff would pass unseen.
+The ForwardDiff job therefore also checks each reference against central finite differences ([`test_reference_gradients`](@ref)), for scenarios with at most 20 inputs, at `rtol = 1e-4`.
+Where finite differences are merely noisy (an adaptive ODE solve, a quadrature), loosen the tolerance for that scenario in `reference_tolerances()`, a `Dict` from scenario name to `(; rtol, atol, reason)`, rather than skipping it.
+Where they are meaningless (a non-smooth scenario), name it in `reference_skip_scenarios()` with the reason.
+A skipped reference is an open failure and is reported with the others, under the ForwardDiff backend; a loosened tolerance needs its reason but is not one.
+Pass `check_reference = false` to `test_working_backend` to turn the check off.
 
 ### Gradient tolerance
 
