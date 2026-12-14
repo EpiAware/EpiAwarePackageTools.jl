@@ -3386,8 +3386,8 @@ end
 # The seeded `"AD gradients"` group: every (scenario, backend) pair the
 # registry declares, minus the pairs it declares broken or skipped, timed as
 # the prepared per-call cost the docs page reports. A pair whose preparation
-# throws is left out rather than failing the whole suite, matching how the
-# gradient tests treat an undeclared break. Carries its own leading newline
+# throws and is not declared broken fails the suite, as it fails the gradient
+# tests, so a silent gap cannot reach the report. Carries its own leading newline
 # and none at the end, so the template keeps its single trailing newline.
 function _ad_bench_suite(ad::Bool)
     ad || return string(
