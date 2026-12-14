@@ -8905,6 +8905,30 @@ end
         @test read(wf, String) == synced
     end
 
+    # Lists the kit cannot rebuild faithfully stay as written, and an emptied
+    # list falls back to the floor.
+    mktempdir() do dir
+        write(joinpath(dir, "Project.toml"), proj("1.13"))
+        wf = joinpath(dir, ".github", "workflows", "test.yaml")
+        scaffold(dir)
+        seeded = read(wf, String)
+        function with_versions(v)
+            return replace(
+                seeded, "julia_versions: '[\"1.13\", \"1\", \"pre\"]'" =>
+                    "julia_versions: '$v'"
+            )
+        end
+        write(wf, with_versions("[1.12, \"1\"]"))
+        update(dir)
+        @test occursin("julia_versions: '[1.12, \"1\"]'", read(wf, String))
+        write(wf, with_versions("[\"1.13\",\"1\"]"))
+        update(dir)
+        @test occursin("julia_versions: '[\"1.13\",\"1\"]'", read(wf, String))
+        write(wf, with_versions("[\"lts\"]"))
+        update(dir)
+        @test occursin("julia_versions: '[\"1.13\"]'", read(wf, String))
+    end
+
     # A package still at the ecosystem floor is left alone.
     mktempdir() do dir
         write(joinpath(dir, "Project.toml"), proj("1.12"))

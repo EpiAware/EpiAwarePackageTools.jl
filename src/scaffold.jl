@@ -5851,16 +5851,24 @@ function _raise_workflow_julia_versions!(target_dir::AbstractString)
     text = replace(
         text, r"(?m)^([ \t]*julia_versions:[ \t]*')(\[[^\]\n]*\])(')" => function (m)
             mm = match(r"^([ \t]*julia_versions:[ \t]*')(\[[^\]\n]*\])(')$", m)
+            inner = String(something(mm.captures[2]))
             entries = [
                 String(something(x.captures[1]))
-                    for x in eachmatch(r"\"([^\"]*)\"", String(something(mm.captures[2])))
+                    for x in eachmatch(r"\"([^\"]*)\"", inner)
             ]
+            # A list with an unquoted token is the package's own shape: leave
+            # it rather than rebuild it from the quoted entries alone.
+            length(split(strip(inner, ['[', ']']), ',')) == length(entries) ||
+                return String(m)
             raised = String[]
             for e in entries
                 e == "lts" && lowest > v"1.10" && continue
                 v = below(e) ? floor_text : e
                 v in raised || push!(raised, v)
             end
+            isempty(raised) && push!(raised, floor_text)
+            # Untouched entries leave the line as written, whatever its spacing.
+            raised == entries && return String(m)
             return string(
                 mm.captures[1], "[", join(("\"" * e * "\"" for e in raised), ", "), "]",
                 mm.captures[3]
