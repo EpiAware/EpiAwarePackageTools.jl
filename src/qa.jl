@@ -187,16 +187,20 @@ function _docstring_content(mod::Module, name::Symbol)
             mod = val
             name = nameof(val)
         end
-        # A re-export has its docs in the module that defines it, not in the
-        # re-exporting one, so read them from the binding's owner.
+        # A name the package defines or extends keeps its docs in the package's
+        # own metadata; a pure re-export has them only in the module that
+        # owns it, so look there second.
         owner = try
             Base.binding_module(mod, name)
         catch
             mod
         end
         binding = Base.Docs.Binding(owner, name)
-        meta = Base.Docs.meta(owner)
-        haskey(meta, binding) || return ""
+        meta = Base.Docs.meta(mod)
+        if !haskey(meta, binding)
+            meta = Base.Docs.meta(owner)
+            haskey(meta, binding) || return ""
+        end
         doc_obj = meta[binding]
         if doc_obj isa Base.Docs.MultiDoc
             blocks = String[]

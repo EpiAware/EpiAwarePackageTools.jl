@@ -2892,17 +2892,22 @@ const _DEFAULT_PUSH_BRANCHES = ["main"]
 function _detect_push_branches(target_dir::AbstractString)
     f = joinpath(target_dir, ".github", "workflows", "test.yaml")
     isfile(f) || return nothing
-    text = read(f, String)
-    m = match(r"(?m)^  push:\n    branches: *\[([^\]\n]*)\]", text)
+    text = replace(read(f, String), "\r\n" => "\n")
+    # Other `push:` keys may sit before `branches:`; both forms are read.
+    head = r"(?m)^  push:\n(?:    (?!branches:)[^\n]*\n)*?    branches:"
+    m = match(Regex(head.pattern * raw" *\[([^\]\n]*)\]"), text)
     raw = if m !== nothing
         split(m.captures[1], ',')
     else
         # The block form older releases wrote: one `- name` line per branch.
-        b = match(r"(?m)^  push:\n    branches:\n((?:      - .*\n)+)", text)
+        b = match(Regex(head.pattern * raw"[ \t]*\n((?:      - .*\n)+)"), text)
         b === nothing && return nothing
-        [replace(l, r"^\s*-\s*" => "") for l in split(b.captures[1], '\n')]
+        split(b.captures[1], '\n')
     end
-    names = String[strip(strip(x), ['\'', '"']) for x in raw]
+    names = String[
+        strip(strip(replace(x, r"^\s*-\s*" => "", r"\s+#.*$" => "")), ['\'', '"'])
+            for x in raw
+    ]
     filter!(!isempty, names)
     return isempty(names) ? nothing : names
 end
@@ -2917,7 +2922,7 @@ function _resolve_push_branches(target_dir::AbstractString, given)
     end
     isempty(names) && error("push_branches must name at least one branch")
     for n in names
-        occursin(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$", n) || error(
+        occursin(r"^[A-Za-z0-9][A-Za-z0-9._/*-]*$", n) || error(
             "push_branches entry $(repr(n)) is not a plain branch name"
         )
     end
@@ -5749,14 +5754,29 @@ function _ensure_ad_env_deps!(target_dir::AbstractString)
     isfile(path) || return String[]
     text = read(path, String)
     name, uuid, bound = _FD_PKG
-    occursin(Regex("(?m)^" * name * "[ \\t]*="), text) && return String[]
-    occursin("[deps]", text) || return String[]
-    text = replace(text, "[deps]\n" => string("[deps]\n", name, " = \"", uuid, "\"\n"); count = 1)
-    compat_line = string(name, " = \"", bound, "\"\n")
-    if occursin("[compat]\n", text)
-        text = replace(text, "[compat]\n" => string("[compat]\n", compat_line); count = 1)
+    parsed = try
+        Pkg.TOML.parse(text)
+    catch
+        return String[]
+    end
+    haskey(get(parsed, "deps", Dict{String, Any}()), name) && return String[]
+    haskey(parsed, "deps") || return String[]
+    # Keep the file's own line ending.
+    nl = occursin("\r\n", text) ? "\r\n" : "\n"
+    text = replace(
+        text, r"(?m)^\[deps\][ \t]*(?:#[^\r\n]*)?\r?\n" => function (m)
+            return string(m, name, " = \"", uuid, "\"", nl)
+        end; count = 1
+    )
+    compat_line = string(name, " = \"", bound, "\"", nl)
+    if haskey(parsed, "compat")
+        text = replace(
+            text, r"(?m)^\[compat\][ \t]*(?:#[^\r\n]*)?\r?\n" => function (m)
+                return string(m, compat_line)
+            end; count = 1
+        )
     else
-        text = string(rstrip(text), "\n\n[compat]\n", compat_line)
+        text = string(rstrip(text), nl, nl, "[compat]", nl, compat_line)
     end
     write(path, text)
     return [rel]
@@ -6412,7 +6432,8 @@ end
 Whether a repo pins an unregistered dependency by git `[sources]`, or committed
 `unregistered_sources: 'true'` in `template-sync.yaml`, so a resync
 (`update` with no `unregistered_sources` kwarg) preserves the Julia 1.11 floor
-that pin genuinely needs.
+that pin genuinely needs. A committed `true` stays until `update` is called
+with `unregistered_sources = false`.
 
 `[sources]` is silently ignored before 1.11, so a package pinning an ecosystem
 sibling that is not yet registered really cannot support 1.10: an LTS job would

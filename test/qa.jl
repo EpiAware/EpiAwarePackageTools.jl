@@ -411,6 +411,15 @@
             Core.eval(reexporter, :(export thing))
             doc = EpiAwarePackageTools._docstring_content(reexporter, :thing)
             @test occursin("documented in its owner", doc)
+            # A method the re-exporter documents itself is found in its own meta.
+            Core.eval(
+                reexporter, quote
+                    "A method the re-exporter documents."
+                    thing(x::Int) = x
+                end
+            )
+            doc = EpiAwarePackageTools._docstring_content(reexporter, :thing)
+            @test occursin("re-exporter documents", doc)
         end
 
         @testset "_docstring_content joins interpolated fragments" begin

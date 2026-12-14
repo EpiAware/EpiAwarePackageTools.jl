@@ -694,11 +694,17 @@ function _fd_gradient(scen)
         "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63", "DifferentiationInterface"
     )
     ADTypes = _require_pkg("47edcb42-4c32-4615-8424-f2b9edc5f35b", "ADTypes")
-    FD = _require_pkg(
-        "26cc04aa-876d-5657-8c51-4c34ba976000", "FiniteDifferences"
-    )
-    # The packages may have loaded just now, in a newer world age.
-    fdm = Base.invokelatest(FD.central_fdm, 5, 1)
+    FD = try
+        _require_pkg("26cc04aa-876d-5657-8c51-4c34ba976000", "FiniteDifferences")
+    catch
+        error(
+            "The reference check needs FiniteDifferences in the test/ad ",
+            "environment; run `EpiAwarePackageTools.update` to add it."
+        )
+    end
+    # The packages may have loaded just now, in a newer world age. The step is
+    # capped so a scenario near a boundary is not probed far from its input.
+    fdm = Base.invokelatest(FD.central_fdm, 5, 1; max_range = 1.0e-3)
     backend = Base.invokelatest(ADTypes.AutoFiniteDifferences; fdm)
     return Base.invokelatest(
         DI.gradient, scen.f, backend, float.(scen.x), scen.contexts...
@@ -717,7 +723,7 @@ the calling environment; a package's `test/ad` environment carries it.
 Every backend is compared to the ForwardDiff reference, so an error specific to
 ForwardDiff would pass unseen everywhere. This catches it. It runs for scenarios
 whose input has at most `max_dim` entries, since finite differences cost
-`2 * length(x)` evaluations each. `rtol` is loose (`1e-4`), as a
+about `4 * length(x)` evaluations each. `rtol` is loose (`1e-4`), as a
 scenario with noise or a solver tolerance cannot match finite differences more
 closely. A non-smooth scenario, where
 finite differences are meaningless, is opted out in `skip` (scenario names) or
