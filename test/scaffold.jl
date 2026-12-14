@@ -46,7 +46,10 @@
     # as the package's own declaration rather than a key inside a table.
     function _declare_license(dir, id)
         path = joinpath(dir, "Project.toml")
-        lines = readlines(path)
+        # A declaration already there is replaced, not shadowed.
+        lines = filter(
+            l -> !occursin(r"^\s*license\s*=", l), readlines(path)
+        )
         at = findfirst(l -> startswith(strip(l), "["), lines)
         insert!(
             lines, at === nothing ? length(lines) + 1 : at,
@@ -1316,7 +1319,7 @@
                     dir; name = "Wombat",
                     authors = "[\"Ada Lovelace <ada@x.org>\", \"Wombat team\"]"
                 )
-                scaffold(dir)
+                scaffold(dir; reviewer = "")
 
                 # LICENSE holder defaults to the joined Project.toml authors
                 # (emails stripped), with the current year.
@@ -1487,7 +1490,10 @@
                 @test inp.PACKAGE == "Wombat"
                 @test inp.ORG == "EpiAware"
                 @test inp.REPO == "EpiAware/Wombat.jl"
-                @test inp.REVIEWER == "EpiAware"   # never a hardcoded person
+                # An EpiAware package with no handle gets the org's reviewer;
+                # any other org gets none, never a hardcoded person.
+                @test inp.REVIEWER == "seabbs"
+                @test scaffold_inputs(dir; org = "Acme").REVIEWER == "Acme"
                 inp2 = scaffold_inputs(dir; org = "Acme", reviewer = "")
                 @test inp2.REPO == "Acme/Wombat.jl"
                 @test inp2.REVIEWER == ""
@@ -5364,7 +5370,7 @@
         @testset "docstrings template shipped + wired by scaffold_generate" begin
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")
-                scaffold(dir; ad = false)
+                scaffold(dir; ad = false, reviewer = "")
                 # The @template conventions ship as a package-owned src file.
                 ds = _dest(dir, "src/docstrings.jl")
                 @test isfile(ds)

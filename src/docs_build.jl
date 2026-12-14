@@ -82,7 +82,7 @@ include("ad_benchmarks.jl")
 # The guard swaps in a writer that warns (naming page + heading) and skips the
 # entry instead of throwing. Self-retiring: applied only when the installed
 # writer is observed to abort (`_empty_anchor_aborts`, which stops firing once
-# LuxDL/DocumenterVitepress.jl#375 lands) and the installed version is no newer
+# DocumenterVitepress releases a fix) and the installed version is no newer
 # than the release the body below was copied from.
 const _VITEPRESS_LAST_KNOWN_BROKEN = v"0.3.10"
 
@@ -227,8 +227,8 @@ end
 Make the DocumenterVitepress inventory writer warn-and-skip (rather than abort)
 on an anchored header with an empty anchor id. Returns `true` when the writer
 was patched, `false` when no patch was needed (upstream fixed, or too new to
-patch safely). Idempotent, and self-retiring once the upstream fix
-(LuxDL/DocumenterVitepress.jl#375) lands.
+patch safely). Idempotent, and self-retiring once DocumenterVitepress
+releases a fix.
 """
 function _guard_empty_anchors()
     Documenter = _documenter()

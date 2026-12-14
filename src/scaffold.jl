@@ -1512,10 +1512,8 @@ function scaffold_inputs(
     else
         # An EpiAware package with no handle persisted gets the org's
         # standard one; `reviewer = ""` still omits it.
-        something(
-            _detect_reviewer(target_dir),
-            org == DEFAULT_ORG ? DEFAULT_REVIEWER : nothing
-        )
+        detected = _detect_reviewer(target_dir)
+        detected === nothing && org == DEFAULT_ORG ? DEFAULT_REVIEWER : detected
     end
     has_reviewer = resolved_reviewer !== nothing && !isempty(resolved_reviewer)
     rev = resolved_reviewer === nothing ? org : resolved_reviewer
@@ -6754,10 +6752,7 @@ function _apply(
     # call, so the stdlib scan above reads it under that same layout.
     workspace_action = _apply_workspace(target_dir; ad)
     # The licence declaration the badge and later syncs read back.
-    if _apply_license_field(target_dir, String(inputs.LICENSE)) === :injected
-        "Project.toml" in updated || "Project.toml" in created ||
-            push!(updated, "Project.toml")
-    end
+    _apply_license_field(target_dir, String(inputs.LICENSE))
     # The managed floor under the package-owned test environments, raised on
     # every sync so an adopter that seeded a looser bound is brought up to it.
     for rel in _raise_env_floors!(target_dir)

@@ -1584,27 +1584,37 @@ function test_comment_history(
         ignore::AbstractVector{<:AbstractString} = String[]
     )
     return @testset "Comment history: $(basename(abspath(root)))" begin
-        hits = Tuple{String, Int, String}[]
-        for dir in dirs
-            base = joinpath(root, dir)
-            isdir(base) || continue
-            for (path, _, files) in walkdir(base), f in files
-                endswith(f, ".jl") || continue
-                rel = replace(relpath(joinpath(path, f), root), '\\' => '/')
-                rel in ignore && continue
-                for (n, line) in enumerate(eachline(joinpath(path, f)))
-                    comment = _comment_text(line)
-                    comment === nothing && continue
-                    any(rx -> occursin(rx, comment), _HISTORY_REFERENCE) &&
-                        push!(hits, (rel, n, strip(comment)))
-                end
-            end
-        end
+        hits = _comment_history_hits(root; dirs, ignore)
         for (file, line, text) in hits
             @error "Issue or pull request reference in a comment" file line text
         end
         @test isempty(hits)
     end
+end
+
+# The `(file, line, comment)` of every comment under `dirs` that names an issue
+# or pull request.
+function _comment_history_hits(
+        root::AbstractString; dirs = ("src", "ext"),
+        ignore::AbstractVector{<:AbstractString} = String[]
+    )
+    hits = Tuple{String, Int, String}[]
+    for dir in dirs
+        base = joinpath(root, dir)
+        isdir(base) || continue
+        for (path, _, files) in walkdir(base), f in files
+            endswith(f, ".jl") || continue
+            rel = replace(relpath(joinpath(path, f), root), '\\' => '/')
+            rel in ignore && continue
+            for (n, line) in enumerate(eachline(joinpath(path, f)))
+                comment = _comment_text(line)
+                comment === nothing && continue
+                any(rx -> occursin(rx, comment), _HISTORY_REFERENCE) &&
+                    push!(hits, (rel, n, strip(comment)))
+            end
+        end
+    end
+    return hits
 end
 
 # The release-note files a package keeps by hand. Release notes live on the
@@ -1629,15 +1639,19 @@ test_no_news_file(pkgdir(MyPackage))
 """
 function test_no_news_file(root::AbstractString)
     return @testset "No release-notes file: $(basename(abspath(root)))" begin
-        found = String[]
-        for f in readdir(root)
-            isfile(joinpath(root, f)) || continue
-            stem = uppercase(first(splitext(f)))
-            stem in _NEWS_FILES && push!(found, f)
-        end
+        found = _news_files(root)
         for f in found
             @error "Release-notes file in the repository" file = f
         end
         @test isempty(found)
     end
+end
+
+# The release-notes files at the top of `root`.
+function _news_files(root::AbstractString)
+    return String[
+        f for f in readdir(root)
+            if isfile(joinpath(root, f)) &&
+            uppercase(first(splitext(f))) in _NEWS_FILES
+    ]
 end
