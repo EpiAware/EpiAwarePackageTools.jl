@@ -145,7 +145,11 @@ export build_docs, deploy_built_docs
 # page calls them as `EpiAwarePackageTools.load_ad_benchmarks`, and that page
 # says `import EpiAwarePackageTools` and nothing deeper. They are `public`.
 
-using .DocsBuild: build_docs, deploy_built_docs, load_ad_benchmarks, ad_benchmark_note
+using .DocsBuild: build_docs, deploy_built_docs
+# Aliases, not imports: before Julia 1.11 there is no `public`, so an imported
+# name that is not exported reads as an unused explicit import.
+const load_ad_benchmarks = DocsBuild.load_ad_benchmarks
+const ad_benchmark_note = DocsBuild.ad_benchmark_note
 
 # Names a package reaches for by qualification (or an explicit
 # `using EpiAwarePackageTools: name`), not by a bare `using`: the data a check
