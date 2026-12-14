@@ -8201,6 +8201,16 @@ end
         update(dir)
         @test occursin("julia-version: '1.11'", read(ad_path, String))
         @test_throws ErrorException scaffold_inputs(dir; ad_enzyme_reverse_julia = "1'; x")
+        @test_throws ErrorException scaffold_inputs(dir; ad_enzyme_reverse_julia = "true")
+        # A hand-edited, double-quoted or bare pin is read back, not reset.
+        for lit in ("\"1.10\"", "1.10")
+            text = replace(
+                read(ad_path, String), r"julia-version: '1\.11'" => "julia-version: $lit"
+            )
+            write(ad_path, text)
+            update(dir)
+            @test occursin("julia-version: '1.10'", read(ad_path, String))
+        end
     end
 end
 

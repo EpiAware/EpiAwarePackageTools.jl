@@ -614,7 +614,7 @@ function _workflow_enzyme_pin(start::AbstractString)
         f = joinpath(dir, ".github", "workflows", "ad.yaml")
         if isfile(f)
             text = read(f, String)
-            m = match(r"(?s)\n  ad-enzyme-reverse:\n.*?julia-version: '([^']+)'", text)
+            m = match(r"(?s)\n  ad-enzyme-reverse:\n.*?julia-version: *['\"]?([^'\"\s]+)['\"]?", text)
             return m === nothing ? nothing : String(something(m.captures[1]))
         end
         parent = dirname(dir)

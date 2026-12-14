@@ -203,6 +203,18 @@
                 reg, "Enzyme reverse"; io = pbuf, start = sub
             ) == 1
             @test occursin("pinned to 1.12 in ad.yaml", String(take!(pbuf)))
+            # Double-quoted and bare pins are read as well.
+            for lit in ("\"1.11\"", "1.11")
+                write(
+                    joinpath(wf, "ad.yaml"),
+                    "jobs:\n  ad-enzyme-reverse:\n    with:\n      julia-version: $lit\n"
+                )
+                @test EpiAwarePackageTools._workflow_enzyme_pin(sub) == "1.11"
+            end
+            write(
+                joinpath(wf, "ad.yaml"),
+                "jobs:\n  ad:\n    uses: x\n\n  ad-enzyme-reverse:\n    with:\n      julia-version: '1.12'\n"
+            )
             # Other backends, and a package with no pin, report nothing.
             @test EpiAwarePackageTools.report_ad_open_failures(
                 reg, "ForwardDiff"; io = pbuf, start = sub

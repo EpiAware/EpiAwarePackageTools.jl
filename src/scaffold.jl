@@ -2882,7 +2882,7 @@ function _detect_ad_enzyme_pin(target_dir::AbstractString)
     isfile(f) || return nothing
     text = read(f, String)
     occursin(_AD_ENZYME_UNPINNED_NOTE, text) && return false
-    m = match(r"(?s)\n  ad-enzyme-reverse:\n.*?julia-version: '([^']+)'", text)
+    m = match(r"(?s)\n  ad-enzyme-reverse:\n.*?julia-version: *['\"]?([^'\"\s]+)['\"]?", text)
     return m === nothing ? nothing : String(something(m.captures[1]))
 end
 
@@ -2894,7 +2894,7 @@ function _resolve_ad_enzyme_pin(target_dir::AbstractString, given)
     pin === true && return _AD_ENZYME_REVERSE_JULIA
     pin === false && return nothing
     version = String(pin)
-    occursin(r"^[0-9A-Za-z.+~^<>=-]+$", version) || error(
+    occursin(r"^[0-9][0-9A-Za-z.+~^<>=-]*$", version) || error(
         "ad_enzyme_reverse_julia $(repr(version)) is not a Julia version spec"
     )
     return version
