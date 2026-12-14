@@ -3465,6 +3465,55 @@
             end
         end
 
+        @testset "README takeover never drops unrelated content" begin
+            using EpiAwarePackageTools: _replace_standard_sections,
+                _standard_section_heading, _local_blocks
+            blk = "<!-- standard-sections:start -->\nBLOCK\n<!-- standard-sections:end -->"
+            # Whole titles only.
+            @test _standard_section_heading("## Contributing")
+            @test _standard_section_heading("## Supporting and citing")
+            @test !_standard_section_heading("## Supporting functions")
+            @test !_standard_section_heading("## Citation-based models")
+            @test !_standard_section_heading("### Contributing")
+            keep = "# P\n\n## Supporting functions\n\nKeep.\n"
+            @test _replace_standard_sections(keep, blk) == keep
+            # A nested heading is left alone.
+            nested = "# P\n\n## Development\n\n### Contributing\n\nKeep.\n"
+            @test _replace_standard_sections(nested, blk) == nested
+            # A footer after a section, behind a rule or an HTML block, stays.
+            foot = "# P\n\n## Citation\n\nCite me.\n\n---\n\nFunded by X.\n"
+            out = _replace_standard_sections(foot, blk)
+            @test occursin("Funded by X.", out)
+            @test !occursin("Cite me.", out)
+            html = "# P\n\n## Citation\n\nCite me.\n\n<p align=\"center\">logo</p>\n"
+            @test occursin("logo", _replace_standard_sections(html, blk))
+            # Fences (backtick or tilde) and HTML comments hide headings.
+            hidden = "# P\n\n~~~\n# comment\n## Contributing\n~~~\n\n" *
+                "<!--\n## Contributing\nold\n-->\n\n## Usage\n\nKeep.\n"
+            @test _replace_standard_sections(hidden, blk) == hidden
+            # Several managed sections give one block, in the first one's place.
+            many = "# P\n\n## Contributing\n\nA.\n\n## Usage\n\nU.\n\n## Code of conduct\n\nB.\n"
+            out = _replace_standard_sections(many, blk)
+            @test count("BLOCK", out) == 1
+            @test occursin("U.", out)
+            @test !occursin("A.", out) && !occursin("B.", out)
+            @test findfirst("BLOCK", out).start < findfirst("## Usage", out).start
+        end
+
+        @testset "local blocks: the same line twice, no end marker, CRLF" begin
+            using EpiAwarePackageTools: _local_blocks
+            text = "a\nsteps:\nb\nsteps:\n# epiaware-local:start\nx\n# epiaware-local:end\n"
+            blocks = _local_blocks(text)
+            @test length(blocks) == 1
+            @test blocks[1][1] == "steps:" && blocks[1][2] == 2
+            # An unclosed block keeps the rest of the file.
+            open_text = "a\n# epiaware-local:start\nx\ny\n"
+            @test length(_local_blocks(open_text)[1][3]) >= 3
+            # CRLF is stripped from the block's lines.
+            crlf = "a\r\n# epiaware-local:start\r\nx\r\n# epiaware-local:end\r\n"
+            @test all(!endswith("\r"), _local_blocks(crlf)[1][3])
+        end
+
         @testset "package-local blocks survive a sync" begin
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")

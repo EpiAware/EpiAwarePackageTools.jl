@@ -284,6 +284,10 @@
             @test _name_exempt(:plot_cdf, (r"^plot_",))
             @test !_name_exempt(:g, (:f, r"^plot_"))
             @test !_name_exempt(:f, ())
+            # A bare name or pattern is one entry, not its characters.
+            @test _name_exempt(:f, :f)
+            @test _name_exempt(:plot_x, r"^plot_")
+            @test !_name_exempt(:g, "f")
             # An exempt symbol skips only the named requirement.
             test_docstring_format(_ExAtExample; examples_exempt = (:f,))
             test_docstring_format(_ExAtExample; examples_exempt = (r"^f$",))

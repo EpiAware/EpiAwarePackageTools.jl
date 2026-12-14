@@ -241,7 +241,8 @@ end
 
 """
     test_docstring_format(mod; exported_only_examples = true,
-        require_field_docs = true, crossref_ignore = ())
+        require_field_docs = true, crossref_ignore = (),
+        examples_exempt = (), arg_sections_exempt = ())
 
 Check the docstrings of every exported and public symbol in `mod` against the
 EpiAware docstring conventions.
@@ -323,6 +324,7 @@ end
 # naming one symbol, or a `Regex` matched against the name, so a package can
 # enforce a requirement except for a named family.
 function _name_exempt(name::Symbol, exempt)
+    exempt isa Union{Tuple, AbstractVector} || (exempt = (exempt,))
     text = String(name)
     return any(exempt) do e
         e isa Regex ? occursin(e, text) : text == String(e)

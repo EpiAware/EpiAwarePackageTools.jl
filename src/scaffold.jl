@@ -2249,28 +2249,36 @@ end
 const _LOCAL_BLOCK_START = "epiaware-local:start"
 const _LOCAL_BLOCK_END = "epiaware-local:end"
 
-# `(anchor, lines)` for each local block in `text`: the nearest non-blank line
-# before it that is not itself in a block (`""` at the top of the file), and
-# the block's lines, markers included.
+# `(anchor, nth, lines)` for each local block in `text`: the nearest non-blank
+# line before it that is not itself in a block (`""` at the top of the file),
+# which occurrence of that line (by stripped content) the block followed, and
+# the block's lines, markers included. A start marker with no end keeps the
+# rest of the file, so nothing is silently dropped.
 function _local_blocks(text::AbstractString)
-    blocks = Tuple{String, Vector{String}}[]
+    blocks = Tuple{String, Int, Vector{String}}[]
     anchor = ""
+    seen = Dict{String, Int}()
     open_block = nothing
-    for line in split(text, '\n')
+    open_anchor = ("", 0)
+    for raw in split(text, '\n')
+        line = String(rstrip(raw, '\r'))
         if open_block === nothing
             if occursin(_LOCAL_BLOCK_START, line)
-                open_block = String[String(line)]
+                open_block = String[line]
+                open_anchor = (anchor, isempty(anchor) ? 0 : get(seen, anchor, 0))
             elseif !isempty(strip(line))
                 anchor = String(strip(line))
+                seen[anchor] = get(seen, anchor, 0) + 1
             end
         else
-            push!(open_block, String(line))
+            push!(open_block, line)
             if occursin(_LOCAL_BLOCK_END, line)
-                push!(blocks, (anchor, open_block))
+                push!(blocks, (open_anchor..., open_block))
                 open_block = nothing
             end
         end
     end
+    open_block === nothing || push!(blocks, (open_anchor..., open_block))
     return blocks
 end
 
@@ -2281,14 +2289,20 @@ function _preserve_local_blocks(content::AbstractString, dest::AbstractString)
     blocks = _local_blocks(committed)
     isempty(blocks) && return content
     lines = split(String(content), '\n')
-    # Drop a block the template already carries, so a repeat sync is stable.
-    for (anchor, block) in reverse(blocks)
-        occursin(first(block), content) && continue
-        at = isempty(anchor) ? 0 :
-            something(findfirst(l -> strip(l) == anchor, lines), 0)
-        if at == 0 && !isempty(anchor)
-            # Anchor gone: at the end, ahead of the trailing newline.
-            at = length(lines) - (isempty(last(lines)) ? 1 : 0)
+    for (anchor, nth, block) in reverse(blocks)
+        # A block the template already carries is left, so a repeat is stable.
+        occursin(join(block, '\n'), content) && continue
+        at = 0
+        if !isempty(anchor)
+            hits = findall(l -> strip(l) == anchor, lines)
+            if length(hits) >= nth && nth > 0
+                at = hits[nth]
+            else
+                @warn "A package-local block's anchor line is no longer in the " *
+                    "template, so the block was put at the end of $dest" anchor
+                # Ahead of the trailing newline.
+                at = length(lines) - (isempty(last(lines)) ? 1 : 0)
+            end
         end
         splice!(lines, (at + 1):at, block)
     end
@@ -5382,30 +5396,67 @@ function _apply_standard_sections(
     return (:injected, true)
 end
 
-# `text` with each `##`-level Contributing / Code of conduct / citation section
-# removed and `block` put where the first of them was. A section runs from its
-# heading to the next heading of the same or a shallower level. Lines in a
-# fenced code block are never read as headings.
+# The whole titles of the sections the managed block replaces. Whole titles
+# only: a heading such as "Supporting functions" is not one of them.
+const _STANDARD_SECTION_TITLES = (
+    "contributing", "code of conduct", "how to cite", "citation", "citing",
+    "supporting and citing", "citing and supporting", "cite", "citing this package",
+    "how to cite this package", "supporting",
+)
+
+# Whether a line is the `##` heading of one of the standard sections.
+function _standard_section_heading(line::AbstractString)
+    m = match(r"^##\s+(.+?)\s*#*\s*$", line)
+    m === nothing && return false
+    title = lowercase(strip(replace(String(something(m.captures[1])), r"[*_`]" => "")))
+    return title in _STANDARD_SECTION_TITLES
+end
+
+# `text` with each `##` Contributing / Code of conduct / citation section
+# removed and `block` put where the first of them was; `text` itself when it has
+# none. A section runs from its heading to the next heading of level one or
+# two, a horizontal rule, or an HTML block, so a footer after it is kept. Fenced
+# code (backticks or tildes) and HTML comments are never read as headings.
 function _replace_standard_sections(text::AbstractString, block::AbstractString)
     lines = split(String(text), '\n')
+    # Mark the lines that are headings and the lines that end a section.
+    in_fence = false
+    fence = ""
+    in_comment = false
+    plain = falses(length(lines))
+    for (i, line) in enumerate(lines)
+        t = strip(line)
+        if in_comment
+            occursin("-->", t) && (in_comment = false)
+            continue
+        end
+        if in_fence
+            startswith(t, fence) && (in_fence = false)
+            continue
+        end
+        if startswith(t, "```") || startswith(t, "~~~")
+            in_fence = true
+            fence = t[1:3]
+            continue
+        end
+        if startswith(t, "<!--")
+            occursin("-->", t) || (in_comment = true)
+            continue
+        end
+        plain[i] = true
+    end
+    boundary(i) = plain[i] && (
+        occursin(r"^#{1,2}\s", lines[i]) ||
+            occursin(r"^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$", lines[i]) ||
+            occursin(r"^<(?:p|div|img|a|br|table|details)\b"i, strip(lines[i]))
+    )
     kept = String[]
     inserted = false
     i = 1
-    in_fence = false
     while i <= length(lines)
-        line = lines[i]
-        startswith(strip(line), "```") && (in_fence = !in_fence)
-        m = in_fence ? nothing : match(r"^(#{2,6})\s+(.+?)\s*$", line)
-        managed = m !== nothing && _has_managed_section_heading(String(line))
-        if managed
-            level = length(something(m.captures[1], ""))
+        if plain[i] && _standard_section_heading(lines[i])
             j = i + 1
-            fence = false
-            while j <= length(lines)
-                startswith(strip(lines[j]), "```") && (fence = !fence)
-                h = fence ? nothing : match(r"^(#{1,6})\s", lines[j])
-                h !== nothing && length(something(h.captures[1], "")) <= level &&
-                    break
+            while j <= length(lines) && !boundary(j)
                 j += 1
             end
             if !inserted
@@ -5415,7 +5466,7 @@ function _replace_standard_sections(text::AbstractString, block::AbstractString)
             end
             i = j
         else
-            push!(kept, String(line))
+            push!(kept, String(lines[i]))
             i += 1
         end
     end
