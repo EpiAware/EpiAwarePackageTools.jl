@@ -6,6 +6,7 @@
     using Test
     using Pkg
     using EpiAwarePackageTools
+    using EpiAwarePackageTools: STANDARD_README_SECTIONS
     using EpiAwarePackageTools: SCAFFOLD_TEMPLATES, _templates_dir,
         scaffold_inputs, update, scaffold_update,
         _ad_selected, _bench_selected, _backend_extension_files
@@ -7721,6 +7722,7 @@ end
 @testitem "workflow templates: optional timeout and thread inputs (#521 #536 #557)" begin
     using Test
     using EpiAwarePackageTools
+    using EpiAwarePackageTools: scaffold_inputs
     using EpiAwarePackageTools: update
     _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
 
@@ -7780,6 +7782,7 @@ end
 @testitem "workflow templates: ad_julia_versions sets the AD Julia versions" begin
     using Test
     using EpiAwarePackageTools
+    using EpiAwarePackageTools: scaffold_inputs
     using EpiAwarePackageTools: update, _ad_julia_versions_line
     _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
 
@@ -8121,6 +8124,7 @@ end
 @testitem "workflow templates: test_os sets the Test operating systems" begin
     using Test
     using EpiAwarePackageTools
+    using EpiAwarePackageTools: scaffold_inputs
     using EpiAwarePackageTools: update, _test_os_line
     _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
 

@@ -34,6 +34,7 @@ end
 
 @testitem "AD comparison page reads only its own scenarios" begin
     using EpiAwarePackageTools
+    using EpiAwarePackageTools: load_ad_benchmarks
     page = read(
         joinpath(
             pkgdir(EpiAwarePackageTools), "templates", "docs", "src",

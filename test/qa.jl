@@ -6,6 +6,7 @@
 @testitem "QA helpers" begin
     using Test
     using EpiAwarePackageTools
+    using EpiAwarePackageTools: STANDARD_README_SECTIONS, BANNED_README_WORDS, on_surface_ambiguities, raw_ambiguity_count
     using Random
 
     # A testset that tallies Fail/Error and never throws. The helpers under test

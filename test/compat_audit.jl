@@ -5,7 +5,7 @@
 
 @testsnippet CompatAuditFixture begin
     using EpiAwarePackageTools
-    using EpiAwarePackageTools: Pkg
+    using EpiAwarePackageTools: Pkg, CompatAudit, HeldBackDependency, RaisedFloor
 
     const UUIDS = Dict(
         n => string(Base.UUID(i)) for (i, n) in enumerate(
