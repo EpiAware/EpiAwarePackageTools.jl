@@ -1674,6 +1674,25 @@
             EpiAwarePackageTools._check_type_docstring(
                 _ShortDoc, :Thingy; require_field_docs = true
             )
+            # With `require_docstrings` the same name fails instead of
+            # skipping, for a type and for a function.
+            @test check_flags() do
+                EpiAwarePackageTools._check_type_docstring(
+                    _ShortDoc, :Thingy; require_field_docs = true,
+                    require_docstrings = true
+                )
+            end
+            @test !check_flags() do
+                EpiAwarePackageTools._check_type_docstring(
+                    _ShortDoc, :Thingy; require_field_docs = true
+                )
+            end
+            @test check_flags() do
+                test_docstring_format(_ShortDoc; require_docstrings = true)
+            end
+            @test !check_flags() do
+                test_docstring_format(_ShortDoc)
+            end
         end
 
         @testset "_is_type fails closed on an unresolvable name" begin
