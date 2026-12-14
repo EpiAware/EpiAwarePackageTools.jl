@@ -50,7 +50,12 @@ as "none". Define them only when a package actually has such scenarios.
     scenarios too unstable to run at all. Default: empty.
   - `reference_skip_scenarios(reg)` (optional) returning a `Dict` from scenario
     name to the reason its ForwardDiff reference is not cross-checked against
-    finite differences, for a non-smooth scenario. Default: empty.
+    finite differences, for a non-smooth scenario. It is an open failure and is
+    reported with the others. Default: empty.
+  - `reference_tolerances(reg)` (optional) returning a `Dict` from scenario
+    name to `(; rtol, atol, reason)`, a looser finite-difference tolerance for
+    a scenario whose finite differences are merely noisy (an adaptive ODE solve,
+    a quadrature). Prefer it to a skip. The `reason` is required. Default: none.
 
 A broken or skipped entry is an open failure, and it carries its cause. A plain
 collection of names is still read, but an entry with no reason fails
@@ -308,6 +313,10 @@ function _reference_skip(reg)
     return _has_accessor(reg, :reference_skip_scenarios) ?
         reg.reference_skip_scenarios() : Dict{String, String}()
 end
+function _reference_tolerances(reg)
+    return _has_accessor(reg, :reference_tolerances) ?
+        reg.reference_tolerances() : Dict{String, NamedTuple}()
+end
 
 # The scenario names in an entry collection: the keys of a `Dict` (name =>
 # reason), or the items of a plain collection of names.
@@ -501,19 +510,22 @@ end
 
 The open failures a registry declares: one `(; backend, scenario, kind, reason)`
 per broken or skipped entry, for backend `name` or, when it is `nothing`, for
-every backend. `kind` is `:broken` or `:skip`, and `reason` is the stated cause
-(`""` when none is given). A scenario broken on every backend appears once per
-backend.
+every backend. `kind` is `:broken`, `:skip`, or `:reference_skip` (a scenario
+whose ForwardDiff reference is not cross-checked, listed under the ForwardDiff
+backend), and `reason` is the stated cause (`""` when none is given). A scenario
+broken on every backend appears once per backend.
 """
 function ad_open_failures(reg, name::Union{Nothing, AbstractString} = nothing)
-    backends = String[String(e.name) for e in _backends(reg)]
-    name === nothing || (backends = String[String(name)])
+    entries = collect(_backends(reg))
+    name === nothing || (entries = filter(e -> e.name == name, entries))
     global_reasons = _entry_reasons(_global_broken(reg))
+    ref_skips = _entry_reasons(_reference_skip(reg))
     out = NamedTuple{
         (:backend, :scenario, :kind, :reason),
         Tuple{String, String, Symbol, String},
     }[]
-    for b in backends
+    for e in entries
+        b = String(e.name)
         for (n, r) in sort!(collect(global_reasons); by = first)
             push!(out, (; backend = b, scenario = n, kind = :broken, reason = r))
         end
@@ -524,6 +536,16 @@ function ad_open_failures(reg, name::Union{Nothing, AbstractString} = nothing)
         skip = _entry_reasons(get(_per_backend_skip(reg), b, String[]))
         for (n, r) in sort!(collect(skip); by = first)
             push!(out, (; backend = b, scenario = n, kind = :skip, reason = r))
+        end
+        # The reference is ForwardDiff's, so its unchecked scenarios belong to
+        # that backend's list.
+        if nameof(typeof(e.backend)) === :AutoForwardDiff
+            for (n, r) in sort!(collect(ref_skips); by = first)
+                push!(
+                    out,
+                    (; backend = b, scenario = n, kind = :reference_skip, reason = r)
+                )
+            end
         end
     end
     return out
@@ -592,9 +614,13 @@ function test_ad_broken_reasons(
         reg; scenario_kwargs = (;), check_names::Bool = true
     )
     fails = ad_open_failures(reg)
+    tolerances = _reference_tolerances(reg)
     return @testset "AD broken entries state their cause" begin
         for f in fails
             @test !isempty(strip(f.reason))
+        end
+        for (n, t) in tolerances
+            @test hasproperty(t, :reason) && !isempty(strip(string(t.reason)))
         end
         if check_names
             scens = Set(
@@ -669,6 +695,7 @@ function test_reference_gradients(
     skipped = union(
         Set{String}(String.(skip)), _entry_names(_reference_skip(reg))
     )
+    tolerances = _reference_tolerances(reg)
     scens = _scenarios(
         reg; with_reference = true, scenario_kwargs = scenario_kwargs
     )
@@ -687,7 +714,13 @@ function test_reference_gradients(
                 if fd !== nothing
                     # Single precision cannot hold `1e-4` against differences.
                     tol = eltype(s.x) <: Union{Float16, Float32} ? max(rtol, 1.0e-2) : rtol
-                    @test isapprox(s.res1, fd; rtol = tol, atol = atol)
+                    # A scenario with noisy finite differences has its own
+                    # tolerance, with the reason in the registry.
+                    own = get(tolerances, String(s.name), (;))
+                    @test isapprox(
+                        s.res1, fd; rtol = get(own, :rtol, tol),
+                        atol = get(own, :atol, atol)
+                    )
                 end
             end
         end
@@ -739,13 +772,16 @@ function ad_backend_support_table(reg; scenario_kwargs = (;))
         fails = filter(f -> f.scenario in names, ad_open_failures(reg, e.name))
         broken = filter(f -> f.kind === :broken, fails)
         skipped = filter(f -> f.kind === :skip, fails)
-        n_ok = total - length(unique(f.scenario for f in fails))
+        n_ok = total - length(unique(f.scenario for f in [broken; skipped]))
+        refs = filter(f -> f.kind === :reference_skip, fails)
         push!(
             lines,
             "| " * e.name * " | " * string(n_ok) * "/" * string(total) *
                 " | " * string(length(unique(f.scenario for f in fails))) *
                 " | " * fmt(broken) *
-                " | " * fmt(skipped) * " |"
+                " | " * fmt(skipped) * (
+                isempty(refs) ? "" : "; reference unchecked: " * fmt(refs)
+            ) * " |"
         )
     end
     return join(lines, "\n")
@@ -759,7 +795,8 @@ backend, broken on `name`, or skipped on it. The managed AD-comparison page uses
 it to leave those out of the backend's benchmark rows.
 """
 function ad_excluded_scenarios(reg, name::AbstractString)
-    return Set{String}(f.scenario for f in ad_open_failures(reg, name))
+    fails = ad_open_failures(reg, name)
+    return Set{String}(f.scenario for f in fails if f.kind in (:broken, :skip))
 end
 
 """
