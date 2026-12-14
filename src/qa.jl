@@ -188,20 +188,26 @@ function _docstring_content(mod::Module, name::Symbol)
             name = nameof(val)
         end
         # A name the package defines or extends keeps its docs in the package's
-        # own metadata; a pure re-export has them only in the module that
-        # owns it, so look there second.
+        # own metadata. A pure re-export has them only in the module that owns
+        # it, and a `const` alias of a function or type only under the name and
+        # module of what it points to, so look in each place in turn.
         owner = try
             Base.binding_module(mod, name)
         catch
             mod
         end
-        binding = Base.Docs.Binding(owner, name)
-        meta = Base.Docs.meta(mod)
-        if !haskey(meta, binding)
-            meta = Base.Docs.meta(owner)
-            haskey(meta, binding) || return ""
+        candidates = Tuple{Module, Module, Symbol}[(mod, owner, name), (owner, owner, name)]
+        if val isa Union{Function, Type}
+            push!(candidates, (parentmodule(val), parentmodule(val), nameof(val)))
         end
-        doc_obj = meta[binding]
+        found = nothing
+        for (meta_mod, bind_mod, bind_name) in candidates
+            binding = Base.Docs.Binding(bind_mod, bind_name)
+            meta = Base.Docs.meta(meta_mod)
+            haskey(meta, binding) && (found = meta[binding]; break)
+        end
+        found === nothing && return ""
+        doc_obj = found
         if doc_obj isa Base.Docs.MultiDoc
             blocks = String[]
             for (_, docstr) in doc_obj.docs
