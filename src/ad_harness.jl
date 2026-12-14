@@ -433,7 +433,8 @@ registry's `scenarios` call, e.g. a package's own scenario-group selector
 function test_working_backend(
         reg, name::AbstractString;
         rtol = nothing, atol = nothing, scenario_intact::Bool = false,
-        scenario_kwargs = (;), check_reference::Bool = true
+        scenario_kwargs = (;), check_reference::Bool = true,
+        require_reasons::Bool = true
     )
     DIT = _require_pkg(
         "a82114a7-5aa3-49a8-9643-716bb13727a3",
@@ -444,7 +445,14 @@ function test_working_backend(
     all_scenarios = _scenarios(
         reg; with_reference = true, scenario_kwargs = scenario_kwargs
     )
-    test_ad_broken_reasons(reg)
+    # The bookkeeping checks are about the registry, not the shard, so one
+    # shard runs them and each registry and backend reports once.
+    first_shard = _ad_shard()[1] == 1
+    if require_reasons
+        first_shard && test_ad_broken_reasons(reg; check_names = false)
+    elseif first_shard
+        @warn "AD broken entries are not required to state a cause (require_reasons = false); this is a one-release transition switch"
+    end
     global_broken = _entry_names(_global_broken(reg))
     per_backend = _entry_names(get(_per_backend_broken(reg), name, String[]))
     skip = _entry_names(get(_per_backend_skip(reg), name, String[]))
@@ -472,10 +480,15 @@ function test_working_backend(
         broken_scens, backend; rtol = rtol, atol = atol, strict = true,
         label = name
     )
-    report_ad_open_failures(reg, name)
+    key = (hash(reg), String(name))
+    if first_shard && !(key in _REPORTED_AD)
+        push!(_REPORTED_AD, key)
+        report_ad_open_failures(reg, name)
+    end
     # A ForwardDiff-specific error would go unseen, since every backend is
     # compared to that reference, so the ForwardDiff job also checks it.
-    if check_reference && nameof(typeof(backend)) === :AutoForwardDiff
+    if first_shard && check_reference &&
+            nameof(typeof(backend)) === :AutoForwardDiff
         test_reference_gradients(reg; scenario_kwargs = scenario_kwargs)
     end
     return nothing
@@ -541,8 +554,9 @@ function report_ad_open_failures(reg, name::AbstractString; io::IO = stderr)
             println(sio, "|:---|:---|:---|")
             for f in fails
                 println(
-                    sio, "| ", f.scenario, " | ", f.kind, " | ",
-                    isempty(f.reason) ? "no reason given" : f.reason, " |"
+                    sio, "| ", _md_cell(f.scenario), " | ", f.kind, " | ",
+                    _md_cell(isempty(f.reason) ? "no reason given" : f.reason),
+                    " |"
                 )
             end
             println(sio)
@@ -550,6 +564,16 @@ function report_ad_open_failures(reg, name::AbstractString; io::IO = stderr)
     end
     return length(fails)
 end
+
+# A table cell: pipes escaped and line breaks folded, so a reason cannot break
+# the row.
+function _md_cell(text::AbstractString)
+    return replace(replace(String(text), "|" => "\\|"), r"\s*\n\s*" => " ")
+end
+
+# What `test_working_backend` has already reported in this process, so a
+# registry exercised twice (single and double precision, say) reports once.
+const _REPORTED_AD = Set{Tuple{UInt, String}}()
 
 """
     test_ad_broken_reasons(reg)
@@ -559,22 +583,39 @@ scenario and backend that exist.
 
 A broken entry with no reason, or one left over for a scenario or backend that
 has gone, is a gap nobody can act on. Each is a failure, so a registry cannot
-record a known gap without its cause.
+record a known gap without its cause. A registry whose backend list depends on
+what is loaded can name every backend in an optional `backend_names()`.
+[`test_working_backend`](@ref) checks only the reasons (`check_names = false`),
+since a name may legitimately refer to a backend loaded elsewhere.
 """
-function test_ad_broken_reasons(reg; scenario_kwargs = (;))
-    scens = Set(
-        String(s.name) for s in
-            _scenarios(reg; with_reference = false, scenario_kwargs = scenario_kwargs)
+function test_ad_broken_reasons(
+        reg; scenario_kwargs = (;), check_names::Bool = true
     )
-    backends = Set(String(e.name) for e in _backends(reg))
+    fails = ad_open_failures(reg)
     return @testset "AD broken entries state their cause" begin
-        for f in ad_open_failures(reg)
+        for f in fails
             @test !isempty(strip(f.reason))
-            @test f.scenario in scens
         end
-        for table in (_per_backend_broken(reg), _per_backend_skip(reg))
-            for b in keys(table)
-                @test String(b) in backends
+        if check_names
+            scens = Set(
+                String(s.name) for s in _scenarios(
+                        reg; with_reference = false, scenario_kwargs = scenario_kwargs
+                    )
+            )
+            # A registry whose backend list depends on what is loaded may
+            # name the full set in an optional `backend_names()`.
+            known = if _has_accessor(reg, :backend_names)
+                Set(String.(reg.backend_names()))
+            else
+                Set(String(e.name) for e in _backends(reg))
+            end
+            for f in fails
+                @test f.scenario in scens
+            end
+            for table in (_per_backend_broken(reg), _per_backend_skip(reg))
+                for b in keys(table)
+                    @test String(b) in known
+                end
             end
         end
     end
@@ -588,7 +629,7 @@ function _fd_gradient(scen)
     )
     # A scenario's contexts are DI wrappers; the function takes their values.
     ctxs = map(
-        c -> isdefined(DI, :unwrap) ? Base.invokelatest(DI.unwrap, c) : c,
+        c -> isdefined(DI, :unwrap) ? DI.unwrap(c) : c,
         scen.contexts
     )
     x = float.(scen.x)
@@ -636,8 +677,18 @@ function test_reference_gradients(
             (String(s.name) in skipped || s.res1 === nothing) && continue
             length(s.x) <= max_dim || continue
             @testset "$(s.name)" begin
-                fd = Base.invokelatest(_fd_gradient, s)
-                @test isapprox(s.res1, fd; rtol = rtol, atol = atol)
+                fd = try
+                    Base.invokelatest(_fd_gradient, s)
+                catch err
+                    @error "Finite differences failed for a scenario" scenario = s.name exception = err
+                    nothing
+                end
+                @test fd !== nothing
+                if fd !== nothing
+                    # Single precision cannot hold `1e-4` against differences.
+                    tol = eltype(s.x) <: Union{Float16, Float32} ? max(rtol, 1.0e-2) : rtol
+                    @test isapprox(s.res1, fd; rtol = tol, atol = atol)
+                end
             end
         end
     end
@@ -675,7 +726,7 @@ function ad_backend_support_table(reg; scenario_kwargs = (;))
         return join(
             (
                 isempty(f.reason) ? f.scenario :
-                    string(f.scenario, " (", f.reason, ")")
+                    string(f.scenario, " (", _md_cell(f.reason), ")")
                     for f in fails
             ), ", "
         )
@@ -692,7 +743,8 @@ function ad_backend_support_table(reg; scenario_kwargs = (;))
         push!(
             lines,
             "| " * e.name * " | " * string(n_ok) * "/" * string(total) *
-                " | " * string(length(fails)) * " | " * fmt(broken) *
+                " | " * string(length(unique(f.scenario for f in fails))) *
+                " | " * fmt(broken) *
                 " | " * fmt(skipped) * " |"
         )
     end

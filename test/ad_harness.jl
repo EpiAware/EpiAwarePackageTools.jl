@@ -71,12 +71,13 @@
         Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
         return ts
     end
-    function flags(f)
-        ts = @testset CountingTestSet "flags" begin
+    function failures(f)
+        ts = @testset CountingTestSet "failures" begin
             f()
         end
-        return ts.fails > 0
+        return ts.fails
     end
+    flags(f) = failures(f) > 0
 
     reg = build_registry()
 
@@ -102,14 +103,28 @@
 
     @testset "broken bookkeeping needs a reason and fails on an unexpected pass" begin
         # `centred` passes on ForwardDiff, so declaring it broken is stale: the
-        # suite fails and says so, whether or not a reason is given.
+        # suite fails and says so, with a reason or without.
         stale = merge(
             reg,
             (broken_scenario_names = () -> Dict("centred" => "was broken"),)
         )
-        @test flags(() -> test_working_backend(stale, "ForwardDiff"))
-        # A declaration with no reason fails the reason check, even when the
-        # scenario is genuinely broken.
+        @test failures(() -> test_working_backend(stale, "ForwardDiff")) == 1
+        @test failures(
+            () -> check_broken(
+                reg.scenarios(with_reference = true), AutoForwardDiff();
+                strict = true, label = "ForwardDiff"
+            )
+        ) == 2
+        # Without `strict`, a pass is coverage and not a failure.
+        @test failures(
+            () -> check_broken(
+                reg.scenarios(with_reference = true), AutoForwardDiff()
+            )
+        ) == 0
+
+        # A genuinely failing scenario: the reference is wrong, so the gradient
+        # never matches. (`check_reference = false` keeps the finite-difference
+        # check out of it, so only the reason path is under test.)
         θ = [1.0, 2.0]
         bad = DIT.Scenario{:gradient, :out}(
             x -> sum(abs2, x), θ; name = "wrong_ref", res1 = [0.0, 0.0]
@@ -119,21 +134,45 @@
             backends = reg.backends,
             broken_scenario_names = () -> ["wrong_ref"],
         )
-        @test flags(() -> test_ad_broken_reasons(wrong))
-        @test flags(() -> test_working_backend(wrong, "ForwardDiff"))
-        # With a reason, and a scenario that really fails, the suite passes
-        # and the open failure is reported with its cause.
+        @test failures(() -> test_ad_broken_reasons(wrong)) == 1
+        @test failures(
+            () -> test_working_backend(wrong, "ForwardDiff"; check_reference = false)
+        ) == 1
+        # The transition switch downgrades only the missing reason.
+        @test failures(
+            () -> test_working_backend(
+                wrong, "ForwardDiff"; check_reference = false,
+                require_reasons = false
+            )
+        ) == 0
+        # With a reason, the suite passes and the open failure is reported.
         reasoned = merge(
-            wrong, (broken_scenario_names = () -> Dict("wrong_ref" => "reference is wrong"),)
+            wrong,
+            (broken_scenario_names = () -> Dict("wrong_ref" => "reference is wrong"),)
         )
-        test_ad_broken_reasons(reasoned)
+        @test failures(() -> test_ad_broken_reasons(reasoned)) == 0
+        @test failures(
+            () -> test_working_backend(reasoned, "ForwardDiff"; check_reference = false)
+        ) == 0
         buf = IOBuffer()
         @test EpiAwarePackageTools.report_ad_open_failures(
             reasoned, "ForwardDiff"; io = buf
         ) == 1
-        report = String(take!(buf))
-        @test occursin("wrong_ref (broken): reference is wrong", report)
-        # A declaration naming a scenario or backend that no longer exists.
+        @test occursin("wrong_ref (broken): reference is wrong", String(take!(buf)))
+        # The job summary escapes a pipe and a line break in a reason.
+        summary = tempname()
+        withenv("GITHUB_STEP_SUMMARY" => summary) do
+            piped = merge(
+                wrong,
+                (broken_scenario_names = () -> Dict("wrong_ref" => "a | b\nc"),)
+            )
+            EpiAwarePackageTools.report_ad_open_failures(piped, "ForwardDiff"; io = IOBuffer())
+        end
+        md = read(summary, String)
+        @test occursin("| wrong_ref | broken | a \\| b c |", md)
+        rm(summary)
+        # A declaration naming a scenario or backend that no longer exists
+        # fails the standalone check, but not the per-backend run.
         gone = merge(
             reg,
             (
@@ -143,9 +182,30 @@
                 ),
             )
         )
-        @test flags(() -> test_ad_broken_reasons(gone))
+        @test failures(() -> test_ad_broken_reasons(gone)) == 2
+        @test failures(() -> test_ad_broken_reasons(gone; check_names = false)) == 0
+        # A registry that names its loadable backends accepts them.
+        named = merge(gone, (backend_names = () -> ["ForwardDiff", "Nope"],))
+        @test failures(() -> test_ad_broken_reasons(named)) == 1
         # A plain registry has none, and reports none.
         @test EpiAwarePackageTools.report_ad_open_failures(reg, "ForwardDiff"; io = buf) == 0
+    end
+
+    @testset "exclusions and open failures read both registry shapes" begin
+        using EpiAwarePackageTools: ad_excluded_scenarios, ad_open_failures
+        both = merge(
+            reg,
+            (
+                broken_scenario_names = () -> ["sum_squares"],
+                backend_skip_scenarios = () -> Dict("ReverseDiff" => Dict("centred" => "x")),
+            )
+        )
+        @test ad_excluded_scenarios(both, "ForwardDiff") == Set(["sum_squares"])
+        @test ad_excluded_scenarios(both, "ReverseDiff") == Set(["sum_squares", "centred"])
+        @test [f.reason for f in ad_open_failures(both, "ForwardDiff")] == [""]
+        # `run_selected` skips a declared skip in either shape.
+        results = run_selected(both; verbose = false)
+        @test only(filter(r -> r.scenario == "centred" && r.backend == "ReverseDiff", results)).status == :skipped
     end
 
     @testset "ForwardDiff reference is cross-checked against finite differences" begin
@@ -158,7 +218,7 @@
             scenarios = (; with_reference = true) -> [wrong_ref],
             backends = reg.backends,
         )
-        @test flags(() -> test_reference_gradients(bad))
+        @test failures(() -> test_reference_gradients(bad)) == 1
         # Opt out by name, by the registry (with a reason), or by size.
         test_reference_gradients(bad; skip = ("wrong_ref",))
         test_reference_gradients(bad; max_dim = 1)
@@ -195,7 +255,7 @@
         tbl2 = ad_backend_support_table(declared)
         @test occursin("| ForwardDiff | 1/2 | 1 | centred (kink) | none |", tbl2)
         @test occursin(
-            "| ReverseDiff | 0/2 | 3 | centred (kink), sum_squares (tape) | centred (unstable) |",
+            "| ReverseDiff | 0/2 | 2 | centred (kink), sum_squares (tape) | centred (unstable) |",
             tbl2
         )
 
