@@ -3471,9 +3471,8 @@
                 scaffold(dir; ad = false)
                 path = joinpath(dir, ".github", "workflows", "template-sync.yaml")
                 lines = readlines(path)
-                # After the first `steps:` line, a local step; and one after a
-                # line the template no longer has.
-                at = findfirst(l -> strip(l) == "steps:", lines)
+                # A local block after the `jobs:` line.
+                at = findfirst(startswith("jobs:"), lines)
                 insert!(lines, at + 1, "      # epiaware-local:start")
                 insert!(lines, at + 2, "      - run: echo local")
                 insert!(lines, at + 3, "      # epiaware-local:end")

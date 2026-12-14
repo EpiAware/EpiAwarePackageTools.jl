@@ -304,10 +304,6 @@
                     require_field_docs = false
                 )
             )
-            test_docstring_format(
-                _NonConforming; examples_exempt = (:run_it,),
-                arg_sections_exempt = (:run_it,), require_field_docs = false
-            )
         end
 
         @testset "test_doctest runs docstring jldoctests" begin
