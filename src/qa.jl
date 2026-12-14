@@ -291,8 +291,9 @@ package can enforce the check except for a named family:
 test_docstring_format(MyPackage; examples_exempt = (:internal_hook, r"^_?plot"))
 ```
 
-Symbols without a docstring are skipped here (leave existence to Aqua's
-`undocumented_names` check). The cross-reference check warns rather than fails,
+Symbols without a docstring are skipped here by default (leave existence to
+Aqua's `undocumented_names` check). `require_docstrings = true` makes each such
+symbol a failure instead, for a package that has no undocumented names left. The cross-reference check warns rather than fails,
 matching the original package-level check.
 
 The documentation standard this check enforces is
@@ -302,7 +303,8 @@ function test_docstring_format(
         mod::Module; exported_only_examples::Bool = true,
         require_field_docs::Bool = true, require_arg_sections::Bool = true,
         require_examples::Bool = true, crossref_ignore::Tuple = (),
-        examples_exempt = (), arg_sections_exempt = ()
+        examples_exempt = (), arg_sections_exempt = (),
+        require_docstrings::Bool = false
     )
     syms = names(mod)
     types = [s for s in syms if _is_type(mod, s)]
@@ -311,13 +313,15 @@ function test_docstring_format(
     return @testset "docstring format: $(nameof(mod))" begin
         @testset "types" begin
             for name in types
-                _check_type_docstring(mod, name; require_field_docs)
+                _check_type_docstring(
+                    mod, name; require_field_docs, require_docstrings
+                )
             end
         end
         @testset "functions" begin
             for name in funcs
                 _check_func_docstring(
-                    mod, name; exported_only_examples,
+                    mod, name; exported_only_examples, require_docstrings,
                     require_arg_sections = require_arg_sections &&
                         !_name_exempt(name, arg_sections_exempt),
                     require_examples = require_examples &&
@@ -348,7 +352,9 @@ function _meaningful(doc::AbstractString, name::Symbol)
     return !isempty(doc) && length(strip(doc)) > length(string(name)) + 10
 end
 
-function _check_type_docstring(mod, name; require_field_docs)
+function _check_type_docstring(
+        mod, name; require_field_docs, require_docstrings = false
+    )
     return @testset "$name" begin
         obj = try
             getfield(mod, name)
@@ -358,7 +364,10 @@ function _check_type_docstring(mod, name; require_field_docs)
         end
         doc = _docstring_content(mod, name)
         if !_meaningful(doc, name)
-            @test_skip "$name has no meaningful docstring"
+            # A name with no docstring fails when the package asks for one,
+            # and is recorded as skipped otherwise.
+            require_docstrings ? (@test _meaningful(doc, name)) :
+                (@test_skip "$name has no meaningful docstring")
             return
         end
         if require_field_docs && isstructtype(obj)
@@ -419,7 +428,7 @@ end
 
 function _check_func_docstring(
         mod, name; exported_only_examples,
-        require_arg_sections, require_examples
+        require_arg_sections, require_examples, require_docstrings = false
     )
     return @testset "$name" begin
         obj = try
@@ -430,7 +439,10 @@ function _check_func_docstring(
         end
         doc = _docstring_content(mod, name)
         if !_meaningful(doc, name)
-            @test_skip "$name has no meaningful docstring"
+            # A name with no docstring fails when the package asks for one,
+            # and is recorded as skipped otherwise.
+            require_docstrings ? (@test _meaningful(doc, name)) :
+                (@test_skip "$name has no meaningful docstring")
             return
         end
         args, has_kwargs = _method_args(obj)

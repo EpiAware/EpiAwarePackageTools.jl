@@ -8872,3 +8872,71 @@ end
         @test EpiAwarePackageTools._ensure_ad_env_deps!(dir) == ["test/ad/Project.toml"]
     end
 end
+
+@testitem "workflow Julia versions follow the package's julia compat" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    proj(julia) = "name = \"Wombat\"\n" *
+        "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+        "authors = [\"Ada Lovelace\"]\n\n[compat]\njulia = \"$julia\"\n"
+
+    mktempdir() do dir
+        write(joinpath(dir, "Project.toml"), proj("1.13"))
+        wf = joinpath(dir, ".github", "workflows", "test.yaml")
+        # A fresh scaffold tests the declared floor.
+        scaffold(dir)
+        @test occursin("julia_versions: '[\"1.13\", \"1\", \"pre\"]'", read(wf, String))
+        # A workflow written for an older floor is raised on the next sync, the
+        # package's own entries (no `pre` here) staying, `lts` dropped.
+        text = read(wf, String)
+        text = replace(
+            text, "julia_versions: '[\"1.13\", \"1\", \"pre\"]'" =>
+                "julia_versions: '[\"1.12\", \"1\", \"lts\"]'"
+        )
+        text = replace(text, "julia_version: '1'" => "julia_version: '1.12'")
+        write(wf, text)
+        update(dir)
+        synced = read(wf, String)
+        @test occursin("julia_versions: '[\"1.13\", \"1\"]'", synced)
+        @test occursin("julia_version: '1.13'", synced)
+        update(dir)
+        @test read(wf, String) == synced
+    end
+
+    # Lists the kit cannot rebuild faithfully stay as written, and an emptied
+    # list falls back to the floor.
+    mktempdir() do dir
+        write(joinpath(dir, "Project.toml"), proj("1.13"))
+        wf = joinpath(dir, ".github", "workflows", "test.yaml")
+        scaffold(dir)
+        seeded = read(wf, String)
+        function with_versions(v)
+            return replace(
+                seeded, "julia_versions: '[\"1.13\", \"1\", \"pre\"]'" =>
+                    "julia_versions: '$v'"
+            )
+        end
+        write(wf, with_versions("[1.12, \"1\"]"))
+        update(dir)
+        @test occursin("julia_versions: '[1.12, \"1\"]'", read(wf, String))
+        write(wf, with_versions("[\"1.13\",\"1\"]"))
+        update(dir)
+        @test occursin("julia_versions: '[\"1.13\",\"1\"]'", read(wf, String))
+        write(wf, with_versions("[\"lts\"]"))
+        update(dir)
+        @test occursin("julia_versions: '[\"1.13\"]'", read(wf, String))
+    end
+
+    # A package still at the ecosystem floor is left alone.
+    mktempdir() do dir
+        write(joinpath(dir, "Project.toml"), proj("1.12"))
+        wf = joinpath(dir, ".github", "workflows", "test.yaml")
+        scaffold(dir)
+        @test occursin("julia_versions: '[\"1.12\", \"1\", \"pre\"]'", read(wf, String))
+        before = read(wf, String)
+        update(dir)
+        @test read(wf, String) == before
+    end
+end

@@ -736,8 +736,14 @@ function _julia_test_versions(
     )
     unregistered_sources && return _JULIA_TEST_VERSIONS
     lowest = _target_julia_compat_lowest(target_dir)
-    return lowest !== nothing && lowest <= v"1.10" ?
-        _JULIA_TEST_VERSIONS_BELOW_FLOOR : _JULIA_TEST_VERSIONS
+    lowest === nothing && return _JULIA_TEST_VERSIONS
+    lowest <= v"1.10" && return _JULIA_TEST_VERSIONS_BELOW_FLOOR
+    # A package whose `julia` compat sits above the ecosystem floor tests that
+    # version as its floor leg.
+    lowest > _ECOSYSTEM_JULIA_FLOOR && return string(
+        "'[\"", lowest.major, ".", lowest.minor, "\", \"1\", \"pre\"]'"
+    )
+    return _JULIA_TEST_VERSIONS
 end
 
 # The `julia_version` for the `downgrade.yml` caller, overriding its own
@@ -5820,6 +5826,67 @@ function _raise_env_floors!(target_dir::AbstractString)
     return changed
 end
 
+# The explicit Julia versions a package's `test.yaml` names that sit below the
+# lowest Julia its `[compat] julia` admits. Such a leg cannot resolve, so it
+# is stale rather than a choice: a package that moves its floor up (1.12 to
+# 1.13, say) would otherwise keep testing and downgrading on the old one until
+# someone edits the workflow by hand. The `julia_versions` matrix and the
+# downgrade job's `julia_version` are raised to the declared floor and any
+# `lts` leg is dropped once lts (1.10) is below it; every other entry, such as
+# `"1"` or `"pre"`, is the package's own and stays.
+function _raise_workflow_julia_versions!(target_dir::AbstractString)
+    rel = ".github/workflows/test.yaml"
+    path = _dest_path(target_dir, rel)
+    isfile(path) || return String[]
+    lowest = _target_julia_compat_lowest(target_dir)
+    lowest === nothing && return String[]
+    floor_text = string(lowest.major, ".", lowest.minor)
+    below(v) = (
+        m = match(r"^(\d+)\.(\d+)$", v);
+        m !== nothing && VersionNumber(
+            parse(Int, something(m.captures[1])), parse(Int, something(m.captures[2]))
+        ) < lowest
+    )
+    text = read(path, String)
+    text = replace(
+        text, r"(?m)^([ \t]*julia_versions:[ \t]*')(\[[^\]\n]*\])(')" => function (m)
+            mm = match(r"^([ \t]*julia_versions:[ \t]*')(\[[^\]\n]*\])(')$", m)
+            inner = String(something(mm.captures[2]))
+            entries = [
+                String(something(x.captures[1]))
+                    for x in eachmatch(r"\"([^\"]*)\"", inner)
+            ]
+            # A list with an unquoted token is the package's own shape: leave
+            # it rather than rebuild it from the quoted entries alone.
+            length(split(strip(inner, ['[', ']']), ',')) == length(entries) ||
+                return String(m)
+            raised = String[]
+            for e in entries
+                e == "lts" && lowest > v"1.10" && continue
+                v = below(e) ? floor_text : e
+                v in raised || push!(raised, v)
+            end
+            isempty(raised) && push!(raised, floor_text)
+            # Untouched entries leave the line as written, whatever its spacing.
+            raised == entries && return String(m)
+            return string(
+                mm.captures[1], "[", join(("\"" * e * "\"" for e in raised), ", "), "]",
+                mm.captures[3]
+            )
+        end
+    )
+    text = replace(
+        text, r"(?m)^([ \t]*julia_version:[ \t]*')(\d+\.\d+)(')" => function (m)
+            mm = match(r"^([ \t]*julia_version:[ \t]*')(\d+\.\d+)(')$", m)
+            v = String(something(mm.captures[2]))
+            return string(mm.captures[1], below(v) ? floor_text : v, mm.captures[3])
+        end
+    )
+    text == read(path, String) && return String[]
+    write(path, text)
+    return [rel]
+end
+
 # --- managed .gitignore block (package additions preserved) -----------------
 #
 # `.gitignore` follows the managed-block pattern of the README badges, so a
@@ -7102,7 +7169,10 @@ function _apply(
     _apply_license_field(target_dir, String(inputs.LICENSE))
     # The managed floor under the package-owned test environments, raised on
     # every sync so an adopter that seeded a looser bound is brought up to it.
-    for rel in vcat(_raise_env_floors!(target_dir), _ensure_ad_env_deps!(target_dir))
+    for rel in vcat(
+            _raise_env_floors!(target_dir), _ensure_ad_env_deps!(target_dir),
+            _raise_workflow_julia_versions!(target_dir)
+        )
         rel in updated || rel in created || push!(updated, rel)
     end
     # A package's `[compat] julia` is package-owned, and the managed standard

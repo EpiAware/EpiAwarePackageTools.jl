@@ -211,7 +211,9 @@ The managed `[workspace]` layout also needs 1.12, where workspace loading starts
 
 A package that still declares an older Julia keeps working.
 Its `[compat] julia` is its own, and `update` seeds the matrix with `lts` when that compat reaches below 1.12.
-A `julia_versions` value you committed is never changed.
+A `julia_versions` value you committed is kept, with one exception: an entry below the lowest Julia that `[compat] julia` admits cannot resolve, so `update` raises it to that version and drops `lts` once 1.10 is out of range.
+The downgrade job's `julia_version` is raised the same way.
+A package that declares `julia = "1.13"` therefore moves its test matrix and downgrade job to 1.13 with `update`, and a new scaffold seeds `["1.13", "1", "pre"]`.
 Raise `[compat] julia` to `"1.12"` and drop `lts` from `julia_versions` when you move to the floor.
 
 ## Upgrading to 0.6
