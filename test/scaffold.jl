@@ -3439,20 +3439,124 @@
             end
         end
 
-        @testset "standard sections skip a bespoke marker-less README" begin
+        @testset "standard sections replace a bespoke marker-less README's own" begin
             mktempdir() do dir
                 _fake_pkg(dir; name = "Fresh")
-                # An adopter with its own Contributing prose and no markers: the
-                # managed block must not be injected (a wording migration is a
-                # deliberate per-repo change, #67).
-                body = "# Fresh\n\nIntro.\n\n## Contributing\n\nOur own prose.\n"
+                # An adopter with its own Contributing prose and no markers:
+                # the managed block takes the place of those sections.
+                body = "# Fresh\n\nIntro.\n\n## Contributing\n\nOur own prose.\n\n" *
+                    "### Style\n\nNested prose.\n\n## Usage\n\nKeep me.\n"
                 write(joinpath(dir, "README.md"), body)
                 res = update(dir; ad = false)
-                @test res.standard_sections === :skipped
+                @test res.standard_sections === :migrated
                 txt = read(joinpath(dir, "README.md"), String)
-                @test occursin("Our own prose.", txt)
-                @test !occursin("<!-- standard-sections:start -->", txt)
+                @test !occursin("Our own prose.", txt)
+                @test !occursin("Nested prose.", txt)
+                @test occursin("Keep me.", txt)
+                @test occursin("<!-- standard-sections:start -->", txt)
                 @test count("## Contributing", txt) == 1
+                # The block sits where the bespoke section stood.
+                @test findfirst("standard-sections:start", txt).start <
+                    findfirst("## Usage", txt).start
+                # And a second sync refreshes rather than migrates.
+                res2 = update(dir; ad = false)
+                @test res2.standard_sections === :refreshed
+                @test read(joinpath(dir, "README.md"), String) == txt
+            end
+        end
+
+        @testset "README takeover never drops unrelated content" begin
+            using EpiAwarePackageTools: _replace_standard_sections,
+                _standard_section_heading, _local_blocks
+            blk = "<!-- standard-sections:start -->\nBLOCK\n<!-- standard-sections:end -->"
+            # Whole titles only.
+            @test _standard_section_heading("## Contributing")
+            @test _standard_section_heading("## Supporting and citing")
+            @test !_standard_section_heading("## Supporting functions")
+            @test !_standard_section_heading("## Citation-based models")
+            @test !_standard_section_heading("### Contributing")
+            keep = "# P\n\n## Supporting functions\n\nKeep.\n"
+            @test _replace_standard_sections(keep, blk) == keep
+            # A nested heading is left alone.
+            nested = "# P\n\n## Development\n\n### Contributing\n\nKeep.\n"
+            @test _replace_standard_sections(nested, blk) == nested
+            # A footer after a section, behind a rule or an HTML block, stays.
+            foot = "# P\n\n## Citation\n\nCite me.\n\n---\n\nFunded by X.\n"
+            out = _replace_standard_sections(foot, blk)
+            @test occursin("Funded by X.", out)
+            @test !occursin("Cite me.", out)
+            html = "# P\n\n## Citation\n\nCite me.\n\n<p align=\"center\">logo</p>\n"
+            @test occursin("logo", _replace_standard_sections(html, blk))
+            # Fences (backtick or tilde) and HTML comments hide headings.
+            hidden = "# P\n\n~~~\n# comment\n## Contributing\n~~~\n\n" *
+                "<!--\n## Contributing\nold\n-->\n\n## Usage\n\nKeep.\n"
+            @test _replace_standard_sections(hidden, blk) == hidden
+            # Several managed sections give one block, in the first one's place.
+            many = "# P\n\n## Contributing\n\nA.\n\n## Usage\n\nU.\n\n## Code of conduct\n\nB.\n"
+            out = _replace_standard_sections(many, blk)
+            @test count("BLOCK", out) == 1
+            @test occursin("U.", out)
+            @test !occursin("A.", out) && !occursin("B.", out)
+            @test findfirst("BLOCK", out).start < findfirst("## Usage", out).start
+        end
+
+        @testset "local blocks: the same line twice, no end marker, CRLF" begin
+            using EpiAwarePackageTools: _local_blocks
+            text = "a\nsteps:\nb\nsteps:\n# epiaware-local:start\nx\n# epiaware-local:end\n"
+            blocks = _local_blocks(text)
+            @test length(blocks) == 1
+            @test blocks[1][1] == "steps:" && blocks[1][2] == 2
+            # An unclosed block keeps the rest of the file.
+            open_text = "a\n# epiaware-local:start\nx\ny\n"
+            @test length(_local_blocks(open_text)[1][3]) >= 3
+            # CRLF is stripped from the block's lines.
+            crlf = "a\r\n# epiaware-local:start\r\nx\r\n# epiaware-local:end\r\n"
+            @test all(!endswith("\r"), _local_blocks(crlf)[1][3])
+        end
+
+        @testset "package-local blocks survive a sync" begin
+            mktempdir() do dir
+                _fake_pkg(dir; name = "Wombat")
+                scaffold(dir; ad = false)
+                path = joinpath(dir, ".github", "workflows", "template-sync.yaml")
+                lines = readlines(path)
+                # A local block after the `jobs:` line.
+                at = findfirst(startswith("jobs:"), lines)
+                insert!(lines, at + 1, "      # epiaware-local:start")
+                insert!(lines, at + 2, "      - run: echo local")
+                insert!(lines, at + 3, "      # epiaware-local:end")
+                write(path, join(lines, "\n") * "\n")
+                update(dir; ad = false)
+                txt = read(path, String)
+                @test occursin("- run: echo local", txt)
+                @test count("epiaware-local:start", txt) == 1
+                # Stable on a repeat sync.
+                update(dir; ad = false)
+                @test read(path, String) == txt
+                # A block whose anchor line the template no longer carries goes
+                # to the end of the file, with a warning, and an unclosed block
+                # keeps the rest of the file.
+                lines = readlines(path)
+                at = findfirst(l -> occursin("epiaware-local:start", l), lines)
+                lines[at - 1] = "      # a line the template does not have"
+                write(path, join(lines, "\n") * "\n")
+                @test_logs (:warn, r"anchor line is no longer") match_mode = :any update(
+                    dir; ad = false
+                )
+                moved = read(path, String)
+                @test endswith(rstrip(moved), "# epiaware-local:end")
+                @test occursin("- run: echo local", moved)
+                text = read(path, String)
+                write(path, replace(text, "      # epiaware-local:end" => ""))
+                update(dir; ad = false)
+                @test occursin("- run: echo local", read(path, String))
+                write(path, txt)
+                update(dir; ad = false)
+                # Outside the block the template still wins.
+                write(path, replace(txt, "name: " => "name:  "; count = 1))
+                update(dir; ad = false)
+                @test !occursin("name:  ", read(path, String))
+                @test occursin("- run: echo local", read(path, String))
             end
         end
 

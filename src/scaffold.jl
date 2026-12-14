@@ -2238,6 +2238,77 @@ function _preserve_env_extras(content::AbstractString, dest::AbstractString)
     return join(lines, '\n')
 end
 
+# --- package-local blocks in managed files ----------------------------------
+#
+# A package may need a few lines the template does not carry (a guard, an extra
+# step, a workaround). Fenced between the two marker lines below, in whatever
+# comment syntax the file uses, they survive a sync. The block is put back after
+# the line it followed in the committed file, found in the re-rendered text by
+# its stripped content; a block whose anchor line is gone goes at the end of the
+# file. Everything outside the markers stays the template's.
+const _LOCAL_BLOCK_START = "epiaware-local:start"
+const _LOCAL_BLOCK_END = "epiaware-local:end"
+
+# `(anchor, nth, lines)` for each local block in `text`: the nearest non-blank
+# line before it that is not itself in a block (`""` at the top of the file),
+# which occurrence of that line (by stripped content) the block followed, and
+# the block's lines, markers included. A start marker with no end keeps the
+# rest of the file, so nothing is silently dropped.
+function _local_blocks(text::AbstractString)
+    blocks = Tuple{String, Int, Vector{String}}[]
+    anchor = ""
+    seen = Dict{String, Int}()
+    open_block = nothing
+    open_anchor = ("", 0)
+    for raw in split(text, '\n')
+        line = String(rstrip(raw, '\r'))
+        if open_block === nothing
+            if occursin(_LOCAL_BLOCK_START, line)
+                open_block = String[line]
+                open_anchor = (anchor, isempty(anchor) ? 0 : get(seen, anchor, 0))
+            elseif !isempty(strip(line))
+                anchor = String(strip(line))
+                seen[anchor] = get(seen, anchor, 0) + 1
+            end
+        else
+            push!(open_block, line)
+            if occursin(_LOCAL_BLOCK_END, line)
+                push!(blocks, (open_anchor..., open_block))
+                open_block = nothing
+            end
+        end
+    end
+    open_block === nothing || push!(blocks, (open_anchor..., open_block))
+    return blocks
+end
+
+function _preserve_local_blocks(content::AbstractString, dest::AbstractString)
+    isfile(dest) || return content
+    committed = read(dest, String)
+    occursin(_LOCAL_BLOCK_START, committed) || return content
+    blocks = _local_blocks(committed)
+    isempty(blocks) && return content
+    lines = split(String(content), '\n')
+    for (anchor, nth, block) in reverse(blocks)
+        # A block the template already carries is left, so a repeat is stable.
+        occursin(join(block, '\n'), content) && continue
+        at = 0
+        if !isempty(anchor)
+            hits = findall(l -> strip(l) == anchor, lines)
+            if length(hits) >= nth && nth > 0
+                at = hits[nth]
+            else
+                @warn "A package-local block's anchor line is no longer in the " *
+                    "template, so the block was put at the end of $dest" anchor
+                # Ahead of the trailing newline.
+                at = length(lines) - (isempty(last(lines)) ? 1 : 0)
+            end
+        end
+        splice!(lines, (at + 1):at, block)
+    end
+    return join(lines, '\n')
+end
+
 # Compat bounds the kit always sets itself in a managed environment.
 const _KIT_OWNED_COMPAT = ("Runic",)
 
@@ -2462,10 +2533,18 @@ function _emit(
         content = _preserve_downstreams(content, to)
         content = _preserve_compat(content, to)
         content = _preserve_env_extras(content, to)
+        content = _preserve_local_blocks(content, to)
         write(to, content)
     elseif endswith(to, ".yaml") || endswith(to, ".yml")
         # A verbatim workflow still keeps its Dependabot-bumped action pins.
-        write(to, _preserve_action_pins(read(from, String), to))
+        write(
+            to,
+            _preserve_local_blocks(
+                _preserve_action_pins(read(from, String), to), to
+            )
+        )
+    elseif isfile(to) && occursin(_LOCAL_BLOCK_START, read(to, String))
+        write(to, _preserve_local_blocks(read(from, String), to))
     else
         cp(from, to; force = true)
     end
@@ -5271,10 +5350,10 @@ end
 Inject or refresh the managed README standard-sections block.
 
 Returns `(action, changed)` where action is `:refreshed` (markers present),
-`:injected` (appended to a README carrying none of these sections yet), or
-`:skipped` (no README, missing inputs, or a marker-less README that already has
-bespoke prose for one of them — migrating that is a deliberate per-repo wording
-change). As in `_apply_badges`, only the marked region is rewritten.
+`:injected` (appended to a README carrying none of these sections yet),
+`:migrated` (a marker-less README's own Contributing / Code of conduct /
+citation sections replaced by the block), or `:skipped` (no README or missing
+inputs). As in `_apply_badges`, only the marked region is rewritten.
 """
 function _apply_standard_sections(
         target_dir::AbstractString, inputs::NamedTuple;
@@ -5302,12 +5381,96 @@ function _apply_standard_sections(
         write(readme, new)
         return (:refreshed, true)
     end
-    # No markers: append only to a README with none of these sections yet.
-    # Bespoke prose is left untouched.
-    _has_managed_section_heading(text) && return (:skipped, false)
+    # No markers. A README with none of these sections gets the block appended;
+    # one with its own Contributing / Code of conduct / citation sections has
+    # them replaced by the block, at the place the first of them stood, so the
+    # standard is applied rather than skipped. The replaced prose is in git.
+    if _has_managed_section_heading(text)
+        migrated = _replace_standard_sections(text, block)
+        migrated == text && return (:skipped, false)
+        write(readme, migrated)
+        return (:migrated, true)
+    end
     endswith(text, "\n") || (text *= "\n")
     write(readme, text * "\n" * block * "\n")
     return (:injected, true)
+end
+
+# The whole titles of the sections the managed block replaces. Whole titles
+# only: a heading such as "Supporting functions" is not one of them.
+const _STANDARD_SECTION_TITLES = (
+    "contributing", "code of conduct", "how to cite", "citation", "citing",
+    "supporting and citing", "citing and supporting", "cite", "citing this package",
+    "how to cite this package", "supporting",
+)
+
+# Whether a line is the `##` heading of one of the standard sections.
+function _standard_section_heading(line::AbstractString)
+    m = match(r"^##\s+(.+?)\s*#*\s*$", line)
+    m === nothing && return false
+    title = lowercase(strip(replace(String(something(m.captures[1])), r"[*_`]" => "")))
+    return title in _STANDARD_SECTION_TITLES
+end
+
+# `text` with each `##` Contributing / Code of conduct / citation section
+# removed and `block` put where the first of them was; `text` itself when it has
+# none. A section runs from its heading to the next heading of level one or
+# two, a horizontal rule, or an HTML block, so a footer after it is kept. Fenced
+# code (backticks or tildes) and HTML comments are never read as headings.
+function _replace_standard_sections(text::AbstractString, block::AbstractString)
+    lines = split(String(text), '\n')
+    # Mark the lines that are headings and the lines that end a section.
+    in_fence = false
+    fence = ""
+    in_comment = false
+    plain = falses(length(lines))
+    for (i, line) in enumerate(lines)
+        t = strip(line)
+        if in_comment
+            occursin("-->", t) && (in_comment = false)
+            continue
+        end
+        if in_fence
+            startswith(t, fence) && (in_fence = false)
+            continue
+        end
+        if startswith(t, "```") || startswith(t, "~~~")
+            in_fence = true
+            fence = t[1:3]
+            continue
+        end
+        if startswith(t, "<!--")
+            occursin("-->", t) || (in_comment = true)
+            continue
+        end
+        plain[i] = true
+    end
+    boundary(i) = plain[i] && (
+        occursin(r"^#{1,2}\s", lines[i]) ||
+            occursin(r"^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$", lines[i]) ||
+            occursin(r"^<(?:p|div|img|a|br|table|details)\b"i, strip(lines[i]))
+    )
+    kept = String[]
+    inserted = false
+    i = 1
+    while i <= length(lines)
+        if plain[i] && _standard_section_heading(lines[i])
+            j = i + 1
+            while j <= length(lines) && !boundary(j)
+                j += 1
+            end
+            if !inserted
+                append!(kept, split(block, '\n'))
+                push!(kept, "")
+                inserted = true
+            end
+            i = j
+        else
+            push!(kept, String(lines[i]))
+            i += 1
+        end
+    end
+    return join(kept, '\n')
 end
 
 # --- package-owned CITATION.cff ---------------------------------------------

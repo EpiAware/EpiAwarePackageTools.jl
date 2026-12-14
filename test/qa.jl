@@ -277,6 +277,39 @@
             test_docstring_format(_ExAtExample; require_examples = false)
         end
 
+        @testset "test_docstring_format exemptions name a family" begin
+            using EpiAwarePackageTools: _name_exempt
+            @test _name_exempt(:f, (:f,))
+            @test _name_exempt(:f, ("f",))
+            @test _name_exempt(:plot_cdf, (r"^plot_",))
+            @test !_name_exempt(:g, (:f, r"^plot_"))
+            @test !_name_exempt(:f, ())
+            # A bare name or pattern is one entry, not its characters.
+            @test _name_exempt(:f, :f)
+            @test _name_exempt(:plot_x, r"^plot_")
+            @test !_name_exempt(:g, "f")
+            # An exempt symbol skips only the named requirement.
+            test_docstring_format(_ExAtExample; examples_exempt = (:f,))
+            test_docstring_format(_ExAtExample; examples_exempt = (r"^f$",))
+            @test check_flags(
+                () -> test_docstring_format(_ExAtExample; examples_exempt = (:g,))
+            )
+            # `run_it` lacks both argument sections and an example; each
+            # exemption clears only its own requirement.
+            @test check_flags(
+                () -> test_docstring_format(
+                    _NonConforming; arg_sections_exempt = (:run_it,),
+                    require_field_docs = false
+                )
+            )
+            @test check_flags(
+                () -> test_docstring_format(
+                    _NonConforming; examples_exempt = (:run_it,),
+                    require_field_docs = false
+                )
+            )
+        end
+
         @testset "test_doctest runs docstring jldoctests" begin
             # Documenter's `doctest` needs a real package, so write a tiny
             # one per case. The default `DocTestSetup` loads it, so the
