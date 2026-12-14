@@ -4097,3 +4097,78 @@ end
         end
     end
 end
+
+@testitem "a crashed heavy tutorial keeps its output (#662)" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+    jl = Base.julia_cmd()
+
+    @testset "_run_tail keeps the last lines and the exit status" begin
+        res = DB._run_tail(`$jl -e 'for i in 1:5; println("line ", i); end'`; n = 3)
+        @test res.ok
+        @test res.tail == ["line 3", "line 4", "line 5"]
+        res = DB._run_tail(`$jl -e 'println("before"); exit(3)'`)
+        @test !res.ok
+        @test res.exitcode == 3
+        @test res.signal == 0
+        @test res.tail == ["before"]
+        @test DB._describe_exit(res) == "exit code 3"
+    end
+
+    if !Sys.iswindows()
+        @testset "a signalled tutorial is rerun plainly and its output reported" begin
+            mktempdir() do dir
+                docs_dir = joinpath(dir, "docs")
+                tutorials_dir = joinpath(docs_dir, "src", "tutorials")
+                mkpath(tutorials_dir)
+                # The Literate runner buffers everything, so it shows nothing
+                # of the crash; the plain run shows the cell that died.
+                runner = joinpath(docs_dir, "runner.jl")
+                write(runner, "ccall(:raise, Cint, (Cint,), 9)\n")
+                write(
+                    joinpath(tutorials_dir, "crashy.jl"),
+                    "println(\"cell one ok\")\nprintln(\"entering cell two\")\n" *
+                        "ccall(:raise, Cint, (Cint,), 9)\n"
+                )
+                err = try
+                    DB._run_heavy_tutorials_serially(
+                        jl, runner, docs_dir, tutorials_dir, ["crashy.jl"],
+                        Dict{String, String}(), "1"
+                    )
+                    nothing
+                catch e
+                    e
+                end
+                @test err isa ErrorException
+                @test occursin("crashy.jl failed to execute", err.msg)
+                @test occursin("killed by signal 9", err.msg)
+                @test occursin("entering cell two", err.msg)
+            end
+        end
+    end
+
+    @testset "an ordinary failure reports its last output without a rerun" begin
+        mktempdir() do dir
+            docs_dir = joinpath(dir, "docs")
+            tutorials_dir = joinpath(docs_dir, "src", "tutorials")
+            mkpath(tutorials_dir)
+            runner = joinpath(docs_dir, "runner.jl")
+            write(runner, "println(\"rendering failed here\"); exit(1)\n")
+            write(joinpath(tutorials_dir, "plain.jl"), "println(\"never printed\")\n")
+            err = try
+                DB._run_heavy_tutorials_serially(
+                    jl, runner, docs_dir, tutorials_dir, ["plain.jl"],
+                    Dict{String, String}(), "1"
+                )
+                nothing
+            catch e
+                e
+            end
+            @test err isa ErrorException
+            @test occursin("exit code 1", err.msg)
+            @test occursin("rendering failed here", err.msg)
+            @test !occursin("never printed", err.msg)
+        end
+    end
+end

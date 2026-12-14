@@ -2175,10 +2175,69 @@ function _tutorial_command(
     return `$jl $opts $runner $input $outdir`
 end
 
+# How many trailing output lines a failed tutorial puts in its error message.
+const _TUTORIAL_TAIL_LINES = 40
+
+# Run `cmd`, echoing its combined stdout and stderr as it arrives, and return
+# whether it succeeded, the signal that ended it (0 for none), its exit code and
+# its last `n` lines. The tail is what the caller reports when the subprocess
+# dies: a failure message that names only the exit status says nothing about
+# what the tutorial was doing.
+function _run_tail(cmd::Cmd; n::Integer = _TUTORIAL_TAIL_LINES)
+    tail = String[]
+    pipe = Pipe()
+    proc = run(pipeline(cmd; stdout = pipe, stderr = pipe); wait = false)
+    close(pipe.in)
+    for line in eachline(pipe.out)
+        println(line)
+        flush(stdout)
+        push!(tail, line)
+        length(tail) > n && popfirst!(tail)
+    end
+    wait(proc)
+    return (;
+        ok = success(proc), signal = Int(proc.termsignal),
+        exitcode = Int(proc.exitcode), tail = tail,
+    )
+end
+
+# What ended a subprocess, in words.
+function _describe_exit(res)
+    res.signal != 0 && return "killed by signal $(res.signal)"
+    return "exit code $(res.exitcode)"
+end
+
+# The command that runs a tutorial's script as plain Julia, with no Literate.
+# Literate buffers each cell's stdout and stderr, so a crash inside a cell takes
+# its output, and Julia's own crash report, with it; a plain run leaves both on
+# the terminal.
+function _plain_tutorial_command(
+        jl, docs_dir, tutorials_dir, file,
+        env::Union{Nothing, String}, threads::AbstractString
+    )
+    project = env === nothing ? docs_dir : env
+    opts = `--threads=$(threads) --project=$(project)`
+    input = _tutorial_path(tutorials_dir, file)
+    return `$jl $opts -e "include(ARGS[1])" $input`
+end
+
+# The error text for a tutorial that failed: what ended it and the last lines of
+# its output.
+function _tutorial_failure_message(file, res)
+    lines = isempty(res.tail) ? "(no output)" : join(res.tail, "\n")
+    return "heavy tutorial $file failed to execute: " *
+        "$(_describe_exit(res)). Last output:\n$lines"
+end
+
 # Run the heavy tutorials one at a time, each in a fresh subprocess, streaming
 # its output live: the default, and unchanged from before the parallel mode
 # existed. The first failure stops the build, named by the tutorial that
-# caused it rather than by the julia command line it was buried in.
+# caused it rather than by the julia command line it was buried in, and
+# carrying the last lines of its output.
+#
+# A tutorial killed by a signal (a segfault inside a compiler) loses its own
+# output to Literate's buffering, so it is run once more as plain Julia and the
+# error carries that run's tail instead.
 function _run_heavy_tutorials_serially(
         jl, runner, docs_dir, tutorials_dir, heavy, env_map, threads
     )
@@ -2189,11 +2248,20 @@ function _run_heavy_tutorials_serially(
         cmd = _tutorial_command(
             jl, runner, docs_dir, tutorials_dir, file, env, threads
         )
-        try
-            run(cmd)
-        catch err
-            error("heavy tutorial $file failed to execute: $(err)")
+        res = _run_tail(cmd)
+        res.ok && continue
+        if res.signal != 0
+            println(
+                "  $file was $(_describe_exit(res)); running it once more " *
+                    "without Literate to capture its output..."
+            )
+            plain = _plain_tutorial_command(
+                jl, docs_dir, tutorials_dir, file, env, threads
+            )
+            again = _run_tail(plain)
+            isempty(again.tail) || (res = again)
         end
+        error(_tutorial_failure_message(file, res))
     end
     return
 end
@@ -2212,6 +2280,7 @@ function _run_heavy_tutorials_concurrently(
         jl, runner, docs_dir, tutorials_dir, heavy, env_map, threads, nworkers
     )
     failed = String[]
+    tails = Dict{String, Vector{String}}()
     reporting = ReentrantLock()
     asyncmap(heavy; ntasks = nworkers) do file
         env = get(env_map, file, nothing)
@@ -2227,6 +2296,8 @@ function _run_heavy_tutorials_concurrently(
         catch
             ok = false
         end
+        tail = ok || !isfile(log) ? String[] :
+            last(readlines(log), _TUTORIAL_TAIL_LINES)
         # One lock around the whole report, so two tutorials finishing
         # together cannot interleave their blocks.
         lock(reporting) do
@@ -2235,6 +2306,7 @@ function _run_heavy_tutorials_concurrently(
             println("---- end $file ----")
             flush(stdout)
             ok || push!(failed, file)
+            ok || (tails[file] = tail)
         end
         rm(log; force = true)
         return nothing
@@ -2243,7 +2315,12 @@ function _run_heavy_tutorials_concurrently(
     return error(
         "heavy tutorial(s) failed: " * join(failed, ", ") *
             ". Each one's output is above, printed as a single block under " *
-            "its own name."
+            "its own name.\n" * join(
+            (
+                "$(f), last output:\n" * join(get(tails, f, String[]), "\n")
+                    for f in failed
+            ), "\n"
+        )
     )
 end
 
