@@ -3433,13 +3433,18 @@ function _ad_bench_suite(ad::Bool)
                         grad[scen.name][entry.name] = @benchmarkable nothing
                         continue
                     end
+                    # A pair that fails to prepare and is not declared broken
+                    # or skipped must stop the run, not drop out of the grid.
                     prep = try
                         DI.prepare_gradient(
                             scen.f, entry.backend, scen.x, scen.contexts...
                         )
-                    catch
-                        @warn "no gradient prep" scen.name entry.name
-                        continue
+                    catch err
+                        error(
+                            "gradient preparation failed for ", scen.name,
+                            " on ", entry.name, "; declare it broken or skipped ",
+                            "in test/ADFixtures with its reason. ", sprint(showerror, err)
+                        )
                     end
                     haskey(grad, scen.name) ||
                         (grad[scen.name] = BenchmarkGroup())
@@ -6290,6 +6295,12 @@ const _SOURCES_ENVS = (
     "docs/Project.toml", "benchmark/Project.toml",
 )
 
+# The environments whose git pins hold a package to the `[sources]` floor: the
+# ones the test and downgrade jobs resolve. A pin in an isolated environment
+# (`docs`, `benchmark`, `test/jet`, `test/ad`) does not affect those, so it does
+# not flip `unregistered_sources` on a bare resync.
+const _SOURCE_PIN_ENVS = ("Project.toml", "test/Project.toml")
+
 # The names `path` pins in `[sources]` by git url, sorted. Delegates to the
 # benchmark harness's `git_sources`, which the scratch-registry bootstrap
 # already reads the same section with, so the two agree on what a git pin is.
@@ -6331,7 +6342,7 @@ the thing `_kit_git_pin_gap` asks the package to remove, not a reason to
 hold it at the floor.
 """
 function _detect_unregistered_sources(target_dir::AbstractString)
-    for rel in _SOURCES_ENVS
+    for rel in _SOURCE_PIN_ENVS
         for name in _git_source_names(_dest_path(target_dir, rel))
             name == KIT_NAME || return true
         end

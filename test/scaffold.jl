@@ -8185,6 +8185,45 @@ end
     end
 end
 
+@testitem "unregistered_sources reads only the test and root environments" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: _detect_unregistered_sources
+
+    pin = "[sources]\nSib = {url = \"https://github.com/Org/Sib.jl\", rev = \"" *
+        "0123456789abcdef0123456789abcdef01234567\"}\n"
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\nuuid = \"00000000-0000-0000-0000-000000000000\"\n"
+        )
+        for rel in ("docs", "benchmark", "test/jet", "test/ad")
+            mkpath(joinpath(dir, rel))
+            write(joinpath(dir, rel, "Project.toml"), pin)
+        end
+        @test !_detect_unregistered_sources(dir)
+        mkpath(joinpath(dir, "test"))
+        write(joinpath(dir, "test", "Project.toml"), pin)
+        @test _detect_unregistered_sources(dir)
+        rm(joinpath(dir, "test", "Project.toml"))
+        write(joinpath(dir, "Project.toml"), read(joinpath(dir, "Project.toml"), String) * pin)
+        @test _detect_unregistered_sources(dir)
+    end
+end
+
+@testitem "the comparison backend order follows the backend catalogue" begin
+    using Test
+    using EpiAwarePackageTools
+
+    src = read(joinpath(pkgdir(EpiAwarePackageTools), "templates", "benchmark", "compare.jl"), String)
+    order = match(r"const BACKEND_ORDER = \[(.*?)\]"s, src)
+    listed = [String(m.captures[1]) for m in eachmatch(r"\"([^\"]+)\"", order.captures[1])]
+    headers = [b.header for b in EpiAwarePackageTools._AD_BACKENDS]
+    # Every catalogue backend is ordered, so none falls to the end unnamed.
+    @test Set(headers) ⊆ Set(listed)
+    @test "ReverseDiff (compiled)" in listed
+end
+
 @testitem "ad.yaml pins the Enzyme reverse backends to Julia 1.12 (#640)" begin
     using Test
     using EpiAwarePackageTools
