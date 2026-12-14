@@ -134,10 +134,11 @@
             backends = reg.backends,
             broken_scenario_names = () -> ["wrong_ref"],
         )
-        @test failures(() -> test_ad_broken_reasons(wrong)) == 1
+        # One failure per backend the entry applies to.
+        @test failures(() -> test_ad_broken_reasons(wrong)) == 2
         @test failures(
             () -> test_working_backend(wrong, "ForwardDiff"; check_reference = false)
-        ) == 1
+        ) == 2
         # The transition switch downgrades only the missing reason.
         @test failures(
             () -> test_working_backend(
@@ -182,11 +183,11 @@
                 ),
             )
         )
-        @test failures(() -> test_ad_broken_reasons(gone)) == 2
+        @test failures(() -> test_ad_broken_reasons(gone)) == 3
         @test failures(() -> test_ad_broken_reasons(gone; check_names = false)) == 0
         # A registry that names its loadable backends accepts them.
         named = merge(gone, (backend_names = () -> ["ForwardDiff", "Nope"],))
-        @test failures(() -> test_ad_broken_reasons(named)) == 1
+        @test failures(() -> test_ad_broken_reasons(named)) == 2
         # A plain registry has none, and reports none.
         @test EpiAwarePackageTools.report_ad_open_failures(reg, "ForwardDiff"; io = buf) == 0
     end
