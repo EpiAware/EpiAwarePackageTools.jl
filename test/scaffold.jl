@@ -3439,20 +3439,57 @@
             end
         end
 
-        @testset "standard sections skip a bespoke marker-less README" begin
+        @testset "standard sections replace a bespoke marker-less README's own" begin
             mktempdir() do dir
                 _fake_pkg(dir; name = "Fresh")
-                # An adopter with its own Contributing prose and no markers: the
-                # managed block must not be injected (a wording migration is a
-                # deliberate per-repo change, #67).
-                body = "# Fresh\n\nIntro.\n\n## Contributing\n\nOur own prose.\n"
+                # An adopter with its own Contributing prose and no markers:
+                # the managed block takes the place of those sections.
+                body = "# Fresh\n\nIntro.\n\n## Contributing\n\nOur own prose.\n\n" *
+                    "### Style\n\nNested prose.\n\n## Usage\n\nKeep me.\n"
                 write(joinpath(dir, "README.md"), body)
                 res = update(dir; ad = false)
-                @test res.standard_sections === :skipped
+                @test res.standard_sections === :migrated
                 txt = read(joinpath(dir, "README.md"), String)
-                @test occursin("Our own prose.", txt)
-                @test !occursin("<!-- standard-sections:start -->", txt)
+                @test !occursin("Our own prose.", txt)
+                @test !occursin("Nested prose.", txt)
+                @test occursin("Keep me.", txt)
+                @test occursin("<!-- standard-sections:start -->", txt)
                 @test count("## Contributing", txt) == 1
+                # The block sits where the bespoke section stood.
+                @test findfirst("standard-sections:start", txt).start <
+                    findfirst("## Usage", txt).start
+                # And a second sync refreshes rather than migrates.
+                res2 = update(dir; ad = false)
+                @test res2.standard_sections === :refreshed
+                @test read(joinpath(dir, "README.md"), String) == txt
+            end
+        end
+
+        @testset "package-local blocks survive a sync" begin
+            mktempdir() do dir
+                _fake_pkg(dir; name = "Wombat")
+                scaffold(dir; ad = false)
+                path = joinpath(dir, ".github", "workflows", "template-sync.yaml")
+                lines = readlines(path)
+                # After the first `steps:` line, a local step; and one after a
+                # line the template no longer has.
+                at = findfirst(l -> strip(l) == "steps:", lines)
+                insert!(lines, at + 1, "      # epiaware-local:start")
+                insert!(lines, at + 2, "      - run: echo local")
+                insert!(lines, at + 3, "      # epiaware-local:end")
+                write(path, join(lines, "\n") * "\n")
+                update(dir; ad = false)
+                txt = read(path, String)
+                @test occursin("- run: echo local", txt)
+                @test count("epiaware-local:start", txt) == 1
+                # Stable on a repeat sync.
+                update(dir; ad = false)
+                @test read(path, String) == txt
+                # Outside the block the template still wins.
+                write(path, replace(txt, "name: " => "name:  "; count = 1))
+                update(dir; ad = false)
+                @test !occursin("name:  ", read(path, String))
+                @test occursin("- run: echo local", read(path, String))
             end
         end
 
