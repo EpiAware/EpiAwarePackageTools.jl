@@ -8742,3 +8742,133 @@ end
         end
     end
 end
+
+@testitem "update keeps a committed unregistered_sources value" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        sync = joinpath(dir, ".github", "workflows", "template-sync.yaml")
+        scaffold(dir; unregistered_sources = true)
+        @test occursin("unregistered_sources: 'true'", read(sync, String))
+        # A bare resync keeps `true`, and an explicit `false` still wins.
+        update(dir)
+        @test occursin("unregistered_sources: 'true'", read(sync, String))
+        update(dir; unregistered_sources = false)
+        @test occursin("unregistered_sources: 'false'", read(sync, String))
+        update(dir)
+        @test occursin("unregistered_sources: 'false'", read(sync, String))
+    end
+end
+
+@testitem "the generated package skeleton passes Runic" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        pkg = joinpath(dir, "Foo")
+        scaffold_generate(pkg, "Foo"; authors = ["Ada Lovelace"])
+        text = read(joinpath(pkg, "src", "Foo.jl"), String)
+        @test occursin("using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,\n    TYPEDEF", text)
+    end
+end
+
+@testitem "push_branches sets the push trigger and survives a sync" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        wf = joinpath(dir, ".github", "workflows")
+        names = ("test", "ad", "pre-commit", "document", "registrability")
+        scaffold(dir)
+        for n in names
+            @test occursin("  push:\n    branches: [main]\n", read(joinpath(wf, n * ".yaml"), String))
+        end
+        update(dir; push_branches = ["main", "dev"])
+        for n in names
+            @test occursin("branches: [main, dev]", read(joinpath(wf, n * ".yaml"), String))
+        end
+        # The version workflows stay on `main`.
+        @test occursin("branches: [main]", read(joinpath(wf, "auto-version-increment.yaml"), String))
+        # A bare resync keeps the list, and an explicit one replaces it.
+        update(dir)
+        @test occursin("branches: [main, dev]", read(joinpath(wf, "test.yaml"), String))
+        update(dir; push_branches = "main")
+        @test occursin("branches: [main]", read(joinpath(wf, "test.yaml"), String))
+        # The block form older releases wrote is read back too.
+        write(
+            joinpath(wf, "test.yaml"),
+            "on:\n  push:\n    branches:\n      - main\n      - dev\n  pull_request:\n"
+        )
+        @test EpiAwarePackageTools._detect_push_branches(dir) == ["main", "dev"]
+        # Comments, globs, CRLF and other `push:` keys are read, not reset.
+        write(
+            joinpath(wf, "test.yaml"),
+            "on:\r\n  push:\r\n    tags: ['v*']\r\n    branches:\r\n      - main\r\n      - 'release/**'  # frozen\r\n  pull_request:\r\n"
+        )
+        @test EpiAwarePackageTools._detect_push_branches(dir) == ["main", "release/**"]
+        @test_throws ErrorException update(dir; push_branches = ["ma in"])
+        @test_throws ErrorException update(dir; push_branches = String[])
+    end
+end
+
+@testitem "update adds FiniteDifferences to an existing test/ad environment" begin
+    using Test
+    using Pkg
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true)
+        env = joinpath(dir, "test", "ad", "Project.toml")
+        # A fresh scaffold seeds it.
+        @test occursin("FiniteDifferences = \"26cc04aa", read(env, String))
+        @test occursin("FiniteDifferences = \"0.12\"", read(env, String))
+        # An environment seeded before the reference check gains it, once.
+        text = read(env, String)
+        old = replace(
+            text,
+            r"FiniteDifferences = \"26cc04aa[^\n]*\n" => "",
+            "FiniteDifferences = \"0.12\"\n" => ""
+        )
+        write(env, old)
+        @test !occursin("FiniteDifferences", read(env, String))
+        update(dir)
+        synced = read(env, String)
+        @test count("FiniteDifferences = \"26cc04aa", synced) == 1
+        @test count("FiniteDifferences = \"0.12\"", synced) == 1
+        update(dir)
+        @test read(env, String) == synced
+        # A CRLF file with a commented header and no `[compat]` stays valid.
+        crlf = "[deps] # tools\r\nTest = \"8dfed614-e22c-5e08-85e1-65c5234f0b40\"\r\n"
+        write(env, crlf)
+        @test EpiAwarePackageTools._ensure_ad_env_deps!(dir) == ["test/ad/Project.toml"]
+        parsed = Pkg.TOML.parsefile(env)
+        @test haskey(parsed["deps"], "FiniteDifferences")
+        @test parsed["compat"]["FiniteDifferences"] == "0.12"
+        @test !occursin(r"[^\r]\n", read(env, String))
+        # A name only in `[weakdeps]` still gets a `[deps]` entry.
+        write(env, "[deps]\nTest = \"8dfed614-e22c-5e08-85e1-65c5234f0b40\"\n\n[weakdeps]\nFiniteDifferences = \"26cc04aa-876d-5657-8c51-4c34ba976000\"\n")
+        @test EpiAwarePackageTools._ensure_ad_env_deps!(dir) == ["test/ad/Project.toml"]
+    end
+end

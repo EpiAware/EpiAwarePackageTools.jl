@@ -1364,6 +1364,12 @@ into a template:
     renders nothing, leaving the thread count unset. Survives a resync as above.
     The reusable ref the caller is pinned to must declare a `julia_threads`
     input.
+  - `push_branches` — the branches whose pushes trigger the managed `test.yaml`,
+    `ad.yaml`, `pre-commit.yaml`, `document.yaml` and `registrability.yaml`.
+    Default `["main"]`. A repository that integrates through another branch,
+    such as `dev`, passes `["main", "dev"]`. Read back from the committed
+    `test.yaml`, so a bare resync keeps it. The version workflows stay on
+    `main`.
   - `ad_enzyme_reverse_julia` — the Julia the Enzyme reverse backends run on in
     `ad.yaml`: the default `1.12`, a version string, or `false` to run them with
     every other backend on the newest Julia. Enzyme reverse can segfault on
@@ -1475,6 +1481,9 @@ function scaffold_inputs(
             Nothing, AbstractString, AbstractVector{<:AbstractString},
         } = nothing,
         ad_enzyme_reverse_julia::Union{Nothing, Bool, AbstractString} = nothing,
+        push_branches::Union{
+            Nothing, AbstractString, AbstractVector{<:AbstractString},
+        } = nothing,
         benchmark_julia_version::Union{Nothing, AbstractString} = nothing,
         benchmark_threads::Union{Nothing, Integer} = nothing,
         benchmark_layout::Union{Nothing, AbstractString} = nothing,
@@ -1588,7 +1597,8 @@ function scaffold_inputs(
     # outside the kit itself, so Dependabot widens a bound rather than
     # inventing one at the current patch.
     ad_test_extra = Dict(
-        "Test" => "1", "TestItemRunner" => "1.3", "TestItems" => "1"
+        "Test" => "1", "TestItemRunner" => "1.3", "TestItems" => "1",
+        "FiniteDifferences" => "0.12"
     )
     is_kit || (ad_test_extra[KIT_NAME] = KIT_COMPAT)
     bench_opts = _benchmark_options(
@@ -1607,6 +1617,7 @@ function scaffold_inputs(
         ad_bs; explicit = ad_shards !== nothing
     )
     enzyme_pin = _resolve_ad_enzyme_pin(target_dir, ad_enzyme_reverse_julia)
+    push_branch_list = _resolve_push_branches(target_dir, push_branches)
     ad_build_count = string(
         1 + sum(get(ad_shard_map, b.tag, 1) for b in ad_bs)
     )
@@ -1655,6 +1666,7 @@ function scaffold_inputs(
         KIT_DEP_LINE = kit_dep, KIT_COMPAT_LINE = kit_compat,
         AD_ENV_COMPAT_SECTION = _ad_compat_section(ad_bs, ad_test_extra),
         ADFIXTURES_COMPAT_SECTION = _ad_compat_section(ad_bs),
+        PUSH_BRANCHES = _push_branches_flow(push_branch_list),
         KIT_SERIES = _kit_series(),
         RUNIC_VERSION = _RUNIC_VERSION,
         RUNIC_PRE_COMMIT_REV = _RUNIC_PRE_COMMIT_REV,
@@ -2869,6 +2881,55 @@ end
 # Julia with every other backend. Only the reverse backends move while pinned,
 # so forward mode and every other backend always test the current release.
 const _AD_ENZYME_REVERSE_JULIA = "1.12"
+
+# The branches whose pushes trigger the managed test, AD, pre-commit,
+# documentation and registrability workflows. Only `main` by default; a
+# repository that integrates through another branch, such as `dev`, lists it.
+const _DEFAULT_PUSH_BRANCHES = ["main"]
+
+# The branches the target's committed `test.yaml` runs on push, or `nothing`.
+# Read back so a bare `update` keeps a package's integration branches.
+function _detect_push_branches(target_dir::AbstractString)
+    f = joinpath(target_dir, ".github", "workflows", "test.yaml")
+    isfile(f) || return nothing
+    text = replace(read(f, String), "\r\n" => "\n")
+    # Other `push:` keys may sit before `branches:`; both forms are read.
+    head = r"(?m)^  push:\n(?:    (?!branches:)[^\n]*\n)*?    branches:"
+    m = match(Regex(head.pattern * raw" *\[([^\]\n]*)\]"), text)
+    raw = if m !== nothing
+        split(something(m.captures[1]), ',')
+    else
+        # The block form older releases wrote: one `- name` line per branch.
+        b = match(Regex(head.pattern * raw"[ \t]*\n((?:      - .*\n)+)"), text)
+        b === nothing && return nothing
+        split(something(b.captures[1]), '\n')
+    end
+    names = String[
+        strip(strip(replace(x, r"^\s*-\s*" => "", r"\s+#.*$" => "")), ['\'', '"'])
+            for x in raw
+    ]
+    filter!(!isempty, names)
+    return isempty(names) ? nothing : names
+end
+
+function _resolve_push_branches(target_dir::AbstractString, given)
+    names = if given === nothing
+        something(_detect_push_branches(target_dir), _DEFAULT_PUSH_BRANCHES)
+    elseif given isa AbstractString
+        [String(given)]
+    else
+        String.(given)
+    end
+    isempty(names) && error("push_branches must name at least one branch")
+    for n in names
+        occursin(r"^[A-Za-z0-9][A-Za-z0-9._/*-]*$", n) || error(
+            "push_branches entry $(repr(n)) is not a plain branch name"
+        )
+    end
+    return unique(names)
+end
+
+_push_branches_flow(names) = string("[", join(names, ", "), "]")
 
 # The comment that records an unpinned choice in `ad.yaml`, so a resync keeps it.
 const _AD_ENZYME_UNPINNED_NOTE =
@@ -5680,6 +5741,47 @@ function _compat_lowest(bound::AbstractString)
     return lowest
 end
 
+# The finite-difference package the AD reference check loads from the
+# `test/ad` environment (see `_fd_gradient`).
+const _FD_PKG = ("FiniteDifferences", "26cc04aa-876d-5657-8c51-4c34ba976000", "0.12")
+
+# Add `FiniteDifferences` to an existing `test/ad/Project.toml` that lacks it,
+# so a package seeded before the reference check used it gets the dependency on
+# its next sync. Returns the relative paths rewritten.
+function _ensure_ad_env_deps!(target_dir::AbstractString)
+    rel = "test/ad/Project.toml"
+    path = _dest_path(target_dir, rel)
+    isfile(path) || return String[]
+    text = read(path, String)
+    name, uuid, bound = _FD_PKG
+    parsed = try
+        Pkg.TOML.parse(text)
+    catch
+        return String[]
+    end
+    haskey(get(parsed, "deps", Dict{String, Any}()), name) && return String[]
+    haskey(parsed, "deps") || return String[]
+    # Keep the file's own line ending.
+    nl = occursin("\r\n", text) ? "\r\n" : "\n"
+    text = replace(
+        text, r"(?m)^\[deps\][ \t]*(?:#[^\r\n]*)?\r?\n" => function (m)
+            return string(m, name, " = \"", uuid, "\"", nl)
+        end; count = 1
+    )
+    compat_line = string(name, " = \"", bound, "\"", nl)
+    if haskey(parsed, "compat")
+        text = replace(
+            text, r"(?m)^\[compat\][ \t]*(?:#[^\r\n]*)?\r?\n" => function (m)
+                return string(m, compat_line)
+            end; count = 1
+        )
+    else
+        text = string(rstrip(text), nl, nl, "[compat]", nl, compat_line)
+    end
+    write(path, text)
+    return [rel]
+end
+
 # Raise each known floor in the target's test environments, returning the
 # relative paths rewritten. A bound it cannot read is left for the package.
 function _raise_env_floors!(target_dir::AbstractString)
@@ -6327,9 +6429,11 @@ end
 """
     _detect_unregistered_sources(target_dir)
 
-Whether a repo pins an unregistered dependency by git `[sources]`, so a resync
+Whether a repo pins an unregistered dependency by git `[sources]`, or committed
+`unregistered_sources: 'true'` in `template-sync.yaml`, so a resync
 (`update` with no `unregistered_sources` kwarg) preserves the Julia 1.11 floor
-that pin genuinely needs.
+that pin genuinely needs. A committed `true` stays until `update` is called
+with `unregistered_sources = false`.
 
 `[sources]` is silently ignored before 1.11, so a package pinning an ecosystem
 sibling that is not yet registered really cannot support 1.10: an LTS job would
@@ -6342,6 +6446,13 @@ the thing `_kit_git_pin_gap` asks the package to remove, not a reason to
 hold it at the floor.
 """
 function _detect_unregistered_sources(target_dir::AbstractString)
+    # A value the package committed in `template-sync.yaml` is kept, so a bare
+    # resync does not flip a declared `true` back to `false`.
+    sync = _dest_path(target_dir, ".github/workflows/template-sync.yaml")
+    if isfile(sync) &&
+            occursin(r"^\s*unregistered_sources:\s*['\"]?true['\"]?\s*$"m, read(sync, String))
+        return true
+    end
     for rel in _SOURCE_PIN_ENVS
         for name in _git_source_names(_dest_path(target_dir, rel))
             name == KIT_NAME || return true
@@ -6991,7 +7102,7 @@ function _apply(
     _apply_license_field(target_dir, String(inputs.LICENSE))
     # The managed floor under the package-owned test environments, raised on
     # every sync so an adopter that seeded a looser bound is brought up to it.
-    for rel in _raise_env_floors!(target_dir)
+    for rel in vcat(_raise_env_floors!(target_dir), _ensure_ad_env_deps!(target_dir))
         rel in updated || rel in created || push!(updated, rel)
     end
     # A package's `[compat] julia` is package-owned, and the managed standard
@@ -7789,7 +7900,7 @@ function _emit_package_skeleton(
         # All genuine module-scope `using`/`import` statements live here, in
         # the main module file, rather than scattered across included files.
         using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
-                                   TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
+            TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 
         # Register the standard EpiAware docstring conventions before any
         # docstrings are defined (see src/docstrings.jl).

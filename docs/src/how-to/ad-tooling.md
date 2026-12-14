@@ -79,7 +79,9 @@ Each backend's open failures are printed with their causes, and added to the Git
 ### Checking the reference
 
 Every backend is compared to the ForwardDiff reference, so an error specific to ForwardDiff would pass unseen.
-The ForwardDiff job therefore also checks each reference against central finite differences ([`test_reference_gradients`](@ref)), for scenarios with at most 20 inputs, at `rtol = 1e-4`.
+The ForwardDiff job therefore also checks each reference against finite differences ([`test_reference_gradients`](@ref)), for scenarios with at most 20 inputs, at `rtol = 1e-4`.
+The check calls `DifferentiationInterface.gradient` with the `AutoFiniteDifferences` backend (a 5-point central method from FiniteDifferences.jl), so it needs `FiniteDifferences` in the `test/ad` environment.
+`scaffold` seeds it, and `update` adds it to an existing `test/ad/Project.toml`.
 Where finite differences are merely noisy (an adaptive ODE solve, a quadrature), loosen the tolerance for that scenario in `reference_tolerances()`, a `Dict` from scenario name to `(; rtol, atol, reason)`, rather than skipping it.
 Where they are meaningless (a non-smooth scenario), name it in `reference_skip_scenarios()` with the reason.
 A skipped reference is an open failure and is reported with the others, under the ForwardDiff backend; a loosened tolerance needs its reason but is not one.
