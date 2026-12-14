@@ -1535,3 +1535,133 @@ function test_jet(
         end
     end
 end
+
+# --- development history in comments and release-note files -----------------
+
+# Ways a comment names an issue or pull request: a hash followed by digits
+# (bare, or after a repository name), a `GH-` prefix, an issues or pull URL, or
+# the word issue or PR followed by a number. An HTML entity such as an
+# ampersand, hash and digits is not a reference, and a `#` inside a string is
+# dropped by `_comment_text` first.
+const _HISTORY_REFERENCE = [
+    r"(?<![&\w])#\d+\b",
+    r"\w#\d+\b",
+    r"\bGH-\d+\b",
+    r"/(?:issues|pull)/\d+\b",
+    r"\b(?:issue|PR|pull request)s?\s+#?\d+\b"i,
+]
+
+# The comment part of a Julia source line, or `nothing`. String literals are
+# blanked first, so a `#` inside one does not open a comment.
+function _comment_text(line::AbstractString)
+    code = replace(line, r"\"(?:[^\"\\]|\\.)*\"" => "\"\"")
+    code = replace(code, r"'(?:[^'\\]|\\.)'" => "''")
+    i = findfirst('#', code)
+    i === nothing && return nothing
+    return String(code[i:end])
+end
+
+"""
+    test_comment_history(root; dirs = ("src", "ext"), ignore = String[])
+
+Assert no source comment names an issue or pull request.
+
+A comment says what is true now. The discussion that led to it is in the
+commit and the pull request, and a second copy in the source is the one that
+goes stale. This flags a hash and digits (bare or after a repository name), a
+`GH-` prefix, issue and pull URLs, and the words issue or PR followed by a
+number, in a `#` comment or a docstring of any `.jl` file under `dirs` of the
+package at `root`.
+
+# Keyword Arguments
+  - `dirs`: directories under `root` to scan.
+  - `ignore`: file paths, relative to `root`, to skip.
+
+```julia
+test_comment_history(pkgdir(MyPackage))
+```
+"""
+function test_comment_history(
+        root::AbstractString; dirs = ("src", "ext"),
+        ignore::AbstractVector = String[]
+    )
+    return @testset "Comment history: $(basename(abspath(root)))" begin
+        hits = _comment_history_hits(root; dirs, ignore)
+        for (file, line, text) in hits
+            @error "Issue or pull request reference in a comment" file line text
+        end
+        @test isempty(hits)
+    end
+end
+
+# The `(file, line, text)` of every comment or docstring line under `dirs` that
+# names an issue or pull request. A line inside a triple-quoted string is read
+# whole, since a docstring is as much prose as a comment.
+function _comment_history_hits(
+        root::AbstractString; dirs = ("src", "ext"),
+        ignore::AbstractVector = String[]
+    )
+    hits = Tuple{String, Int, String}[]
+    for dir in dirs
+        base = joinpath(root, dir)
+        isdir(base) || continue
+        for (path, _, files) in walkdir(base), f in files
+            endswith(f, ".jl") || continue
+            rel = replace(relpath(joinpath(path, f), root), '\\' => '/')
+            rel in ignore && continue
+            in_docstring = false
+            for (n, line) in enumerate(eachline(joinpath(path, f)))
+                fences = count("\"\"\"", line)
+                text = if in_docstring || isodd(fences)
+                    line
+                else
+                    _comment_text(line)
+                end
+                isodd(fences) && (in_docstring = !in_docstring)
+                text === nothing && continue
+                any(rx -> occursin(rx, text), _HISTORY_REFERENCE) &&
+                    push!(hits, (rel, n, strip(text)))
+            end
+        end
+    end
+    return hits
+end
+
+# The release-note files a package keeps by hand. Release notes live on the
+# GitHub release, so a file in the repository is a second copy that drifts.
+const _NEWS_FILES = (
+    "NEWS", "CHANGELOG", "CHANGES", "HISTORY", "RELEASES", "RELEASE_NOTES",
+)
+
+"""
+    test_no_news_file(root)
+
+Assert the package at `root` keeps no release-notes file (`NEWS.md`,
+`CHANGELOG.md`, `CHANGES.md`, `HISTORY.md` and the like, in any case or
+extension).
+
+Write the notes on the GitHub release instead, where they cannot drift from
+what shipped. The docs build fetches them from there.
+
+```julia
+test_no_news_file(pkgdir(MyPackage))
+```
+"""
+function test_no_news_file(root::AbstractString)
+    return @testset "No release-notes file: $(basename(abspath(root)))" begin
+        found = _news_files(root)
+        for f in found
+            @error "Release-notes file in the repository" file = f
+        end
+        @test isempty(found)
+    end
+end
+
+# The release-notes files at the top of `root`.
+function _news_files(root::AbstractString)
+    return String[
+        f for f in readdir(root)
+            if isfile(joinpath(root, f)) &&
+            uppercase(first(splitext(f))) in _NEWS_FILES
+    ]
+end

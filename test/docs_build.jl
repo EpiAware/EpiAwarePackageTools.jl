@@ -3528,6 +3528,7 @@ end
     using Documenter
     using DocumenterVitepress
     using EpiAwarePackageTools
+    using EpiAwarePackageTools: scaffold_inputs
     const DB = EpiAwarePackageTools.DocsBuild
 
     @eval module _LlmsFixturePkg

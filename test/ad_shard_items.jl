@@ -5,6 +5,7 @@
 @testitem "AD shard dealing of test items" begin
     using Test
     using EpiAwarePackageTools
+    using EpiAwarePackageTools: ad_shard_filter
     deal = EpiAwarePackageTools._deal_ad_items
 
     item(file, name; self = false) = (file = file, name = name, self_sharded = self)
@@ -149,6 +150,7 @@ end
 @testitem "managed AD runner deals items across shards" begin
     using Test
     using EpiAwarePackageTools
+    using EpiAwarePackageTools: ad_shard_filter
     tpl = read(
         joinpath(
             pkgdir(EpiAwarePackageTools), "templates", "test", "ad", "runtests.jl"

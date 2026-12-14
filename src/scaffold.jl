@@ -327,8 +327,7 @@ const SCAFFOLD_TEMPLATES = Template[
     # No NEWS.md seed: release notes are written on the GitHub release itself
     # and fetched at build time (see `docs/release_notes_header.jl` and
     # `build_release_notes`), so there is no changelog file to keep in step
-    # with the tags. A package with an existing NEWS.md keeps it — the kit no
-    # longer reads it.
+    # with the tags. `test_no_news_file` fails a package that keeps one.
     Template("docs/Project.toml", "docs/Project.toml", false, true),
     # A placeholder logo, seeded at this exact path so a package can drop in a
     # real one without further wiring: the README -> index.md step already
@@ -640,6 +639,10 @@ end
 # The default org used to derive `{{ORG}}`/`{{REPO}}` when a caller does not
 # pass them. This is the only org default in the kit; it is overridable.
 const DEFAULT_ORG = "EpiAware"
+
+# The GitHub handle that owns and reviews an EpiAware package when none is
+# given or already persisted in its CODEOWNERS.
+const DEFAULT_REVIEWER = "seabbs"
 
 # The org that hosts the shared tooling every managed package points at: the
 # `.github` repo holding the reusable workflows each CI caller `uses:`, and
@@ -1303,9 +1306,11 @@ into a template:
     real reviewer/code-owner is needed: the `.github/CODEOWNERS` rule
     (`* @{{REVIEWER}}`), the Dependabot `reviewers` and the version-bump
     assignee. A username or `org/team` slug — GitHub
-    cannot assign a bare org. When omitted (`nothing`), no owner is written
-    (CODEOWNERS ships a commented placeholder, Dependabot gets no `reviewers`)
-    so a bare org is never hardcoded.
+    cannot assign a bare org. When omitted (`nothing`), the handle persisted in
+    CODEOWNERS is kept, and an EpiAware package with none gets `$(DEFAULT_REVIEWER)`.
+    Any other package gets no owner (CODEOWNERS ships a commented placeholder,
+    Dependabot gets no `reviewers`), so a bare org is never hardcoded. `""`
+    omits the owner for an EpiAware package too.
   - `year` — copyright year (`{{YEAR}}`); default the current year.
   - `license` — the SPDX licence identifier selecting which README badge is
     rendered and which bundled text a new `LICENSE` gets. One of
@@ -1503,8 +1508,16 @@ function scaffold_inputs(
     # PRs that error with "can't assign <org> as a reviewer". With no
     # `reviewer` passed, any handle persisted in the destination is recovered
     # so a scheduled resync stays idempotent; `reviewer = ""` still omits.
-    resolved_reviewer = reviewer === nothing ? _detect_reviewer(target_dir) :
+    resolved_reviewer = if reviewer !== nothing
         reviewer
+    else
+        # An EpiAware package with no handle persisted gets the org's
+        # standard one; `reviewer = ""` still omits it.
+        detected = _detect_reviewer(target_dir)
+        # Only a repository in the EpiAware org, by its resolved slug.
+        in_org = startswith(something(rp, ""), DEFAULT_ORG * "/")
+        detected === nothing && in_org ? DEFAULT_REVIEWER : detected
+    end
     has_reviewer = resolved_reviewer !== nothing && !isempty(resolved_reviewer)
     rev = resolved_reviewer === nothing ? org : resolved_reviewer
     # Active when a handle is given, else a commented placeholder.
@@ -2482,6 +2495,52 @@ function _apply_license(target_dir::AbstractString, inputs::NamedTuple)
     return :created
 end
 
+# The text of a Project.toml above its first table, where the package-level keys
+# sit.
+function _top_level_text(proj::AbstractString)
+    text = read(proj, String)
+    m = match(r"(?m)^\s*\[", text)
+    return m === nothing ? text : text[1:(m.offset - 1)]
+end
+
+# The supported SPDX identifier a licence text carries, or `nothing`.
+function _license_from_text(text::AbstractString)
+    occursin(r"(?i)\bMIT License\b", text) && return "MIT"
+    occursin(r"(?i)Apache License.{0,40}Version 2\.0"s, text) && return "Apache-2.0"
+    occursin(r"(?i)GNU GENERAL PUBLIC LICENSE.{0,40}Version 2"s, text) &&
+        return "GPL-2.0-or-later"
+    return nothing
+end
+
+# The `license` field of the root Project.toml is the declaration the licence
+# badge and every later sync read back (see `_detect_license`). A package
+# without one gets the resolved licence written once, after `uuid`/`authors`
+# and before `version`; a field already there is the package's own and is never
+# touched. Returns `:injected`, `:preserved` or `:skipped` (no Project.toml).
+function _apply_license_field(target_dir::AbstractString, spdx::AbstractString)
+    proj = joinpath(target_dir, "Project.toml")
+    isfile(proj) || return :skipped
+    occursin(r"(?m)^\s*license\s*=", _top_level_text(proj)) && return :preserved
+    # A committed licence file decides the identifier; one the kit does not
+    # recognise is left for the package to declare.
+    file = _license_file(target_dir)
+    if file !== nothing
+        spdx = something(_license_from_text(read(file, String)), "")
+        isempty(spdx) && return :skipped
+    end
+    lines = split(read(proj, String), '\n')
+    top = something(findfirst(l -> occursin(r"^\s*\[", l), lines), length(lines) + 1)
+    version = findfirst(l -> occursin(r"^\s*version\s*=", l), lines[1:(top - 1)])
+    at = version === nothing ? top : version
+    # Never ahead of the first key, and never after a trailing blank line.
+    while at > 1 && isempty(lines[at - 1]) && version === nothing
+        at -= 1
+    end
+    insert!(lines, at, string("license = \"", spdx, "\""))
+    write(proj, join(lines, '\n'))
+    return :injected
+end
+
 # --- managed README badge block ---------------------------------------------
 #
 # The README body is package-owned, but the standard badge set is managed: it
@@ -2714,7 +2773,8 @@ end
 # The Julia version the Enzyme reverse backends run on. Enzyme's reverse-mode
 # compilation segfaults in LLVM 20 (`ADCEPass`, an `!invariant.group` load
 # taken from another function) on Julia 1.13, which ships it; Julia 1.12 is
-# unaffected. Tracking: https://github.com/EnzymeAD/Enzyme.jl/issues/4153.
+# unaffected. The upstream report is in EnzymeAD/Enzyme.jl, found by its
+# title (`!invariant.group` load taken from another function).
 # Drop the pin once an Enzyme release or a Julia 1.13 patch fixes it. Only the
 # reverse backends move, so forward mode and every other backend still test
 # the current release.
@@ -6110,7 +6170,7 @@ end
 
 # The Enzyme pin, not the current release: the AD benchmark group loads
 # Enzyme, whose reverse mode segfaults on Julia 1.13
-# (https://github.com/EnzymeAD/Enzyme.jl/issues/4153), which took the
+# (the upstream Enzyme.jl report named at the pin in `_AD_ENZYME_REVERSE_JULIA`), which took the
 # `benchmark-history` job red. A resync keeps a version a package committed.
 const _BENCH_DEFAULT_JULIA = _AD_ENZYME_REVERSE_JULIA
 const _BENCH_DEFAULT_THREADS = 1
@@ -6452,8 +6512,11 @@ function _apply(
             JULIA_TEST_VERSIONS = _julia_test_versions(
                 unregistered_sources, target_dir
             ),
+            # The minimum-version resolve ignores `[sources]`, so it cannot
+            # resolve a dependency only available at a pinned commit.
             DOWNGRADE_COMPAT_JOB = _downgrade_compat_job(
-                downgrade_compat, inputs.DOWNGRADE_TIMEOUT_LINE
+                downgrade_compat && !unregistered_sources,
+                inputs.DOWNGRADE_TIMEOUT_LINE
             ),
             BENCHMARK_HISTORY_TRIGGERS = _benchmark_history_triggers(
                 _detect_benchmark_history_parked(target_dir),
@@ -6700,6 +6763,8 @@ function _apply(
     # resolved under the layout the root Project.toml declared before this
     # call, so the stdlib scan above reads it under that same layout.
     workspace_action = _apply_workspace(target_dir; ad)
+    # The licence declaration the badge and later syncs read back.
+    _apply_license_field(target_dir, String(inputs.LICENSE))
     # The managed floor under the package-owned test environments, raised on
     # every sync so an adopter that seeded a looser bound is brought up to it.
     for rel in _raise_env_floors!(target_dir)
@@ -6711,6 +6776,19 @@ function _apply(
     # on really are ignored below the floor. Better said here than discovered
     # as an LTS job quietly resolving a registry instead of the pin.
     proj_path = joinpath(target_dir, "Project.toml")
+    if downgrade_compat && unregistered_sources
+        push!(
+            warnings,
+            string(
+                "downgrade-compat is not written for a package that pins an ",
+                "unregistered dependency by git `[sources]`: the ",
+                "minimum-version resolve ignores `[sources]`, so it cannot ",
+                "resolve a dependency only available at a pinned commit. ",
+                "The job returns once the pins are replaced by registered ",
+                "releases."
+            )
+        )
+    end
     if unregistered_sources && isfile(proj_path)
         m = match(r"(?m)^julia\s*=\s*\"([^\"]*)\"", read(proj_path, String))
         if m !== nothing

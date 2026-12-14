@@ -6,6 +6,7 @@
 @testitem "QA helpers" begin
     using Test
     using EpiAwarePackageTools
+    using EpiAwarePackageTools: STANDARD_README_SECTIONS, BANNED_README_WORDS, on_surface_ambiguities, raw_ambiguity_count
     using Random
 
     # A testset that tallies Fail/Error and never throws. The helpers under test
@@ -1746,3 +1747,115 @@
         end
     end # @testset "QA helpers"
 end # @testitem "QA helpers"
+
+@testitem "test_comment_history flags issue and PR references in comments" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: _comment_text, _comment_history_hits
+
+    # A testset that tallies Fail/Error and never throws, so the failing path
+    # of a check can run (see "QA helpers" above for the full note).
+    mutable struct CountingTestSet <: Test.AbstractTestSet
+        description::String
+        fails::Int
+    end
+    CountingTestSet(desc::String; kwargs...) = CountingTestSet(desc, 0)
+    function Test.record(ts::CountingTestSet, child::CountingTestSet)
+        ts.fails += child.fails
+        return child
+    end
+    function Test.record(ts::CountingTestSet, res::Test.Result)
+        (res isa Test.Fail || res isa Test.Error) && (ts.fails += 1)
+        return res
+    end
+    function Test.finish(ts::CountingTestSet)
+        Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
+        return ts
+    end
+    function failures(f)
+        ts = @testset CountingTestSet "failures" begin
+            f()
+        end
+        return ts.fails
+    end
+
+    @test _comment_text("x = 1") === nothing
+    @test _comment_text("x = \"#12\"  # note") == "# note"
+    @test _comment_text("c = '#'") === nothing
+
+    mktempdir() do dir
+        mkpath(joinpath(dir, "src"))
+        write(
+            joinpath(dir, "src", "ok.jl"),
+            "# Says what is true now.\ns = \"#123\"\nx = 1 # a note\n"
+        )
+        @test isempty(_comment_history_hits(dir))
+        # The public check passes on a clean package.
+        test_comment_history(dir)
+        for bad in (
+                "# fixes #123", "x = 1  # see Org/Repo#9", "# GH-12",
+                "# https://github.com/o/r/issues/12", "# issue 4", "# PR #7",
+            )
+            write(joinpath(dir, "src", "bad.jl"), bad * "\n")
+            hits = _comment_history_hits(dir)
+            @test length(hits) == 1
+            @test only(hits)[1] == "src/bad.jl"
+        end
+        # An ignored file is skipped, including an untyped empty list.
+        @test isempty(_comment_history_hits(dir; ignore = ["src/bad.jl"]))
+        @test length(_comment_history_hits(dir; ignore = [])) == 1
+        # A docstring is read whole, as prose.
+        write(
+            joinpath(dir, "src", "bad.jl"),
+            "\"\"\"\nOpening line.\n\nTracked in issue 12.\n\"\"\"\nf() = 1\ns = \"\"\"x\"\"\"  # fine\n"
+        )
+        @test only(_comment_history_hits(dir))[2] == 4
+        # The check itself fails, naming the file, when a comment has one.
+        @test failures(() -> test_comment_history(dir)) == 1
+        @test failures(() -> test_comment_history(dir; ignore = ["src/bad.jl"])) == 0
+    end
+end
+
+@testitem "test_no_news_file flags a hand-kept changelog" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: _news_files
+
+    # A testset that tallies Fail/Error and never throws, so the failing path
+    # of a check can run (see "QA helpers" above for the full note).
+    mutable struct CountingTestSet <: Test.AbstractTestSet
+        description::String
+        fails::Int
+    end
+    CountingTestSet(desc::String; kwargs...) = CountingTestSet(desc, 0)
+    function Test.record(ts::CountingTestSet, child::CountingTestSet)
+        ts.fails += child.fails
+        return child
+    end
+    function Test.record(ts::CountingTestSet, res::Test.Result)
+        (res isa Test.Fail || res isa Test.Error) && (ts.fails += 1)
+        return res
+    end
+    function Test.finish(ts::CountingTestSet)
+        Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
+        return ts
+    end
+    function failures(f)
+        ts = @testset CountingTestSet "failures" begin
+            f()
+        end
+        return ts.fails
+    end
+
+    mktempdir() do dir
+        write(joinpath(dir, "README.md"), "x\n")
+        @test isempty(_news_files(dir))
+        test_no_news_file(dir)
+        for f in ("NEWS.md", "changelog.md", "CHANGES", "History.rst")
+            write(joinpath(dir, f), "x\n")
+            @test _news_files(dir) == [f]
+            @test failures(() -> test_no_news_file(dir)) == 1
+            rm(joinpath(dir, f))
+        end
+    end
+end

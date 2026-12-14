@@ -39,7 +39,8 @@ const QA_CONFIG = (
     # README section-structure check. `path` is the package root (its
     # README.md). Override `required`/`order` to extend or relax the standard
     # section set, e.g.
-    #   (; required = vcat(STANDARD_README_SECTIONS, [("Benchmarks",)]))
+    #   (; required = vcat(
+    #       EpiAwarePackageTools.STANDARD_README_SECTIONS, [("Benchmarks",)]))
     # Empty `(;)` uses the standard structure in standard order.
     #
     # The README wording checks (`test_readme_placeholders`,
