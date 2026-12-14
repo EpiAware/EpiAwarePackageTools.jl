@@ -327,8 +327,7 @@ const SCAFFOLD_TEMPLATES = Template[
     # No NEWS.md seed: release notes are written on the GitHub release itself
     # and fetched at build time (see `docs/release_notes_header.jl` and
     # `build_release_notes`), so there is no changelog file to keep in step
-    # with the tags. A package with an existing NEWS.md keeps it — the kit no
-    # longer reads it.
+    # with the tags. `test_no_news_file` fails a package that keeps one.
     Template("docs/Project.toml", "docs/Project.toml", false, true),
     # A placeholder logo, seeded at this exact path so a package can drop in a
     # real one without further wiring: the README -> index.md step already
@@ -1307,9 +1306,11 @@ into a template:
     real reviewer/code-owner is needed: the `.github/CODEOWNERS` rule
     (`* @{{REVIEWER}}`), the Dependabot `reviewers` and the version-bump
     assignee. A username or `org/team` slug — GitHub
-    cannot assign a bare org. When omitted (`nothing`), no owner is written
-    (CODEOWNERS ships a commented placeholder, Dependabot gets no `reviewers`)
-    so a bare org is never hardcoded.
+    cannot assign a bare org. When omitted (`nothing`), the handle persisted in
+    CODEOWNERS is kept, and an EpiAware package with none gets `$(DEFAULT_REVIEWER)`.
+    Any other package gets no owner (CODEOWNERS ships a commented placeholder,
+    Dependabot gets no `reviewers`), so a bare org is never hardcoded. `""`
+    omits the owner for an EpiAware package too.
   - `year` — copyright year (`{{YEAR}}`); default the current year.
   - `license` — the SPDX licence identifier selecting which README badge is
     rendered and which bundled text a new `LICENSE` gets. One of
@@ -1513,7 +1514,9 @@ function scaffold_inputs(
         # An EpiAware package with no handle persisted gets the org's
         # standard one; `reviewer = ""` still omits it.
         detected = _detect_reviewer(target_dir)
-        detected === nothing && org == DEFAULT_ORG ? DEFAULT_REVIEWER : detected
+        # Only a repository in the EpiAware org, by its resolved slug.
+        in_org = startswith(rp, DEFAULT_ORG * "/")
+        detected === nothing && in_org ? DEFAULT_REVIEWER : detected
     end
     has_reviewer = resolved_reviewer !== nothing && !isempty(resolved_reviewer)
     rev = resolved_reviewer === nothing ? org : resolved_reviewer
@@ -2492,6 +2495,14 @@ function _apply_license(target_dir::AbstractString, inputs::NamedTuple)
     return :created
 end
 
+# The text of a Project.toml above its first table, where the package-level keys
+# sit.
+function _top_level_text(proj::AbstractString)
+    text = read(proj, String)
+    m = match(r"(?m)^\s*\[", text)
+    return m === nothing ? text : text[1:(m.offset - 1)]
+end
+
 # The supported SPDX identifier a licence text carries, or `nothing`.
 function _license_from_text(text::AbstractString)
     occursin(r"(?i)\bMIT License\b", text) && return "MIT"
@@ -2509,7 +2520,7 @@ end
 function _apply_license_field(target_dir::AbstractString, spdx::AbstractString)
     proj = joinpath(target_dir, "Project.toml")
     isfile(proj) || return :skipped
-    _project_string(proj, "license") === nothing || return :preserved
+    occursin(r"(?m)^\s*license\s*=", _top_level_text(proj)) && return :preserved
     # A committed licence file decides the identifier; one the kit does not
     # recognise is left for the package to declare.
     file = _license_file(target_dir)

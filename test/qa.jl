@@ -1775,8 +1775,15 @@ end # @testitem "QA helpers"
             @test length(hits) == 1
             @test only(hits)[1] == "src/bad.jl"
         end
-        # An ignored file is skipped.
+        # An ignored file is skipped, including an untyped empty list.
         @test isempty(_comment_history_hits(dir; ignore = ["src/bad.jl"]))
+        @test length(_comment_history_hits(dir; ignore = [])) == 1
+        # A docstring is read whole, as prose.
+        write(
+            joinpath(dir, "src", "bad.jl"),
+            "\"\"\"\nOpening line.\n\nTracked in issue 12.\n\"\"\"\nf() = 1\ns = \"\"\"x\"\"\"  # fine\n"
+        )
+        @test only(_comment_history_hits(dir))[2] == 4
     end
 end
 

@@ -1494,6 +1494,10 @@
                 # any other org gets none, never a hardcoded person.
                 @test inp.REVIEWER == "seabbs"
                 @test scaffold_inputs(dir; org = "Acme").REVIEWER == "Acme"
+                # The org's reviewer follows the resolved slug, not the default
+                # `org` argument.
+                @test scaffold_inputs(dir; repo = "alice/Wombat.jl").REVIEWER ==
+                    "EpiAware"
                 inp2 = scaffold_inputs(dir; org = "Acme", reviewer = "")
                 @test inp2.REPO == "Acme/Wombat.jl"
                 @test inp2.REVIEWER == ""
@@ -8044,6 +8048,13 @@ end
         write(joinpath(dir, "LICENSE"), "Apache License\n Version 2.0, January 2004\n")
         @test _apply_license_field(dir, "MIT") === :injected
         @test occursin("license = \"Apache-2.0\"", read(joinpath(dir, "Project.toml"), String))
+    end
+    # An empty or single-quoted declaration is still a declaration.
+    for decl in ("license = \"\"", "license = 'MIT'")
+        mktempdir() do dir
+            write(joinpath(dir, "Project.toml"), "name = \"Wombat\"\n$decl\nversion = \"0.1.0\"\n")
+            @test _apply_license_field(dir, "MIT") === :preserved
+        end
     end
     mktempdir() do dir
         write(joinpath(dir, "Project.toml"), "name = \"Wombat\"\n")

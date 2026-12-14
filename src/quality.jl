@@ -1570,8 +1570,8 @@ A comment says what is true now. The discussion that led to it is in the
 commit and the pull request, and a second copy in the source is the one that
 goes stale. This flags a hash and digits (bare or after a repository name), a
 `GH-` prefix, issue and pull URLs, and the words issue or PR followed by a
-number, in a `#` comment of any `.jl` file under `dirs`
-of the package at `root`.
+number, in a `#` comment or a docstring of any `.jl` file under `dirs` of the
+package at `root`.
 
 # Keyword Arguments
   - `dirs`: directories under `root` to scan.
@@ -1583,7 +1583,7 @@ test_comment_history(pkgdir(MyPackage))
 """
 function test_comment_history(
         root::AbstractString; dirs = ("src", "ext"),
-        ignore::AbstractVector{<:AbstractString} = String[]
+        ignore::AbstractVector = String[]
     )
     return @testset "Comment history: $(basename(abspath(root)))" begin
         hits = _comment_history_hits(root; dirs, ignore)
@@ -1594,11 +1594,12 @@ function test_comment_history(
     end
 end
 
-# The `(file, line, comment)` of every comment under `dirs` that names an issue
-# or pull request.
+# The `(file, line, text)` of every comment or docstring line under `dirs` that
+# names an issue or pull request. A line inside a triple-quoted string is read
+# whole, since a docstring is as much prose as a comment.
 function _comment_history_hits(
         root::AbstractString; dirs = ("src", "ext"),
-        ignore::AbstractVector{<:AbstractString} = String[]
+        ignore::AbstractVector = String[]
     )
     hits = Tuple{String, Int, String}[]
     for dir in dirs
@@ -1608,11 +1609,18 @@ function _comment_history_hits(
             endswith(f, ".jl") || continue
             rel = replace(relpath(joinpath(path, f), root), '\\' => '/')
             rel in ignore && continue
+            in_docstring = false
             for (n, line) in enumerate(eachline(joinpath(path, f)))
-                comment = _comment_text(line)
-                comment === nothing && continue
-                any(rx -> occursin(rx, comment), _HISTORY_REFERENCE) &&
-                    push!(hits, (rel, n, strip(comment)))
+                fences = count("\"\"\"", line)
+                text = if in_docstring || isodd(fences)
+                    line
+                else
+                    _comment_text(line)
+                end
+                isodd(fences) && (in_docstring = !in_docstring)
+                text === nothing && continue
+                any(rx -> occursin(rx, text), _HISTORY_REFERENCE) &&
+                    push!(hits, (rel, n, strip(text)))
             end
         end
     end
