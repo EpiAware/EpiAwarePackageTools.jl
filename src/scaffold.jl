@@ -1515,7 +1515,7 @@ function scaffold_inputs(
         # standard one; `reviewer = ""` still omits it.
         detected = _detect_reviewer(target_dir)
         # Only a repository in the EpiAware org, by its resolved slug.
-        in_org = startswith(rp, DEFAULT_ORG * "/")
+        in_org = startswith(something(rp, ""), DEFAULT_ORG * "/")
         detected === nothing && in_org ? DEFAULT_REVIEWER : detected
     end
     has_reviewer = resolved_reviewer !== nothing && !isempty(resolved_reviewer)
