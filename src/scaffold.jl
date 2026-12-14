@@ -1479,6 +1479,7 @@ function scaffold_inputs(
         zenodo_badge::Union{Nothing, AbstractString} = nothing,
         docs_timeout::Union{Nothing, Integer} = nothing,
         docs_julia_version::Union{Nothing, AbstractString} = nothing,
+        ad_enabled::Bool = true,
         ad_timeout::Union{Nothing, Integer} = nothing,
         downgrade_timeout::Union{Nothing, Integer} = nothing,
         test_timeout::Union{Nothing, Integer} = nothing,
@@ -1641,7 +1642,9 @@ function scaffold_inputs(
         DOCS_DEPLOY_URL = docs_deploy_url, DOCS_URL = docs_url,
         DOCS_TIMEOUT_WITH = _docs_timeout_with(
             docs_timeout; split_deploy = _docs_split_deploy(target_dir),
-            julia_version = docs_julia_version
+            julia_version = docs_julia_version === nothing ?
+                _docs_julia_default(target_dir, ad_enabled, enzyme_pin) :
+                docs_julia_version
         ),
         AD_TIMEOUT_LINE = _ad_timeout_line(ad_timeout),
         DOWNGRADE_TIMEOUT_LINE = _downgrade_timeout_line(downgrade_timeout),
@@ -4967,6 +4970,21 @@ function _docs_split_deploy(target_dir::AbstractString)
     return String(something(m.captures[3])) == _seed_ref("documentation.yml")
 end
 
+# The Julia the docs build defaults to. The docs build loads Enzyme through the
+# AD registry, so while `ad.yaml` pins Enzyme reverse to a Julia version
+# (`enzyme_pin`), a package with AD follows it. A `julia_version` the caller
+# already carries stays unless it is the reusable's own default, `'1'`, which
+# is what an older kit left behind. `nothing` leaves the line to the package.
+function _docs_julia_default(target_dir::AbstractString, ad_enabled::Bool, enzyme_pin)
+    ad_enabled && enzyme_pin isa AbstractString || return nothing
+    f = joinpath(target_dir, ".github", "workflows", "document.yaml")
+    if isfile(f)
+        m = match(r"(?m)^      julia_version: '?([^'\s]+)'?\s*$", read(f, String))
+        m !== nothing && String(something(m.captures[1])) != "1" && return nothing
+    end
+    return String(enzyme_pin)
+end
+
 function _docs_timeout_with(
         docs_timeout::Union{Nothing, Integer}; split_deploy::Bool = false,
         julia_version::Union{Nothing, AbstractString} = nothing
@@ -5906,6 +5924,34 @@ function _raise_workflow_file_versions!(target_dir::AbstractString, rel::Abstrac
     text == read(path, String) && return String[]
     write(path, text)
     return [rel]
+end
+
+# The benchmark and docs builds load Enzyme through the AD registry, so they hit
+# the same Julia 1.13 reverse-mode crash as the AD job. While the `ad.yaml`
+# pins Enzyme reverse to a Julia version, they follow it: a benchmark workflow
+# still on the previous kit default (`BENCHMARK_JULIA_VERSION: '1'`) is moved
+# to that version, and `docs_julia_version` defaults to it (see
+# `_docs_julia_default`). Any other committed value is the package's own. A package
+# that runs Enzyme reverse unpinned (`ad_enzyme_reverse_julia = false`) has no
+# pin to follow and is left alone. Returns the relative paths rewritten.
+function _follow_enzyme_pin!(target_dir::AbstractString, ad::Bool)
+    ad || return String[]
+    pin = _detect_ad_enzyme_pin(target_dir)
+    pin isa AbstractString || return String[]
+    changed = String[]
+    for name in ("benchmark.yaml", "benchmark-history.yaml", "benchmark-separate.yaml")
+        rel = ".github/workflows/" * name
+        path = _dest_path(target_dir, rel)
+        isfile(path) || continue
+        text = read(path, String)
+        new = replace(
+            text, r"(?m)^(  BENCHMARK_JULIA_VERSION: )'1'$" => SubstitutionString("\\1'" * pin * "'")
+        )
+        new == text && continue
+        write(path, new)
+        push!(changed, rel)
+    end
+    return changed
 end
 
 # --- managed .gitignore block (package additions preserved) -----------------
@@ -7192,7 +7238,8 @@ function _apply(
     # every sync so an adopter that seeded a looser bound is brought up to it.
     for rel in vcat(
             _raise_env_floors!(target_dir), _ensure_ad_env_deps!(target_dir),
-            _raise_workflow_julia_versions!(target_dir)
+            _raise_workflow_julia_versions!(target_dir),
+            _follow_enzyme_pin!(target_dir, ad)
         )
         rel in updated || rel in created || push!(updated, rel)
     end
@@ -7760,7 +7807,7 @@ function scaffold(
         freshen_reusable_refs::Bool = false, ref_source = nothing,
         kwargs...
     )
-    inputs = scaffold_inputs(target_dir; kwargs...)
+    inputs = scaffold_inputs(target_dir; ad_enabled = ad, kwargs...)
     al = authorship_labels === nothing ?
         _detect_authorship_labels(target_dir) : authorship_labels
     bench = benchmarks === nothing ? _detect_benchmarks(target_dir) : benchmarks
@@ -7914,10 +7961,10 @@ function update(
         authorship_labels::Union{Nothing, Bool} = nothing,
         freshen_reusable_refs::Bool = false, ref_source = nothing, kwargs...
     )
-    inputs = scaffold_inputs(target_dir; kwargs...)
+    ad = ad === nothing ? _detect_ad(target_dir) : ad
+    inputs = scaffold_inputs(target_dir; ad_enabled = ad, kwargs...)
     al = authorship_labels === nothing ?
         _detect_authorship_labels(target_dir) : authorship_labels
-    ad = ad === nothing ? _detect_ad(target_dir) : ad
     bench = benchmarks === nothing ? _detect_benchmarks(target_dir) : benchmarks
     dg = downgrade_compat === nothing ?
         _detect_downgrade_compat(target_dir) : downgrade_compat
