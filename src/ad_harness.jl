@@ -684,42 +684,42 @@ function test_ad_broken_reasons(
     end
 end
 
-# The central finite-difference gradient of `scen.f` at `scen.x`.
+# The finite-difference gradient of `scen.f` at `scen.x`, from
+# DifferentiationInterface's `AutoFiniteDifferences` backend with a 5-point
+# central method (about 1e-12 accurate on smooth functions). FiniteDifferences
+# and ADTypes come from the caller's environment, so the kit carries no hard
+# dependency on them.
 function _fd_gradient(scen)
     DI = _require_pkg(
-        "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63",
-        "DifferentiationInterface"
+        "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63", "DifferentiationInterface"
     )
-    # A scenario's contexts are DI wrappers; the function takes their values.
-    ctxs = map(
-        c -> isdefined(DI, :unwrap) ? DI.unwrap(c) : c,
-        scen.contexts
+    ADTypes = _require_pkg("47edcb42-4c32-4615-8424-f2b9edc5f35b", "ADTypes")
+    FD = _require_pkg(
+        "26cc04aa-876d-5657-8c51-4c34ba976000", "FiniteDifferences"
     )
-    x = float.(scen.x)
-    g = similar(x)
-    for i in eachindex(x)
-        h = cbrt(eps(float(eltype(x)))) * max(one(eltype(x)), abs(x[i]))
-        xp = copy(x)
-        xm = copy(x)
-        xp[i] += h
-        xm[i] -= h
-        g[i] = (scen.f(xp, ctxs...) - scen.f(xm, ctxs...)) / (2h)
-    end
-    return g
+    # The packages may have loaded just now, in a newer world age.
+    fdm = Base.invokelatest(FD.central_fdm, 5, 1)
+    backend = Base.invokelatest(ADTypes.AutoFiniteDifferences; fdm)
+    return Base.invokelatest(
+        DI.gradient, scen.f, backend, float.(scen.x), scen.contexts...
+    )
 end
 
 """
     test_reference_gradients(reg; max_dim = 20, rtol = 1e-4, atol = 1e-6,
         skip = (), scenario_kwargs = (;))
 
-Cross-check each scenario's ForwardDiff reference gradient against central
-finite differences.
+Cross-check each scenario's ForwardDiff reference gradient against finite
+differences, taken with DifferentiationInterface's `AutoFiniteDifferences`
+backend (`FiniteDifferences.central_fdm(5, 1)`). `FiniteDifferences` must be in
+the calling environment; a package's `test/ad` environment carries it.
 
 Every backend is compared to the ForwardDiff reference, so an error specific to
 ForwardDiff would pass unseen everywhere. This catches it. It runs for scenarios
 whose input has at most `max_dim` entries, since finite differences cost
-`2 * length(x)` evaluations each. `rtol` is loose (`1e-4`), as finite
-differences are accurate to about `1e-8` at best. A non-smooth scenario, where
+`2 * length(x)` evaluations each. `rtol` is loose (`1e-4`), as a
+scenario with noise or a solver tolerance cannot match finite differences more
+closely. A non-smooth scenario, where
 finite differences are meaningless, is opted out in `skip` (scenario names) or
 by the registry's `reference_skip_scenarios()`, with the reason in the latter.
 [`test_working_backend`](@ref) runs this on the ForwardDiff entry; pass

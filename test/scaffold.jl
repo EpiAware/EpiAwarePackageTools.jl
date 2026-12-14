@@ -8819,3 +8819,38 @@ end
         @test_throws ErrorException update(dir; push_branches = String[])
     end
 end
+
+@testitem "update adds FiniteDifferences to an existing test/ad environment" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true)
+        env = joinpath(dir, "test", "ad", "Project.toml")
+        # A fresh scaffold seeds it.
+        @test occursin("FiniteDifferences = \"26cc04aa", read(env, String))
+        @test occursin("FiniteDifferences = \"0.12\"", read(env, String))
+        # An environment seeded before the reference check gains it, once.
+        text = read(env, String)
+        old = replace(
+            text,
+            r"FiniteDifferences = \"26cc04aa[^\n]*\n" => "",
+            "FiniteDifferences = \"0.12\"\n" => ""
+        )
+        write(env, old)
+        @test !occursin("FiniteDifferences", read(env, String))
+        update(dir)
+        synced = read(env, String)
+        @test count("FiniteDifferences = \"26cc04aa", synced) == 1
+        @test count("FiniteDifferences = \"0.12\"", synced) == 1
+        update(dir)
+        @test read(env, String) == synced
+    end
+end

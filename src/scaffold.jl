@@ -1597,7 +1597,8 @@ function scaffold_inputs(
     # outside the kit itself, so Dependabot widens a bound rather than
     # inventing one at the current patch.
     ad_test_extra = Dict(
-        "Test" => "1", "TestItemRunner" => "1.3", "TestItems" => "1"
+        "Test" => "1", "TestItemRunner" => "1.3", "TestItems" => "1",
+        "FiniteDifferences" => "0.12"
     )
     is_kit || (ad_test_extra[KIT_NAME] = KIT_COMPAT)
     bench_opts = _benchmark_options(
@@ -5735,6 +5736,32 @@ function _compat_lowest(bound::AbstractString)
     return lowest
 end
 
+# The finite-difference package the AD reference check loads from the
+# `test/ad` environment (see `_fd_gradient`).
+const _FD_PKG = ("FiniteDifferences", "26cc04aa-876d-5657-8c51-4c34ba976000", "0.12")
+
+# Add `FiniteDifferences` to an existing `test/ad/Project.toml` that lacks it,
+# so a package seeded before the reference check used it gets the dependency on
+# its next sync. Returns the relative paths rewritten.
+function _ensure_ad_env_deps!(target_dir::AbstractString)
+    rel = "test/ad/Project.toml"
+    path = _dest_path(target_dir, rel)
+    isfile(path) || return String[]
+    text = read(path, String)
+    name, uuid, bound = _FD_PKG
+    occursin(Regex("(?m)^" * name * "[ \\t]*="), text) && return String[]
+    occursin("[deps]", text) || return String[]
+    text = replace(text, "[deps]\n" => string("[deps]\n", name, " = \"", uuid, "\"\n"); count = 1)
+    compat_line = string(name, " = \"", bound, "\"\n")
+    if occursin("[compat]\n", text)
+        text = replace(text, "[compat]\n" => string("[compat]\n", compat_line); count = 1)
+    else
+        text = string(rstrip(text), "\n\n[compat]\n", compat_line)
+    end
+    write(path, text)
+    return [rel]
+end
+
 # Raise each known floor in the target's test environments, returning the
 # relative paths rewritten. A bound it cannot read is left for the package.
 function _raise_env_floors!(target_dir::AbstractString)
@@ -7054,7 +7081,7 @@ function _apply(
     _apply_license_field(target_dir, String(inputs.LICENSE))
     # The managed floor under the package-owned test environments, raised on
     # every sync so an adopter that seeded a looser bound is brought up to it.
-    for rel in _raise_env_floors!(target_dir)
+    for rel in vcat(_raise_env_floors!(target_dir), _ensure_ad_env_deps!(target_dir))
         rel in updated || rel in created || push!(updated, rel)
     end
     # A package's `[compat] julia` is package-owned, and the managed standard
