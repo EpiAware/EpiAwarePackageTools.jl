@@ -3533,6 +3533,25 @@
                 # Stable on a repeat sync.
                 update(dir; ad = false)
                 @test read(path, String) == txt
+                # A block whose anchor line the template no longer carries goes
+                # to the end of the file, with a warning, and an unclosed block
+                # keeps the rest of the file.
+                lines = readlines(path)
+                at = findfirst(l -> occursin("epiaware-local:start", l), lines)
+                lines[at - 1] = "      # a line the template does not have"
+                write(path, join(lines, "\n") * "\n")
+                @test_logs (:warn, r"anchor line is no longer") match_mode = :any update(
+                    dir; ad = false
+                )
+                moved = read(path, String)
+                @test endswith(rstrip(moved), "# epiaware-local:end")
+                @test occursin("- run: echo local", moved)
+                text = read(path, String)
+                write(path, replace(text, "      # epiaware-local:end" => ""))
+                update(dir; ad = false)
+                @test occursin("- run: echo local", read(path, String))
+                write(path, txt)
+                update(dir; ad = false)
                 # Outside the block the template still wins.
                 write(path, replace(txt, "name: " => "name:  "; count = 1))
                 update(dir; ad = false)
