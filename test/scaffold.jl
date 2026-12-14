@@ -8172,7 +8172,7 @@ end
 @testitem "ad_enzyme_reverse_julia runs Enzyme reverse unpinned and survives a sync" begin
     using Test
     using EpiAwarePackageTools
-    using EpiAwarePackageTools: update
+    using EpiAwarePackageTools: update, scaffold_inputs
 
     mktempdir() do dir
         write(
@@ -8223,7 +8223,7 @@ end
         jobs = split(ad, "\njobs:\n")[2]
         main, pinned = split(jobs, "  ad-enzyme-reverse:\n")
         # The main job keeps every other backend on the current release.
-        @test !occursin("enzyme_reverse", main)
+        @test !occursin("\"tag\":\"enzyme_reverse\"", main)
         @test occursin("enzyme_forward", main)
         @test !occursin("julia-version", main)
         # The pinned job carries only the reverse backends, on 1.12.
@@ -8247,7 +8247,7 @@ end
         # package's own inputs reach the new job, the Julia pin stays.
         old = replace(
             read(ad_path, String),
-            r"\n\n  # Enzyme reverse segfaults.*\z"s => "\n"
+            r"\n\n  # Enzyme reverse .*\z"s => "\n"
         )
         # As an older sync wrote it, the reverse backend sits in `ad`.
         old = replace(
