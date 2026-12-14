@@ -216,6 +216,10 @@ The downgrade job's `julia_version` is raised the same way.
 A package that declares `julia = "1.13"` therefore moves its test matrix and downgrade job to 1.13 with `update`, and a new scaffold seeds `["1.13", "1", "pre"]`.
 Raise `[compat] julia` to `"1.12"` and drop `lts` from `julia_versions` when you move to the floor.
 
+The docs build runs on the current release unless you set `docs_julia_version`, for example `update("."; docs_julia_version = "1.12")`.
+It is written as `julia_version` in the `document.yaml` caller and kept by later syncs.
+Use it when the docs cannot build on the current release, such as a tutorial that runs a backend that crashes there.
+
 ## Upgrading to 0.6
 
 Run `update(".")` and commit the result.

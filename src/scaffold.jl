@@ -1336,6 +1336,12 @@ into a template:
     block so the reusable's own default (45 min) applies. A package-owned
     `with:` block hand-added to `document.yaml` survives a resync (see
     `_preserve_caller_with_inputs`).
+  - `docs_julia_version` — the Julia version the docs build runs on, written as
+    `julia_version` in the `document.yaml` caller's `with:` block. Default
+    `nothing` renders none, so the reusable's own default (the current release)
+    applies. Set it, for example `"1.12"`, when the docs cannot build on the
+    current release. A committed value survives a resync, and `update` raises
+    one that sits below the package's `[compat] julia` floor.
   - `ad_timeout` — an optional per-backend job timeout in minutes for the
     managed `ad.yaml` caller. Default `nothing`, which passes no
     `timeout_minutes` so the reusable's own cap applies. Set it when a
@@ -1472,6 +1478,7 @@ function scaffold_inputs(
         doi::Union{Nothing, AbstractString} = nothing,
         zenodo_badge::Union{Nothing, AbstractString} = nothing,
         docs_timeout::Union{Nothing, Integer} = nothing,
+        docs_julia_version::Union{Nothing, AbstractString} = nothing,
         ad_timeout::Union{Nothing, Integer} = nothing,
         downgrade_timeout::Union{Nothing, Integer} = nothing,
         test_timeout::Union{Nothing, Integer} = nothing,
@@ -1633,7 +1640,8 @@ function scaffold_inputs(
         REVIEWER = rev, YEAR = string(yr), LICENSE = license,
         DOCS_DEPLOY_URL = docs_deploy_url, DOCS_URL = docs_url,
         DOCS_TIMEOUT_WITH = _docs_timeout_with(
-            docs_timeout; split_deploy = _docs_split_deploy(target_dir)
+            docs_timeout; split_deploy = _docs_split_deploy(target_dir),
+            julia_version = docs_julia_version
         ),
         AD_TIMEOUT_LINE = _ad_timeout_line(ad_timeout),
         DOWNGRADE_TIMEOUT_LINE = _downgrade_timeout_line(downgrade_timeout),
@@ -4960,11 +4968,18 @@ function _docs_split_deploy(target_dir::AbstractString)
 end
 
 function _docs_timeout_with(
-        docs_timeout::Union{Nothing, Integer}; split_deploy::Bool = false
+        docs_timeout::Union{Nothing, Integer}; split_deploy::Bool = false,
+        julia_version::Union{Nothing, AbstractString} = nothing
     )
     # Build and deploy run as separate jobs, so a cancelled pull request
     # build never interrupts a gh-pages push.
     split = split_deploy ? "      split_deploy: true\n" : ""
+    if julia_version !== nothing
+        occursin(r"^[0-9A-Za-z.+~^<>=-]+$", julia_version) || error(
+            "docs_julia_version $(repr(julia_version)) is not a Julia version spec"
+        )
+        split *= "      julia_version: '" * julia_version * "'\n"
+    end
     head = "    with:\n" * split
     docs_timeout === nothing && return isempty(split) ? "" : head
     docs_timeout > 0 || error(
@@ -5826,7 +5841,7 @@ function _raise_env_floors!(target_dir::AbstractString)
     return changed
 end
 
-# The explicit Julia versions a package's `test.yaml` names that sit below the
+# The explicit Julia versions a package's `test.yaml` and `document.yaml` name that sit below the
 # lowest Julia its `[compat] julia` admits. Such a leg cannot resolve, so it
 # is stale rather than a choice: a package that moves its floor up (1.12 to
 # 1.13, say) would otherwise keep testing and downgrading on the old one until
@@ -5835,7 +5850,13 @@ end
 # `lts` leg is dropped once lts (1.10) is below it; every other entry, such as
 # `"1"` or `"pre"`, is the package's own and stays.
 function _raise_workflow_julia_versions!(target_dir::AbstractString)
-    rel = ".github/workflows/test.yaml"
+    return vcat(
+        _raise_workflow_file_versions!(target_dir, ".github/workflows/test.yaml"),
+        _raise_workflow_file_versions!(target_dir, ".github/workflows/document.yaml")
+    )
+end
+
+function _raise_workflow_file_versions!(target_dir::AbstractString, rel::AbstractString)
     path = _dest_path(target_dir, rel)
     isfile(path) || return String[]
     lowest = _target_julia_compat_lowest(target_dir)

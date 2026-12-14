@@ -8940,3 +8940,38 @@ end
         @test read(wf, String) == before
     end
 end
+
+@testitem "docs_julia_version sets the docs build's Julia and follows the compat floor" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n\n[compat]\njulia = \"1.12\"\n"
+        )
+        doc = joinpath(dir, ".github", "workflows", "document.yaml")
+        scaffold(dir)
+        @test !occursin("julia_version", read(doc, String))
+        # An explicit version is written and survives a bare resync.
+        update(dir; docs_julia_version = "1.12")
+        @test occursin("      julia_version: '1.12'\n", read(doc, String))
+        update(dir)
+        @test occursin("      julia_version: '1.12'\n", read(doc, String))
+        @test count("julia_version", read(doc, String)) == 1
+        # A new value replaces it.
+        update(dir; docs_julia_version = "1.13")
+        @test occursin("      julia_version: '1.13'\n", read(doc, String))
+        @test_throws ErrorException update(dir; docs_julia_version = "1'; x")
+        # A committed version below a raised compat floor is raised on `update`.
+        write(
+            joinpath(dir, "Project.toml"),
+            replace(read(joinpath(dir, "Project.toml"), String), "julia = \"1.12\"" => "julia = \"1.14\"")
+        )
+        update(dir)
+        @test occursin("      julia_version: '1.14'\n", read(doc, String))
+    end
+end
