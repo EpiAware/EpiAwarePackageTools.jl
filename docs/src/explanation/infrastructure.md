@@ -232,7 +232,8 @@ Do these yourself: set `julia = "1.12"` in `Project.toml`, drop `lts` from `juli
 Earlier versions ignore it without error.
 
 If your package pins a dependency by git `[sources]`, the kit holds it to Julia 1.11.
-It detects the pin from the committed environments, or you pass `unregistered_sources = true` to `scaffold` or `update`.
+It detects the pin from the root `Project.toml` and `test/Project.toml`, the environments the test and downgrade jobs resolve, or you pass `unregistered_sources = true` to `scaffold` or `update`.
+A pin in `docs`, `benchmark`, `test/jet` or `test/ad` does not count, and `unregistered_sources = false` is honoured when passed.
 It then warns about any `[compat]` bound or CI leg below 1.11.
 Other packages that declare Julia 1.10 keep an `lts` leg in their `tests.yml` matrix.
 

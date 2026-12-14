@@ -35,7 +35,7 @@ import ..EpiAwarePackageTools: _require_pkg
 import Pkg
 
 export flatten_asv, asv_comment, compare_comment, run_suite, min_merge
-export regressions
+export regressions, assert_checkout_under_test
 export fmt_time, fmt_ratio
 export git_sources, unregistered_sources, bootstrap_sources_registry
 
@@ -626,6 +626,41 @@ function compare_comment(
 end
 
 # ---- in-process suite runner ----------------------------------------------
+
+"""
+    assert_checkout_under_test(root)
+
+Fail unless the package whose `Project.toml` is at `root` is loaded from `root`.
+
+A benchmark environment that resolves the registered release instead of the
+checkout times the wrong code: the before and after numbers then compare two
+copies of the same release, and a comment reports them as if they tested the
+pull request. This reads the package's name and UUID from `root/Project.toml`,
+finds it among the loaded modules, and throws an error naming both directories
+when its source is anywhere else. It also throws when the package is not loaded
+at all, so a suite that never reached the package cannot pass either.
+`benchmark/run.jl` calls it after loading the suite.
+"""
+function assert_checkout_under_test(root::AbstractString)
+    toml = joinpath(root, "Project.toml")
+    isfile(toml) || error("no Project.toml at $root: nothing to check")
+    proj = Pkg.TOML.parsefile(toml)
+    name, uuid = get(proj, "name", nothing), get(proj, "uuid", nothing)
+    (name === nothing || uuid === nothing) &&
+        error("$toml names no package, so no checkout can be under test")
+    id = Base.PkgId(Base.UUID(uuid), name)
+    mod = get(Base.loaded_modules, id, nothing)
+    mod === nothing && error(
+        "$name is not loaded, so the benchmarks did not exercise the checkout at $root"
+    )
+    got = pkgdir(mod)
+    got !== nothing && realpath(got) == realpath(root) && return nothing
+    error(
+        "the benchmark environment loaded $name from $(repr(got)), not the checkout ",
+        "at $(repr(realpath(root))); these numbers would not test the change. ",
+        "Develop the checkout into the benchmark environment (`Pkg.develop(path = ...)`)."
+    )
+end
 
 """
     run_suite(suite; out_file = nothing, seconds = 1, verbose = true)
