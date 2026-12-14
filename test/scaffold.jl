@@ -7965,6 +7965,86 @@ end
     end
 end
 
+@testitem "unregistered [sources] pins: no downgrade job, no secret flag (#645)" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+    _p(dir, rel) = joinpath(dir, split(rel, '/')...)
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = false, downgrade_compat = true)
+        @test occursin("downgrade-compat:", read(_p(dir, ".github/workflows/test.yaml"), String))
+        # A git pin on a sibling: the downgrade job is dropped, with a warning.
+        write(
+            joinpath(dir, "Project.toml"),
+            read(joinpath(dir, "Project.toml"), String) *
+                "\n[sources]\nSib = {url = \"https://github.com/Org/Sib.jl\", " *
+                "rev = \"0123456789abcdef0123456789abcdef01234567\"}\n"
+        )
+        res = update(dir; ad = false, downgrade_compat = true)
+        @test !occursin("downgrade-compat:", read(_p(dir, ".github/workflows/test.yaml"), String))
+        @test any(w -> occursin("downgrade-compat is not written", w), res.warnings)
+        # The pre-commit hook skips `rev = "<40 hex>"` lines.
+        hook = read(_p(dir, ".pre-commit-config.yaml"), String)
+        @test occursin("--exclude-lines", hook)
+        @test occursin("[0-9a-f]{40}", hook)
+    end
+end
+
+@testitem "update writes the licence declaration once" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update, _license_from_text, _apply_license_field
+
+    @test _license_from_text("MIT License\n\nCopyright") == "MIT"
+    @test _license_from_text("Apache License\n Version 2.0, January 2004") == "Apache-2.0"
+    @test _license_from_text("GNU GENERAL PUBLIC LICENSE\n Version 2, June 1991") ==
+        "GPL-2.0-or-later"
+    @test _license_from_text("Proprietary") === nothing
+
+    mktempdir() do dir
+        proj = joinpath(dir, "Project.toml")
+        write(
+            proj,
+            "name = \"Wombat\"\nuuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\nversion = \"0.1.0\"\n"
+        )
+        res = scaffold(dir; ad = false)
+        text = read(proj, String)
+        @test occursin("license = \"MIT\"\nversion = \"0.1.0\"", text)
+        @test any(endswith("Project.toml"), res.created) || any(endswith("Project.toml"), res.updated)
+        # Written once, and a declared value is the package's own.
+        @test _apply_license_field(dir, "MIT") === :preserved
+        update(dir; ad = false)
+        @test read(proj, String) == text
+    end
+    # A committed licence file decides the identifier; an unrecognised one
+    # is left for the package to declare.
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\nuuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "version = \"0.1.0\"\n"
+        )
+        write(joinpath(dir, "LICENSE"), "Apache License\n Version 2.0, January 2004\n")
+        @test _apply_license_field(dir, "MIT") === :injected
+        @test occursin("license = \"Apache-2.0\"", read(joinpath(dir, "Project.toml"), String))
+    end
+    mktempdir() do dir
+        write(joinpath(dir, "Project.toml"), "name = \"Wombat\"\n")
+        write(joinpath(dir, "LICENSE"), "Proprietary\n")
+        @test _apply_license_field(dir, "MIT") === :skipped
+        @test !occursin("license", read(joinpath(dir, "Project.toml"), String))
+        @test _apply_license_field(joinpath(dir, "absent"), "MIT") === :skipped
+    end
+end
+
 @testitem "ad.yaml pins the Enzyme reverse backends to Julia 1.12 (#640)" begin
     using Test
     using EpiAwarePackageTools

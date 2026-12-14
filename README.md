@@ -32,7 +32,7 @@ EpiAwarePackageTools.update(pkgdir(MyPackage))
 
 ## Installation
 
-Once the package is registered in the General registry:
+Install it from the General registry:
 
 ```julia
 pkg> add EpiAwarePackageTools

@@ -1746,3 +1746,60 @@
         end
     end # @testset "QA helpers"
 end # @testitem "QA helpers"
+
+@testitem "test_comment_history flags issue and PR references in comments" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: _comment_text
+
+    @test _comment_text("x = 1") === nothing
+    @test _comment_text("x = \"#12\"  # note") == "# note"
+    @test _comment_text("c = '#'") === nothing
+
+    mktempdir() do dir
+        mkpath(joinpath(dir, "src"))
+        write(joinpath(dir, "src", "ok.jl"), "# Says what is true now.\ns = \"#123\"\nx = 1 # a note\n")
+        @test all(
+            t -> t.n_passed >= 0,
+            [@testset "clean" begin
+                test_comment_history(dir)
+            end]
+        )
+        for bad in (
+                "# fixes #123", "x = 1  # see Org/Repo#9", "# GH-12",
+                "# https://github.com/o/r/issues/12", "# issue 4", "# PR #7",
+            )
+            write(joinpath(dir, "src", "bad.jl"), bad * "\n")
+            ts = @testset NoThrowTestSet "bad: $bad" begin
+                test_comment_history(dir)
+            end
+            @test ts.results[1].results[1] isa Test.Fail
+        end
+        # An ignored file is skipped.
+        res = @testset NoThrowTestSet "ignored" begin
+            test_comment_history(dir; ignore = ["src/bad.jl"])
+        end
+        @test !(res.results[1].results[1] isa Test.Fail)
+    end
+end
+
+@testitem "test_no_news_file flags a hand-kept changelog" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        write(joinpath(dir, "README.md"), "x\n")
+        ok = @testset NoThrowTestSet "none" begin
+            test_no_news_file(dir)
+        end
+        @test !(ok.results[1].results[1] isa Test.Fail)
+        for f in ("NEWS.md", "changelog.md", "CHANGES", "History.rst")
+            write(joinpath(dir, f), "x\n")
+            ts = @testset NoThrowTestSet "bad $f" begin
+                test_no_news_file(dir)
+            end
+            @test ts.results[1].results[1] isa Test.Fail
+            rm(joinpath(dir, f))
+        end
+    end
+end
