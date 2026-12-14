@@ -394,6 +394,25 @@
             @test EpiAwarePackageTools._meaningful(doc, :SubUtils)
         end
 
+        @testset "_docstring_content follows a re-export to its owner" begin
+            # `Owner` documents `thing`; `Reexporter` only imports and exports
+            # it, so its own meta holds nothing for the name.
+            owner = Module(:_KitDocOwner)
+            Core.eval(
+                owner, quote
+                    "A function documented in its owner."
+                    thing() = 1
+                end
+            )
+            isdefined(Main, :_KitDocOwner) ||
+                Core.eval(Main, :(const _KitDocOwner = $owner))
+            reexporter = Module(:_DocReexporter)
+            Core.eval(reexporter, :(import Main._KitDocOwner: thing))
+            Core.eval(reexporter, :(export thing))
+            doc = EpiAwarePackageTools._docstring_content(reexporter, :thing)
+            @test occursin("documented in its owner", doc)
+        end
+
         @testset "_docstring_content joins interpolated fragments" begin
             # A plain interpolation splits the text vector into several string
             # fragments; all must survive (taking only the last drops the prose

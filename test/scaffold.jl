@@ -8742,3 +8742,40 @@ end
         end
     end
 end
+
+@testitem "update keeps a committed unregistered_sources value" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        sync = joinpath(dir, ".github", "workflows", "template-sync.yaml")
+        scaffold(dir; unregistered_sources = true)
+        @test occursin("unregistered_sources: 'true'", read(sync, String))
+        # A bare resync keeps `true`, and an explicit `false` still wins.
+        update(dir)
+        @test occursin("unregistered_sources: 'true'", read(sync, String))
+        update(dir; unregistered_sources = false)
+        @test occursin("unregistered_sources: 'false'", read(sync, String))
+        update(dir)
+        @test occursin("unregistered_sources: 'false'", read(sync, String))
+    end
+end
+
+@testitem "the generated package skeleton passes Runic" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        pkg = joinpath(dir, "Foo")
+        scaffold_generate(pkg, "Foo"; authors = ["Ada Lovelace"])
+        text = read(joinpath(pkg, "src", "Foo.jl"), String)
+        @test occursin("using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,\n    TYPEDEF", text)
+    end
+end

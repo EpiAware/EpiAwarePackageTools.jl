@@ -6327,7 +6327,8 @@ end
 """
     _detect_unregistered_sources(target_dir)
 
-Whether a repo pins an unregistered dependency by git `[sources]`, so a resync
+Whether a repo pins an unregistered dependency by git `[sources]`, or committed
+`unregistered_sources: 'true'` in `template-sync.yaml`, so a resync
 (`update` with no `unregistered_sources` kwarg) preserves the Julia 1.11 floor
 that pin genuinely needs.
 
@@ -6342,6 +6343,13 @@ the thing `_kit_git_pin_gap` asks the package to remove, not a reason to
 hold it at the floor.
 """
 function _detect_unregistered_sources(target_dir::AbstractString)
+    # A value the package committed in `template-sync.yaml` is kept, so a bare
+    # resync does not flip a declared `true` back to `false`.
+    sync = _dest_path(target_dir, ".github/workflows/template-sync.yaml")
+    if isfile(sync) &&
+            occursin(r"^\s*unregistered_sources:\s*['\"]?true['\"]?\s*$"m, read(sync, String))
+        return true
+    end
     for rel in _SOURCE_PIN_ENVS
         for name in _git_source_names(_dest_path(target_dir, rel))
             name == KIT_NAME || return true
@@ -7789,7 +7797,7 @@ function _emit_package_skeleton(
         # All genuine module-scope `using`/`import` statements live here, in
         # the main module file, rather than scattered across included files.
         using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,
-                                   TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
+            TYPEDEF, TYPEDFIELDS, TYPEDSIGNATURES
 
         # Register the standard EpiAware docstring conventions before any
         # docstrings are defined (see src/docstrings.jl).
