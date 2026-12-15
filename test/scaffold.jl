@@ -3447,13 +3447,16 @@
                 # STANDARD_README_SECTIONS requires).
                 @test findfirst("## Contributing", txt)[1] <
                     findfirst("## How to cite", txt)[1]
-                # How to cite points at CITATION.cff via its GitHub URL (a bare
-                # relative `CITATION.cff` link fails Documenter linkcheck); CoC
-                # at the org COC.
+                # How to cite names CITATION.cff and links the repository page,
+                # not the file: a link to the file on `main` is a 404 until the
+                # file is released, and a bare relative link fails Documenter
+                # linkcheck. CoC at the org COC.
+                @test occursin("`CITATION.cff` in the repository root", txt)
                 @test occursin(
-                    "[`CITATION.cff`](https://github.com/EpiAware/Fresh.jl" *
-                        "/blob/main/CITATION.cff)", txt
+                    "[repository page](https://github.com/EpiAware/Fresh.jl)",
+                    txt
                 )
+                @test !occursin("blob/main/CITATION.cff", txt)
                 @test occursin("CODE_OF_CONDUCT.md", txt)
                 # Parameterised, no hardcoded owner/repo.
                 @test occursin("EpiAware/Fresh.jl", txt)
@@ -3514,70 +3517,21 @@
             end
         end
 
-        @testset "standard sections replace a marker-less README's own" begin
+        @testset "a marker-less README with its own sections is left alone" begin
             mktempdir() do dir
                 _fake_pkg(dir; name = "Fresh")
-                # An adopter with its own Contributing prose and no markers:
-                # the managed block takes the place of those sections.
                 body = "# Fresh\n\nIntro.\n\n## Contributing\n\n" *
-                    "Our own prose.\n\n### Style\n\nNested prose.\n\n" *
-                    "## Usage\n\nKeep me.\n"
+                    "Our own prose.\n\n## Usage\n\nKeep me.\n"
                 write(joinpath(dir, "README.md"), body)
                 res = update(dir; ad = false)
-                @test res.standard_sections === :migrated
+                @test res.standard_sections === :unmarked
                 txt = read(joinpath(dir, "README.md"), String)
-                @test !occursin("Our own prose.", txt)
-                @test !occursin("Nested prose.", txt)
-                @test occursin("Keep me.", txt)
-                @test occursin("<!-- standard-sections:start -->", txt)
-                @test count("## Contributing", txt) == 1
-                # The block sits where the bespoke section stood.
-                @test findfirst("standard-sections:start", txt).start <
-                    findfirst("## Usage", txt).start
-                # And a second sync refreshes rather than migrates.
-                res2 = update(dir; ad = false)
-                @test res2.standard_sections === :refreshed
-                @test read(joinpath(dir, "README.md"), String) == txt
+                @test occursin("Our own prose.", txt)
+                @test !occursin("standard-sections:start", txt)
+                @test any(
+                    w -> occursin("standard-sections:start", w), res.warnings
+                )
             end
-        end
-
-        @testset "README takeover never drops unrelated content" begin
-            using EpiAwarePackageTools: _replace_standard_sections,
-                _standard_section_heading, _local_blocks
-            blk = "<!-- standard-sections:start -->\nBLOCK\n" *
-                "<!-- standard-sections:end -->"
-            # Whole titles only.
-            @test _standard_section_heading("## Contributing")
-            @test _standard_section_heading("## Supporting and citing")
-            @test !_standard_section_heading("## Supporting functions")
-            @test !_standard_section_heading("## Citation-based models")
-            @test !_standard_section_heading("### Contributing")
-            keep = "# P\n\n## Supporting functions\n\nKeep.\n"
-            @test _replace_standard_sections(keep, blk) == keep
-            # A nested heading is left alone.
-            nested = "# P\n\n## Development\n\n### Contributing\n\nKeep.\n"
-            @test _replace_standard_sections(nested, blk) == nested
-            # A footer after a section, behind a rule or an HTML block, stays.
-            foot = "# P\n\n## Citation\n\nCite me.\n\n---\n\nFunded by X.\n"
-            out = _replace_standard_sections(foot, blk)
-            @test occursin("Funded by X.", out)
-            @test !occursin("Cite me.", out)
-            html = "# P\n\n## Citation\n\nCite me.\n\n" *
-                "<p align=\"center\">logo</p>\n"
-            @test occursin("logo", _replace_standard_sections(html, blk))
-            # Fences (backtick or tilde) and HTML comments hide headings.
-            hidden = "# P\n\n~~~\n# comment\n## Contributing\n~~~\n\n" *
-                "<!--\n## Contributing\nold\n-->\n\n## Usage\n\nKeep.\n"
-            @test _replace_standard_sections(hidden, blk) == hidden
-            # Several managed sections give one block, in the first one's place.
-            many = "# P\n\n## Contributing\n\nA.\n\n## Usage\n\nU.\n\n" *
-                "## Code of conduct\n\nB.\n"
-            out = _replace_standard_sections(many, blk)
-            @test count("BLOCK", out) == 1
-            @test occursin("U.", out)
-            @test !occursin("A.", out) && !occursin("B.", out)
-            @test findfirst("BLOCK", out).start <
-                findfirst("## Usage", out).start
         end
 
         @testset "local blocks: the same line twice, no end marker, CRLF" begin
@@ -6257,7 +6211,7 @@ end
     using Pkg
     using EpiAwarePackageTools
     using EpiAwarePackageTools: KIT_NAME, KIT_COMPAT,
-        _detect_unregistered_sources, _kit_git_pin_gap, _SOURCES_ENVS, update
+        _detect_unregistered_sources, _SOURCES_ENVS, update
 
     function _fake_pkg(dir; name = "Wombat")
         write(
@@ -6318,33 +6272,26 @@ end
                     ) == KIT_COMPAT
                 end
             end
-            # A freshly scaffolded package therefore draws no pin warning, and
-            # is not read as needing the floor.
-            @test _kit_git_pin_gap(dir) === nothing
+            # A freshly scaffolded package is not read as needing the floor.
             @test !_detect_unregistered_sources(dir)
         end
     end
 
-    @testset "a leftover kit pin is warned about, or fixed if managed" begin
+    @testset "a leftover kit pin is dropped from every environment" begin
         mktempdir() do dir
             _fake_pkg(dir)
             scaffold(dir; ad = true)
-            # `test/jet/Project.toml` is MANAGED, `test/Project.toml` is not.
             _git_pin!(_p(dir, "test/jet/Project.toml"), KIT_NAME)
             _git_pin!(_p(dir, "test/Project.toml"), KIT_NAME)
             res = update(dir)
-            # The kit fixes what it owns ...
-            @test !occursin(
-                "rev = \"main\"", read(_p(dir, "test/jet/Project.toml"), String)
-            )
-            # ... and names what it cannot, with the bound to write instead.
-            warning = only(filter(w -> occursin(KIT_NAME, w), res.warnings))
-            @test occursin("test/Project.toml", warning)
-            @test !occursin("test/jet/Project.toml", warning)
-            @test occursin("$(KIT_NAME) = \"$(KIT_COMPAT)\"", warning)
-            @test occursin("blocks this package's own registration", warning)
-            # A pin on the kit is not itself a reason to hold the floor: the
-            # fix is to drop the pin, not to raise the package's compat.
+            for rel in ("test/jet/Project.toml", "test/Project.toml")
+                sources = get(
+                    Pkg.TOML.parsefile(_p(dir, rel)), "sources", Dict()
+                )
+                @test !haskey(sources, KIT_NAME)
+            end
+            @test !any(w -> occursin(KIT_NAME, w), res.warnings)
+            # A pin on the kit is not itself a reason to hold the floor.
             @test !_detect_unregistered_sources(dir)
         end
     end
@@ -8336,56 +8283,6 @@ end
     end
 end
 
-@testitem "ad_enzyme_reverse_julia unpins Enzyme reverse across a sync" begin
-    using Test
-    using EpiAwarePackageTools
-    using EpiAwarePackageTools: update, scaffold_inputs
-
-    mktempdir() do dir
-        write(
-            joinpath(dir, "Project.toml"),
-            "name = \"Wombat\"\n" *
-                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
-                "authors = [\"Ada Lovelace\"]\n"
-        )
-        ad_path = joinpath(dir, ".github", "workflows", "ad.yaml")
-        scaffold(dir; ad = true, ad_enzyme_reverse_julia = false)
-        ad = read(ad_path, String)
-        # One job carrying every backend, and a note that records the choice.
-        @test !occursin("ad-enzyme-reverse:", ad)
-        @test occursin("\"tag\":\"enzyme_reverse\"", ad)
-        @test occursin("# ad_enzyme_reverse_julia = false", ad)
-        # A bare resync keeps it, and an explicit version re-pins.
-        update(dir)
-        @test read(ad_path, String) == ad
-        update(dir; ad_enzyme_reverse_julia = "1.12")
-        pinned = read(ad_path, String)
-        @test occursin("ad-enzyme-reverse:", pinned)
-        @test occursin("julia-version: '1.12'", pinned)
-        @test !occursin("# ad_enzyme_reverse_julia = false: Enzyme", pinned)
-        # A different version is honoured and kept.
-        update(dir; ad_enzyme_reverse_julia = "1.11")
-        update(dir)
-        @test occursin("julia-version: '1.11'", read(ad_path, String))
-        @test_throws ErrorException scaffold_inputs(
-            dir; ad_enzyme_reverse_julia = "1'; x"
-        )
-        @test_throws ErrorException scaffold_inputs(
-            dir; ad_enzyme_reverse_julia = "true"
-        )
-        # A hand-edited, double-quoted or bare pin is read back, not reset.
-        for lit in ("\"1.10\"", "1.10")
-            text = replace(
-                read(ad_path, String),
-                r"julia-version: '1\.11'" => "julia-version: $lit"
-            )
-            write(ad_path, text)
-            update(dir)
-            @test occursin("julia-version: '1.10'", read(ad_path, String))
-        end
-    end
-end
-
 @testitem "unregistered_sources reads only the test and root environments" begin
     using Test
     using EpiAwarePackageTools
@@ -8457,7 +8354,6 @@ end
         @test occursin("\"tag\":\"enzyme_reverse\"", pinned)
         @test !occursin("mooncake", pinned)
         @test occursin("julia-version: '1.12'", pinned)
-        @test occursin("ad_enzyme_reverse_julia = false", ad)
         @test endswith(ad, "}}\n")
         # A resync keeps one block per job, so the pin never reaches `ad`.
         update(dir)
@@ -9136,7 +9032,7 @@ end
         return dir
     end
     using EpiAwarePackageTools
-    using EpiAwarePackageTools: _add_sorted, _with_kit_source, _kit_spec
+    using EpiAwarePackageTools: _add_sorted, _kit_spec
     using EpiAwarePackageTools: _ensure_kit_sources!, _with_kit_pin, _kit_pin
     using EpiAwarePackageTools: KIT_URL, KIT_UUID, KIT_NAME, _kit_registered
     using Pkg
@@ -9162,20 +9058,6 @@ end
         @test !occursin(r"[^\r]\n", out)
         @test occursin("AdTypes = \"1\"\r\nFiniteDifferences = \"3\"\r\n", out)
         @test _add_sorted(text, "nope", "a = 1\n") == text
-    end
-
-    @testset "the kit's source line is added, replaced or created" begin
-        entry = "EpiAwarePackageTools = {url = \"u\", rev = \"r\"}"
-        bare = "[deps]\nA = \"1\"\n"
-        out = _with_kit_source(bare, entry)
-        @test endswith(out, "\n[sources]\n$entry\n")
-        table = "[sources]\nA = {path = \"..\"}\n\n[deps]\nA = \"1\"\n"
-        out = _with_kit_source(table, entry)
-        @test occursin("[sources]\nA = {path = \"..\"}\n$entry\n", out)
-        old = "[sources]\nEpiAwarePackageTools = {url = \"x\", rev = \"y\"}\n"
-        @test _with_kit_source(old, entry) == "[sources]\n$entry\n"
-        @test _with_kit_source(_with_kit_source(bare, entry), entry) ==
-            _with_kit_source(bare, entry)
     end
 
     @testset "only environments that depend on the kit are pinned" begin
@@ -9225,8 +9107,6 @@ end
                 bench = read(bench_yaml, String)
                 @test occursin("rev = \"$rev\"", bench)
                 @test !occursin("{{KIT_SPEC}}", bench)
-                # No warning about a leftover pin while the kit is unreleased.
-                @test EpiAwarePackageTools._kit_git_pin_gap(dir) === nothing
             end
         end
         mktempdir() do dir
