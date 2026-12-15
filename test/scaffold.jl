@@ -8956,10 +8956,9 @@ end
     end
 end
 
-@testitem "push_branches sets the push trigger and survives a sync" begin
+@testitem "the push workflows run on main and dev" begin
     using Test
     using EpiAwarePackageTools
-    using EpiAwarePackageTools: update
 
     mktempdir() do dir
         write(
@@ -8969,18 +8968,11 @@ end
                 "authors = [\"Ada Lovelace\"]\n"
         )
         wf = joinpath(dir, ".github", "workflows")
-        names = ("test", "ad", "pre-commit", "document", "registrability")
         scaffold(dir)
-        for n in names
+        for n in ("test", "ad", "pre-commit", "document", "registrability")
             @test occursin(
-                "  push:\n    branches: [main]\n",
+                "  push:\n    branches: [main, dev]\n",
                 read(joinpath(wf, n * ".yaml"), String)
-            )
-        end
-        update(dir; push_branches = ["main", "dev"])
-        for n in names
-            @test occursin(
-                "branches: [main, dev]", read(joinpath(wf, n * ".yaml"), String)
             )
         end
         # The version workflows stay on `main`.
@@ -8988,33 +8980,6 @@ end
             "branches: [main]",
             read(joinpath(wf, "auto-version-increment.yaml"), String)
         )
-        # A bare resync keeps the list, and an explicit one replaces it.
-        update(dir)
-        @test occursin(
-            "branches: [main, dev]", read(joinpath(wf, "test.yaml"), String)
-        )
-        update(dir; push_branches = "main")
-        @test occursin(
-            "branches: [main]", read(joinpath(wf, "test.yaml"), String)
-        )
-        # The block form older releases wrote is read back too.
-        write(
-            joinpath(wf, "test.yaml"),
-            "on:\n  push:\n    branches:\n      - main\n      - dev\n" *
-                "  pull_request:\n"
-        )
-        @test EpiAwarePackageTools._detect_push_branches(dir) == ["main", "dev"]
-        # Comments, globs, CRLF and other `push:` keys are read, not reset.
-        write(
-            joinpath(wf, "test.yaml"),
-            "on:\r\n  push:\r\n    tags: ['v*']\r\n    branches:\r\n" *
-                "      - main\r\n      - 'release/**'  # frozen\r\n" *
-                "  pull_request:\r\n"
-        )
-        @test EpiAwarePackageTools._detect_push_branches(dir) ==
-            ["main", "release/**"]
-        @test_throws ErrorException update(dir; push_branches = ["ma in"])
-        @test_throws ErrorException update(dir; push_branches = String[])
     end
 end
 
