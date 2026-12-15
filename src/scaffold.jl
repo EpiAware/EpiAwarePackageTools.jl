@@ -866,8 +866,11 @@ const _REUSABLE_SEED_REFS = Dict{String, String}(
         "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
     "template-sync.yml" =>
         "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
+    # `tagbot.yml` is ahead of the rest: 51fe483 raises its timeout to 60
+    # minutes. Later commits of `.github` also move the benchmark workflows
+    # onto the registered kit, so the other seeds wait for kit 0.6.
     "tagbot.yml" =>
-        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
+        "51fe4831af6b9259b6e05789af1d012d29d0c0d5",  # pragma: allowlist secret
     "tests.yml" =>
         "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
     "version-pr-reaper.yml" =>
