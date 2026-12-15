@@ -1729,6 +1729,7 @@ function scaffold_inputs(
         AD_BACKEND_ENTRIES = _ad_backend_entries(ad_bs),
         AD_SCENARIO_TESTITEMS = _ad_scenario_testitems(ad_bs),
         AD_BACKEND_TAGS = join((b.tag for b in ad_bs), _AD_BACKEND_KEYS_SEP),
+        AD_FIRST_BACKEND_TAG = _ad_first_backend_tag(ad_bs),
         CODEOWNERS_LINE = owner.codeowners_line,
         DEPENDABOT_REVIEWERS = owner.dependabot_reviewers,
         ASSIGNEE_DEFAULT = owner.assignee_default,
@@ -3405,6 +3406,12 @@ function _ad_scenario_testitems(bs = _ad_default_backends())
         )
     end
     return join(blocks, "\n\n")
+end
+
+# The tag of the first selected backend, whose job runs the checks that belong
+# to no one backend (such as the extension load check).
+function _ad_first_backend_tag(bs)
+    return isempty(bs) ? "forwarddiff" : String(first(bs).tag)
 end
 
 # The per-backend coverage-flag markdown table (header, separator, badge

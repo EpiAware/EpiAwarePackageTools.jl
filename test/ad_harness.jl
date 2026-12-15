@@ -644,3 +644,129 @@
         test_partial_backend(minimal_reg, "ReverseDiff")
     end
 end
+
+@testitem "test_extensions_load checks only the extensions the environment can trigger" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: _extension_triggers, _loadable_extensions
+    import Pkg
+
+    @test _extension_triggers(Dict()) == []
+    exts = Dict("ExtA" => "A", "ExtBC" => ["B", "C"])
+    @test _extension_triggers(Dict("extensions" => exts)) ==
+        ["ExtA" => ["A"], "ExtBC" => ["B", "C"]]
+
+    mktempdir() do root
+        mkpath(joinpath(root, "test", "ad"))
+        write(
+            joinpath(root, "Project.toml"),
+            """
+            name = "P"
+
+            [weakdeps]
+            A = "11111111-1111-1111-1111-111111111111"
+            B = "22222222-2222-2222-2222-222222222222"
+            C = "33333333-3333-3333-3333-333333333333"
+
+            [extensions]
+            ExtA = "A"
+            ExtBC = ["B", "C"]
+            """
+        )
+        env = joinpath(root, "test", "ad")
+        write(
+            joinpath(env, "Project.toml"),
+            "[deps]\nA = \"11111111-1111-1111-1111-111111111111\"\n" *
+                "B = \"22222222-2222-2222-2222-222222222222\"\n"
+        )
+        # `ExtBC` needs C as well, which the environment lacks: no item for it.
+        loadable, weak = _loadable_extensions(root, env)
+        @test loadable == [("ExtA", ["A"])]
+        @test weak["B"] == "22222222-2222-2222-2222-222222222222"
+        # A package with no extensions has nothing to check.
+        write(joinpath(root, "Project.toml"), "name = \"P\"\n")
+        @test isempty(first(_loadable_extensions(root, env)))
+    end
+end
+
+@testitem "test_extensions_load fails for an extension that cannot load" begin
+    using Test
+    import Pkg
+
+    kit = dirname(dirname(Base.find_package("EpiAwarePackageTools")))
+    mktempdir() do dir
+        trig = joinpath(dir, "Trig")
+        pkg = joinpath(dir, "ExtPkg")
+        env = joinpath(pkg, "test", "ad")
+        for d in (joinpath(trig, "src"), joinpath(pkg, "src"))
+            mkpath(d)
+        end
+        mkpath(joinpath(pkg, "ext"))
+        mkpath(env)
+        write(
+            joinpath(trig, "Project.toml"),
+            "name = \"Trig\"\nuuid = \"11111111-1111-1111-1111-111111111111\"\n"
+        )
+        write(joinpath(trig, "src", "Trig.jl"), "module Trig end\n")
+        write(
+            joinpath(pkg, "Project.toml"),
+            """
+            name = "ExtPkg"
+            uuid = "33333333-3333-3333-3333-333333333333"
+
+            [weakdeps]
+            Trig = "11111111-1111-1111-1111-111111111111"
+
+            [extensions]
+            ExtPkgTrigExt = "Trig"
+            """
+        )
+        write(joinpath(pkg, "src", "ExtPkg.jl"), "module ExtPkg end\n")
+        ext = joinpath(pkg, "ext", "ExtPkgTrigExt.jl")
+        write(
+            env * "/Project.toml", """
+            [deps]
+            EpiAwarePackageTools = "7aaea248-0d11-4a0d-a7dc-86da30abb951"
+            ExtPkg = "33333333-3333-3333-3333-333333333333"
+            Trig = "11111111-1111-1111-1111-111111111111"
+
+            [sources]
+            EpiAwarePackageTools = {path = "$kit"}
+            ExtPkg = {path = "../.."}
+            Trig = {path = "$trig"}
+            """
+        )
+        script = joinpath(env, "check.jl")
+        write(
+            script, """
+            using Test, ExtPkg, EpiAwarePackageTools
+            try
+                EpiAwarePackageTools.test_extensions_load(ExtPkg)
+            catch
+                exit(3)
+            end
+            """
+        )
+        run_check() = success(
+            pipeline(
+                `$(Base.julia_cmd()) --project=$env $script`;
+                stdout = devnull, stderr = devnull
+            )
+        )
+        instantiate = "using Pkg; Pkg.instantiate()"
+        run(
+            pipeline(
+                `$(Base.julia_cmd()) --project=$env -e $instantiate`;
+                stdout = devnull, stderr = devnull
+            )
+        )
+        # An extension that loads passes.
+        write(ext, "module ExtPkgTrigExt\nusing ExtPkg, Trig\nend\n")
+        @test run_check()
+        # One that throws when it loads fails the check.
+        broken = "module ExtPkgTrigExt\nusing ExtPkg, Trig\nerror(\"boom\")\n" *
+            "end\n"
+        write(ext, broken)
+        @test !run_check()
+    end
+end
