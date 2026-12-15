@@ -5602,10 +5602,10 @@ end
 
 # The docs environment is not in the root workspace, so it does not read the
 # root `[sources]`, and a dependency the package pins by git is unregistered
-# there and the docs build cannot resolve it. Each such pin is copied into `docs/Project.toml`, with the `[deps]` entry
-# Pkg requires of a source and the package's own compat bound. Existing entries
-# are kept. The kit's own pin is managed separately. Returns the relative paths
-# rewritten.
+# there and the docs build cannot resolve it. Each such pin is copied into
+# `docs/Project.toml`, with the `[deps]` entry Pkg requires of a source and the
+# package's own compat bound. Existing entries are kept. The kit's own pin is
+# managed separately. Returns the relative paths rewritten.
 function _mirror_docs_sources!(target_dir::AbstractString)
     rel = "docs/Project.toml"
     root = joinpath(target_dir, "Project.toml")
