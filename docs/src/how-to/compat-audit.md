@@ -1,6 +1,6 @@
 # [Auditing compat bounds](@id compat-audit)
 
-A workspace shares one manifest between the package, `test/` and `docs/`.
+A workspace shares one manifest between the package and `test/`.
 That hides two problems from the usual tooling.
 
 - A dependency can resolve below the highest version its compat permits, because another workspace member or a package in the manifest caps it.
