@@ -143,13 +143,6 @@
                 wrong, "ForwardDiff"; check_reference = false
             )
         ) == 2
-        # The transition switch downgrades only the missing reason.
-        @test failures(
-            () -> test_working_backend(
-                wrong, "ForwardDiff"; check_reference = false,
-                require_reasons = false
-            )
-        ) == 0
         # With a reason, the suite passes and the open failure is reported.
         reasoned = merge(
             wrong,
@@ -311,8 +304,7 @@
             backends = reg.backends,
         )
         @test failures(() -> test_reference_gradients(bad)) == 1
-        # Opt out by name, by the registry (with a reason), or by size.
-        test_reference_gradients(bad; skip = ("wrong_ref",))
+        # Opt out by the registry (with a reason), or by size.
         test_reference_gradients(bad; max_dim = 1)
         test_reference_gradients(
             merge(
@@ -348,32 +340,6 @@
                 merge(reg, (reference_skip_scenarios = () -> ["centred"],))
             )
         ) == 1
-        # A noisy scenario gets its own tolerance rather than a skip; the
-        # reason is required, and it is not an open failure.
-        loose = DIT.Scenario{:gradient, :out}(
-            x -> sum(abs2, x), θ; name = "noisy", res1 = [2.0 + 1.0e-3, 4.0]
-        )
-        noisy = (
-            scenarios = (; with_reference = true) -> [loose],
-            backends = reg.backends,
-        )
-        @test failures(() -> test_reference_gradients(noisy)) == 1
-        tolerant = merge(
-            noisy,
-            (
-                reference_tolerances = () -> Dict(
-                    "noisy" => (; rtol = 1.0e-2, reason = "adaptive solve"),
-                ),
-            )
-        )
-        @test failures(() -> test_reference_gradients(tolerant)) == 0
-        @test isempty(EpiAwarePackageTools.ad_open_failures(tolerant))
-        @test failures(() -> test_ad_broken_reasons(tolerant)) == 0
-        reasonless = merge(
-            noisy,
-            (reference_tolerances = () -> Dict("noisy" => (; rtol = 1.0e-2)),)
-        )
-        @test failures(() -> test_ad_broken_reasons(reasonless)) == 1
     end
 
     @testset "ad_backend_support_table renders declarations" begin

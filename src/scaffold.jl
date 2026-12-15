@@ -3178,8 +3178,7 @@ _ad_enzyme_reverse(b) = startswith(b.tag, "enzyme_reverse")
 # `_ad_enzyme_job` moves to a job of their own (none when unpinned).
 function _ad_main_backends(bs, pin)
     pin === nothing && return bs
-    main = [b for b in bs if !_ad_enzyme_reverse(b)]
-    return isempty(main) ? bs : main
+    return [b for b in bs if !_ad_enzyme_reverse(b)]
 end
 
 # The AD caller jobs after the first (`ad`): one more reusable call for the
@@ -3193,9 +3192,6 @@ function _ad_enzyme_job(bs, extra_lines::AbstractString, pin)
     pinned = [b for b in bs if _ad_enzyme_reverse(b)]
     isempty(pinned) && return ""
     pin === nothing && return string("\n\n  ", _AD_ENZYME_UNPINNED_NOTE)
-    # With nothing else selected the one `ad` job keeps them, on the
-    # package's own versions, rather than leaving it with an empty matrix.
-    length(pinned) == length(bs) && return ""
     return string(
         "\n\n  # Enzyme reverse can segfault on Julia 1.13 (LLVM 20 ADCE) ",
         "until a\n",
@@ -4334,8 +4330,7 @@ end
 # flat `"Benchmarks" => "benchmarks.md"` entry, which now points at a path the
 # build no longer writes (the performance-history page moved to
 # `benchmarks/over-time.md`). Either gap leaves a page that still builds but
-# does not appear in the docs sidebar. NEWS.md documents the fix; warn at update
-# time too, so it is not discoverable only by reading NEWS.md.
+# does not appear in the docs sidebar, so `update` warns.
 function _benchmarks_nav_gap(
         target_dir::AbstractString, benchmarks::Bool, ad::Bool
     )
