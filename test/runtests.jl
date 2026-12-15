@@ -23,6 +23,12 @@
 #   quality_only  — run only the QA testset
 
 using TestItemRunner
+using EpiAwarePackageTools
+
+# The suite asserts the output for a registered kit (a `[compat]` bound and a
+# release install). While the kit is unreleased `update` pins it by git
+# instead; the tests that cover that fix the pin with `_with_kit_pin`.
+EpiAwarePackageTools._KIT_PIN_OVERRIDE[] = nothing
 
 if "skip_quality" in ARGS
     @run_package_tests filter = ti -> !(:quality in ti.tags)

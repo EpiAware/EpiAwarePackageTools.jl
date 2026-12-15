@@ -9258,3 +9258,127 @@ end
         @test read(wf, String) == before
     end
 end
+
+@testitem "an unreleased kit is pinned by git in managed environments" begin
+    _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
+    function _fake_pkg(dir; name = "FakePkg")
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"$name\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        return dir
+    end
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: _add_sorted, _with_kit_source, _kit_spec
+    using EpiAwarePackageTools: _ensure_kit_sources!, _with_kit_pin, _kit_pin
+    using EpiAwarePackageTools: KIT_URL, KIT_UUID, _kit_registered
+    using Pkg
+
+    rev = "0123456789abcdef0123456789abcdef01234567"
+    pin = (; url = KIT_URL, rev = rev)
+
+    @testset "the workflow spec selects a release or a commit" begin
+        @test occursin("version = \"", _kit_spec(nothing))
+        @test _kit_spec(pin) == "url = \"$KIT_URL\", rev = \"$rev\""
+    end
+
+    @testset "an entry goes in sorted position, in either line ending" begin
+        text = "[deps]\nAdTypes = \"1\"\nTest = \"2\"\n\n[compat]\nx = \"1\"\n"
+        out = _add_sorted(text, "deps", "FiniteDifferences = \"3\"\n")
+        @test out ==
+            "[deps]\nAdTypes = \"1\"\nFiniteDifferences = \"3\"\n" *
+            "Test = \"2\"\n\n[compat]\nx = \"1\"\n"
+        last = _add_sorted(text, "deps", "Zed = \"3\"\n")
+        @test occursin("Test = \"2\"\nZed = \"3\"\n\n[compat]", last)
+        crlf = replace(text, "\n" => "\r\n")
+        out = _add_sorted(crlf, "deps", "FiniteDifferences = \"3\"\r\n")
+        @test !occursin(r"[^\r]\n", out)
+        @test occursin("AdTypes = \"1\"\r\nFiniteDifferences = \"3\"\r\n", out)
+        @test _add_sorted(text, "nope", "a = 1\n") == text
+    end
+
+    @testset "the kit's source line is added, replaced or created" begin
+        entry = "EpiAwarePackageTools = {url = \"u\", rev = \"r\"}"
+        bare = "[deps]\nA = \"1\"\n"
+        out = _with_kit_source(bare, entry)
+        @test endswith(out, "\n[sources]\n$entry\n")
+        table = "[sources]\nA = {path = \"..\"}\n\n[deps]\nA = \"1\"\n"
+        out = _with_kit_source(table, entry)
+        @test occursin("[sources]\nA = {path = \"..\"}\n$entry\n", out)
+        old = "[sources]\nEpiAwarePackageTools = {url = \"x\", rev = \"y\"}\n"
+        @test _with_kit_source(old, entry) == "[sources]\n$entry\n"
+        @test _with_kit_source(_with_kit_source(bare, entry), entry) ==
+            _with_kit_source(bare, entry)
+    end
+
+    @testset "only environments that depend on the kit are pinned" begin
+        mktempdir() do dir
+            mkpath(joinpath(dir, "test", "jet"))
+            mkpath(joinpath(dir, "docs"))
+            write(
+                joinpath(dir, "test", "jet", "Project.toml"),
+                "[deps]\nEpiAwarePackageTools = \"$KIT_UUID\"\n"
+            )
+            write(joinpath(dir, "docs", "Project.toml"), "[deps]\nA = \"1\"\n")
+            @test _ensure_kit_sources!(dir, nothing) == String[]
+            @test _ensure_kit_sources!(dir, pin) == ["test/jet/Project.toml"]
+            @test _ensure_kit_sources!(dir, pin) == String[]
+            jet = Pkg.TOML.parsefile(joinpath(dir, "test", "jet", "Project.toml"))
+            @test jet["sources"]["EpiAwarePackageTools"]["rev"] == rev
+            docs = Pkg.TOML.parsefile(joinpath(dir, "docs", "Project.toml"))
+            @test !haskey(docs, "sources")
+        end
+    end
+
+    @testset "update pins the kit and workflows only while it is unreleased" begin
+        mktempdir() do dir
+            _fake_pkg(dir; name = "Wombat")
+            _with_kit_pin(pin) do
+                scaffold(dir; ad = true, benchmarks = true)
+                for rel in ("test/jet", "test/ad", "docs", "benchmark")
+                    toml = Pkg.TOML.parsefile(joinpath(dir, rel, "Project.toml"))
+                    @test toml["sources"]["EpiAwarePackageTools"]["rev"] == rev
+                end
+                bench = read(_dest(dir, ".github/workflows/benchmark.yaml"), String)
+                @test occursin("rev = \"$rev\"", bench)
+                @test !occursin("{{KIT_SPEC}}", bench)
+                # No warning about a leftover pin while the kit is unreleased.
+                @test EpiAwarePackageTools._kit_git_pin_gap(dir) === nothing
+            end
+        end
+        mktempdir() do dir
+            _fake_pkg(dir; name = "Wombat")
+            _with_kit_pin(nothing) do
+                scaffold(dir; ad = true, benchmarks = true)
+                jet = Pkg.TOML.parsefile(joinpath(dir, "test", "jet", "Project.toml"))
+                @test !haskey(get(jet, "sources", Dict()), "EpiAwarePackageTools")
+                bench = read(_dest(dir, ".github/workflows/benchmark.yaml"), String)
+                @test occursin("version = \"", bench)
+            end
+        end
+    end
+
+    @testset "a registry lookup answers true or false without throwing" begin
+        @test _kit_registered() isa Bool
+        @test (_kit_pin() === nothing) || haskey(_kit_pin(), :rev)
+    end
+
+    @testset "the pragma comment on a source pin is explained" begin
+        mktempdir() do dir
+            write(
+                joinpath(dir, "Project.toml"),
+                "name = \"Wombat\"\n[sources]\n" *
+                    "X = {url = \"u\", rev = \"" * "a"^40 * "\"}  " *
+                    "# pragma: allowlist secret\n"
+            )
+            gap = EpiAwarePackageTools._project_toml_comment_gap(dir)
+            @test occursin("comment on line 3", gap)
+            @test occursin("not needed", gap)
+            write(joinpath(dir, "Project.toml"), "name = \"W\" # note\n")
+            gap = EpiAwarePackageTools._project_toml_comment_gap(dir)
+            @test !occursin("not needed", gap)
+        end
+    end
+end
