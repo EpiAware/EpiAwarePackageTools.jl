@@ -6,6 +6,10 @@
 # are folded into a compact matrix using the `"AD gradients"` group convention.
 #
 #   julia --project=benchmark benchmark/compare.jl pr.json base.json out.md
+#
+# An empty `base.json` means the base revision failed to run: the comment then
+# shows the PR results alone. `BENCHMARK_BASE_FAILED` (comma-separated) names
+# the benchmark groups whose base failed, for the note at the top.
 
 import EpiAwarePackageTools
 using EpiAwarePackageTools.Benchmarks: compare_comment
@@ -17,7 +21,11 @@ const BACKEND_ORDER = [
     "Reactant",
 ]
 
-pr_file, base_file, out_file = ARGS[1], ARGS[2], ARGS[3]
+pr_file, base_arg, out_file = ARGS[1], ARGS[2], ARGS[3]
+base_file = isempty(base_arg) ? nothing : base_arg
+base_failed = filter(
+    !isempty, strip.(split(get(ENV, "BENCHMARK_BASE_FAILED", ""), ','))
+)
 
 # The opt-in regression gate, set by `benchmark_regression_threshold`. With
 # it on, the comment names the regressed benchmarks and `regressions.txt`,
@@ -27,13 +35,12 @@ threshold = let t = get(ENV, "BENCHMARK_REGRESSION_THRESHOLD", "")
     isempty(t) ? nothing : parse(Float64, t)
 end
 
-if threshold === nothing
-    comment = compare_comment(pr_file, base_file; backend_order = BACKEND_ORDER)
-else
-    comment = compare_comment(
-        pr_file, base_file; backend_order = BACKEND_ORDER,
-        regression_threshold = threshold
-    )
+options = (; backend_order = BACKEND_ORDER)
+isempty(base_failed) || (options = merge(options, (; base_failed)))
+threshold === nothing ||
+    (options = merge(options, (; regression_threshold = threshold)))
+comment = compare_comment(pr_file, base_file; options...)
+if threshold !== nothing
     regressed = EpiAwarePackageTools.Benchmarks.regressions(
         pr_file, base_file, threshold
     )
