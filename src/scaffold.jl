@@ -2206,109 +2206,54 @@ function _merge_with_blocks(
 end
 
 @doc raw"""
-    _preserve_compat(content, dest)
+    _preserve_project(content, dest)
 
-Keep the destination's committed `[compat]` bounds when re-emitting a managed
-`Project.toml`.
+Keep the destination's committed entries when re-emitting a managed
+`Project.toml`, merged as data into the rendered one.
 
-Dependabot widens these bounds in every adopting repo, as it bumps action
-pins and reusable refs. Re-applying the template's bound would revert that
-bump on each sync and fail the drift check. Dependabot widens by appending
-versions, so a committed bound that starts with the template's bound wins.
-A committed bound that does not is replaced, so the kit can still raise a
-floor. Runic is never kept: its floor is shared with the pre-commit hook,
-and the two must move together.
+Dependabot widens the `[compat]` bounds in every adopting repo, as it bumps
+action pins and reusable refs. Re-applying the template's bound would revert
+that bump on each sync and fail the drift check. Dependabot widens by appending
+versions, so a committed bound that starts with the template's bound wins. A
+committed bound that does not is replaced, so the kit can still raise a floor.
+Runic is never kept: its floor is shared with the pre-commit hook, and the two
+must move together.
+
+The JET environment also keeps the `[deps]`, `[sources]` and `[compat]` entries
+a package added to it, such as a hard dependency pinned by git `[sources]`,
+which that environment must resolve like the package does. The kit's own
+entries are the kit's to manage (see `_ensure_kit_sources!`), so they are not
+kept.
+
+The rendered text is returned unchanged when the merge adds nothing.
 """
-function _preserve_compat(content::AbstractString, dest::AbstractString)
-    endswith(dest, "Project.toml") || return content
-    isfile(dest) || return content
-    committed = _compat_entries(read(dest, String))
-    isempty(committed) && return content
-    in_compat = false
-    lines = map(split(content, '\n')) do line
-        if startswith(line, '[')
-            in_compat = strip(line) == "[compat]"
-            return String(line)
-        end
-        in_compat || return String(line)
-        m = match(_COMPAT_ENTRY, line)
-        m === nothing && return String(line)
-        name = String(something(m.captures[1]))
-        seeded = String(something(m.captures[2]))
-        kept = get(committed, name, nothing)
-        (kept === nothing || name in _KIT_OWNED_COMPAT) && return String(line)
-        _extends_bound(kept, seeded) || return String(line)
-        return string(name, " = \"", kept, "\"")
+function _preserve_project(content::AbstractString, dest::AbstractString)
+    endswith(dest, "Project.toml") && isfile(dest) || return content
+    committed = Pkg.TOML.tryparse(read(dest, String))
+    rendered = Pkg.TOML.tryparse(content)
+    committed isa Dict{String, Any} || return content
+    rendered isa Dict{String, Any} || return content
+    merged = deepcopy(rendered)
+    bounds = get(committed, "compat", Dict{String, Any}())
+    for (name, seeded) in get(merged, "compat", Dict{String, Any}())
+        kept = get(bounds, name, nothing)
+        (kept isa AbstractString && seeded isa AbstractString) || continue
+        name in _KIT_OWNED_COMPAT && continue
+        _extends_bound(kept, seeded) && (merged["compat"][name] = kept)
     end
-    return join(lines, '\n')
+    if occursin(_EXTRAS_ENVS, dest)
+        for table in _EXTRAS_TABLES, (name, value) in get(committed, table, [])
+            name == KIT_NAME && continue
+            get!(_table!(merged, table), name, value)
+        end
+    end
+    merged == rendered && return content
+    return sprint(Pkg.Types.write_project, merged)
 end
 
-# The `[deps]`, `[sources]` and `[compat]` entries a package added to a managed
-# environment it also needs: a hard dependency pinned by git `[sources]`, for
-# instance, which the JET environment must resolve like the package does.
-# Re-emitting the template would drop them, so the committed entries the
-# template does not render are kept, except the kit's own, which the kit
-# manages (a leftover git pin on it is fixed, not kept). Only the JET
-# environment, whose package dependencies are the package's own.
+# The environment whose package-added entries survive a sync.
 const _EXTRAS_ENVS = r"[/\\]test[/\\]jet[/\\]Project\.toml$"
 const _EXTRAS_TABLES = ("deps", "sources", "compat")
-
-# The single-line `key = value` entries of each table in a TOML text.
-function _table_entries(text::AbstractString)
-    tables = Dict{String, Vector{Pair{String, String}}}()
-    current = nothing
-    for line in eachline(IOBuffer(text))
-        h = match(r"^\[([^\]]+)\]\s*$", line)
-        if h !== nothing
-            current = String(something(h.captures[1]))
-            continue
-        end
-        current === nothing && continue
-        m = match(r"^([A-Za-z0-9_.-]+)\s*=", line)
-        m === nothing && continue
-        push!(
-            get!(tables, current, Pair{String, String}[]),
-            String(something(m.captures[1])) => String(line)
-        )
-    end
-    return tables
-end
-
-function _preserve_env_extras(content::AbstractString, dest::AbstractString)
-    occursin(_EXTRAS_ENVS, dest) || return content
-    isfile(dest) || return content
-    committed = _table_entries(read(dest, String))
-    rendered = _table_entries(content)
-    lines = split(String(content), '\n')
-    for table in _EXTRAS_TABLES
-        rendered_pairs = get(rendered, table, Pair{String, String}[])
-        have = Set(first(p) for p in rendered_pairs)
-        extra = [
-            last(p) for p in get(committed, table, Pair{String, String}[])
-                if !(first(p) in have) && first(p) != KIT_NAME
-        ]
-        isempty(extra) && continue
-        header = findfirst(==("[" * table * "]"), lines)
-        if header === nothing
-            while !isempty(lines) && isempty(last(lines))
-                pop!(lines)
-            end
-            append!(lines, ["", "[" * table * "]"], extra, [""])
-            continue
-        end
-        stop = something(
-            findnext(l -> startswith(l, "["), lines, header + 1),
-            length(lines) + 1
-        )
-        # After the table's last entry, ahead of any trailing blank lines.
-        at = stop
-        while at - 1 > header && isempty(lines[at - 1])
-            at -= 1
-        end
-        splice!(lines, at:(at - 1), extra)
-    end
-    return join(lines, '\n')
-end
 
 # --- package-local blocks in managed files ----------------------------------
 #
@@ -2395,26 +2340,6 @@ function _extends_bound(kept::AbstractString, seeded::AbstractString)
     k = strip.(split(kept, ','))
     s = strip.(split(seeded, ','))
     return length(k) >= length(s) && k[1:length(s)] == s
-end
-
-# One `name = "bound"` line of a `[compat]` table.
-const _COMPAT_ENTRY = r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\"([^\"]*)\"\s*$"
-
-# The `[compat]` entries of a Project.toml's text, by dependency name.
-function _compat_entries(text::AbstractString)
-    out = Dict{String, String}()
-    in_compat = false
-    for line in eachline(IOBuffer(text))
-        if startswith(line, '[')
-            in_compat = strip(line) == "[compat]"
-            continue
-        end
-        in_compat || continue
-        m = match(_COMPAT_ENTRY, line)
-        m === nothing && continue
-        out[String(something(m.captures[1]))] = String(something(m.captures[2]))
-    end
-    return out
 end
 
 # The `downstreams:` input of the managed `downstream.yaml` caller: its indent
@@ -2610,8 +2535,7 @@ function _emit(
         content = _preserve_action_pins(content, to)
         content = _preserve_caller_with_inputs(content, to)
         content = _preserve_downstreams(content, to)
-        content = _preserve_compat(content, to)
-        content = _preserve_env_extras(content, to)
+        content = _preserve_project(content, to)
         content = _preserve_local_blocks(content, to)
         write(to, content)
     elseif endswith(to, ".yaml") || endswith(to, ".yml")

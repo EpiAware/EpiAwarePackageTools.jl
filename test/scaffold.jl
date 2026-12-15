@@ -8124,7 +8124,7 @@ end
 @testitem "sync helpers handle absent and unreadable inputs" begin
     using Test
     using EpiAwarePackageTools
-    using EpiAwarePackageTools: _preserve_env_extras, _without_julia_versions,
+    using EpiAwarePackageTools: _preserve_project, _without_julia_versions,
         _target_julia_compat_lowest, _raise_env_floors!, _compat_lowest,
         _caller_job_name, _CALLER_JOB
 
@@ -8158,14 +8158,27 @@ end
         path = joinpath(jet, "Project.toml")
         write(path, "[deps]\nA = \"1\"\n\n[sources]\nB = {path = \"..\"}\n")
         content = "[deps]\nA = \"1\"\n"
-        out = _preserve_env_extras(content, path)
+        out = _preserve_project(content, path)
         @test occursin("[sources]\nB = {path = \"..\"}", out)
-        @test _preserve_env_extras(
+        @test _preserve_project(
             content, joinpath(dir, "Project.toml")
         ) == content
-        @test _preserve_env_extras(
+        @test _preserve_project(
             content, joinpath(jet, "absent", "Project.toml")
         ) == content
+    end
+
+    # A widened bound is kept, a bound the template raised is replaced, and
+    # unparsable input is returned as rendered.
+    mktempdir() do dir
+        path = joinpath(dir, "Project.toml")
+        content = "[compat]\nA = \"1.2\"\nB = \"2\"\n"
+        write(path, "[compat]\nA = \"1.2, 3\"\nB = \"1\"\n")
+        out = _preserve_project(content, path)
+        @test occursin("A = \"1.2, 3\"", out)
+        @test occursin("B = \"2\"", out)
+        write(path, "not [ toml")
+        @test _preserve_project(content, path) == content
     end
 
     # A block with no `with:` or only Julia-version keys.
