@@ -3517,70 +3517,21 @@
             end
         end
 
-        @testset "standard sections replace a marker-less README's own" begin
+        @testset "a marker-less README with its own sections is left alone" begin
             mktempdir() do dir
                 _fake_pkg(dir; name = "Fresh")
-                # An adopter with its own Contributing prose and no markers:
-                # the managed block takes the place of those sections.
                 body = "# Fresh\n\nIntro.\n\n## Contributing\n\n" *
-                    "Our own prose.\n\n### Style\n\nNested prose.\n\n" *
-                    "## Usage\n\nKeep me.\n"
+                    "Our own prose.\n\n## Usage\n\nKeep me.\n"
                 write(joinpath(dir, "README.md"), body)
                 res = update(dir; ad = false)
-                @test res.standard_sections === :migrated
+                @test res.standard_sections === :unmarked
                 txt = read(joinpath(dir, "README.md"), String)
-                @test !occursin("Our own prose.", txt)
-                @test !occursin("Nested prose.", txt)
-                @test occursin("Keep me.", txt)
-                @test occursin("<!-- standard-sections:start -->", txt)
-                @test count("## Contributing", txt) == 1
-                # The block sits where the bespoke section stood.
-                @test findfirst("standard-sections:start", txt).start <
-                    findfirst("## Usage", txt).start
-                # And a second sync refreshes rather than migrates.
-                res2 = update(dir; ad = false)
-                @test res2.standard_sections === :refreshed
-                @test read(joinpath(dir, "README.md"), String) == txt
+                @test occursin("Our own prose.", txt)
+                @test !occursin("standard-sections:start", txt)
+                @test any(
+                    w -> occursin("standard-sections:start", w), res.warnings
+                )
             end
-        end
-
-        @testset "README takeover never drops unrelated content" begin
-            using EpiAwarePackageTools: _replace_standard_sections,
-                _standard_section_heading, _local_blocks
-            blk = "<!-- standard-sections:start -->\nBLOCK\n" *
-                "<!-- standard-sections:end -->"
-            # Whole titles only.
-            @test _standard_section_heading("## Contributing")
-            @test _standard_section_heading("## Supporting and citing")
-            @test !_standard_section_heading("## Supporting functions")
-            @test !_standard_section_heading("## Citation-based models")
-            @test !_standard_section_heading("### Contributing")
-            keep = "# P\n\n## Supporting functions\n\nKeep.\n"
-            @test _replace_standard_sections(keep, blk) == keep
-            # A nested heading is left alone.
-            nested = "# P\n\n## Development\n\n### Contributing\n\nKeep.\n"
-            @test _replace_standard_sections(nested, blk) == nested
-            # A footer after a section, behind a rule or an HTML block, stays.
-            foot = "# P\n\n## Citation\n\nCite me.\n\n---\n\nFunded by X.\n"
-            out = _replace_standard_sections(foot, blk)
-            @test occursin("Funded by X.", out)
-            @test !occursin("Cite me.", out)
-            html = "# P\n\n## Citation\n\nCite me.\n\n" *
-                "<p align=\"center\">logo</p>\n"
-            @test occursin("logo", _replace_standard_sections(html, blk))
-            # Fences (backtick or tilde) and HTML comments hide headings.
-            hidden = "# P\n\n~~~\n# comment\n## Contributing\n~~~\n\n" *
-                "<!--\n## Contributing\nold\n-->\n\n## Usage\n\nKeep.\n"
-            @test _replace_standard_sections(hidden, blk) == hidden
-            # Several managed sections give one block, in the first one's place.
-            many = "# P\n\n## Contributing\n\nA.\n\n## Usage\n\nU.\n\n" *
-                "## Code of conduct\n\nB.\n"
-            out = _replace_standard_sections(many, blk)
-            @test count("BLOCK", out) == 1
-            @test occursin("U.", out)
-            @test !occursin("A.", out) && !occursin("B.", out)
-            @test findfirst("BLOCK", out).start <
-                findfirst("## Usage", out).start
         end
 
         @testset "local blocks: the same line twice, no end marker, CRLF" begin

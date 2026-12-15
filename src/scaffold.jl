@@ -5587,9 +5587,9 @@ Inject or refresh the managed README standard-sections block.
 
 Returns `(action, changed)` where action is `:refreshed` (markers present),
 `:injected` (appended to a README carrying none of these sections yet),
-`:migrated` (a marker-less README's own Contributing / Code of conduct /
-citation sections replaced by the block), or `:skipped` (no README or missing
-inputs). As in `_apply_badges`, only the marked region is rewritten.
+`:unmarked` (a marker-less README with its own Contributing / Code of conduct /
+citation sections, left alone), or `:skipped` (no README or missing inputs). As
+in `_apply_badges`, only the marked region is rewritten.
 """
 function _apply_standard_sections(
         target_dir::AbstractString, inputs::NamedTuple;
@@ -5618,96 +5618,11 @@ function _apply_standard_sections(
         return (:refreshed, true)
     end
     # No markers. A README with none of these sections gets the block appended;
-    # one with its own Contributing / Code of conduct / citation sections has
-    # them replaced by the block, at the place the first of them stood, so the
-    # standard is applied rather than skipped. The replaced prose is in git.
-    if _has_managed_section_heading(text)
-        migrated = _replace_standard_sections(text, block)
-        migrated == text && return (:skipped, false)
-        write(readme, migrated)
-        return (:migrated, true)
-    end
+    # one with its own is left alone, for `update` to warn about.
+    _has_managed_section_heading(text) && return (:unmarked, false)
     endswith(text, "\n") || (text *= "\n")
     write(readme, text * "\n" * block * "\n")
     return (:injected, true)
-end
-
-# The whole titles of the sections the managed block replaces. Whole titles
-# only: a heading such as "Supporting functions" is not one of them.
-const _STANDARD_SECTION_TITLES = (
-    "contributing", "code of conduct", "how to cite", "citation", "citing",
-    "supporting and citing", "citing and supporting", "cite",
-    "citing this package", "how to cite this package", "supporting",
-)
-
-# Whether a line is the `##` heading of one of the standard sections.
-function _standard_section_heading(line::AbstractString)
-    m = match(r"^##\s+(.+?)\s*#*\s*$", line)
-    m === nothing && return false
-    heading = String(something(m.captures[1]))
-    title = lowercase(strip(replace(heading, r"[*_`]" => "")))
-    return title in _STANDARD_SECTION_TITLES
-end
-
-# `text` with each `##` Contributing / Code of conduct / citation section
-# removed and `block` put where the first of them was; `text` itself when it has
-# none. A section runs from its heading to the next heading of level one or
-# two, a horizontal rule, or an HTML block, so a footer after it is kept. Fenced
-# code (backticks or tildes) and HTML comments are never read as headings.
-function _replace_standard_sections(text::AbstractString, block::AbstractString)
-    lines = split(String(text), '\n')
-    # Mark the lines that are headings and the lines that end a section.
-    in_fence = false
-    fence = ""
-    in_comment = false
-    plain = falses(length(lines))
-    for (i, line) in enumerate(lines)
-        t = strip(line)
-        if in_comment
-            occursin("-->", t) && (in_comment = false)
-            continue
-        end
-        if in_fence
-            startswith(t, fence) && (in_fence = false)
-            continue
-        end
-        if startswith(t, "```") || startswith(t, "~~~")
-            in_fence = true
-            fence = t[1:3]
-            continue
-        end
-        if startswith(t, "<!--")
-            occursin("-->", t) || (in_comment = true)
-            continue
-        end
-        plain[i] = true
-    end
-    boundary(i) = plain[i] && (
-        occursin(r"^#{1,2}\s", lines[i]) ||
-            occursin(r"^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$", lines[i]) ||
-            occursin(r"^<(?:p|div|img|a|br|table|details)\b"i, strip(lines[i]))
-    )
-    kept = String[]
-    inserted = false
-    i = 1
-    while i <= length(lines)
-        if plain[i] && _standard_section_heading(lines[i])
-            j = i + 1
-            while j <= length(lines) && !boundary(j)
-                j += 1
-            end
-            if !inserted
-                append!(kept, split(block, '\n'))
-                push!(kept, "")
-                inserted = true
-            end
-            i = j
-        else
-            push!(kept, String(lines[i]))
-            i += 1
-        end
-    end
-    return join(kept, '\n')
 end
 
 # --- package-owned CITATION.cff ---------------------------------------------
@@ -7161,6 +7076,13 @@ function _apply(
     # markers so a package's own body sections are preserved.
     sections_action = first(
         _apply_standard_sections(target_dir, inputs; org_branding)
+    )
+    sections_action === :unmarked && push!(
+        warnings,
+        "README.md has its own Contributing, Code of conduct or citation " *
+            "section without the `<!-- standard-sections:start -->` marker, " *
+            "so `update` left it alone. Delete those sections to adopt the " *
+            "managed block."
     )
     # CITATION.cff is package-owned and write-once, so a package's real
     # citation metadata is preserved. Unlike LICENSE, `update` seeds it too:
