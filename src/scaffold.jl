@@ -6106,6 +6106,71 @@ function _ensure_ad_env_deps!(target_dir::AbstractString)
     return [rel]
 end
 
+# The `[sources]` line for `name`, written the way Pkg does: the keys of a git
+# pin in a fixed order.
+function _source_line(name::AbstractString, spec::AbstractDict)
+    keys_in_order = ("url", "rev", "subdir")
+    fields = [
+        string(k, " = \"", spec[k], "\"") for k in keys_in_order
+            if haskey(spec, k)
+    ]
+    return string(name, " = {", join(fields, ", "), "}")
+end
+
+# Add `line` to `[section]` of `text`, opening the table when it is missing.
+function _add_to_table(text::AbstractString, section::AbstractString, line)
+    nl = occursin("\r\n", text) ? "\r\n" : "\n"
+    occursin(Regex("(?m)^\\[" * section * "\\]"), text) &&
+        return _add_sorted(text, section, line)
+    return string(rstrip(text), nl, nl, "[", section, "]", nl, line)
+end
+
+# When the docs environment is not in the root workspace (`ad = true` lists
+# only `test`), it no longer reads the root `[sources]`, so a dependency the
+# package pins by git is unregistered there and the docs build cannot resolve
+# it. Each such pin is copied into `docs/Project.toml`, with the `[deps]` entry
+# Pkg requires of a source and the package's own compat bound. Existing entries
+# are kept. The kit's own pin is managed separately. Returns the relative paths
+# rewritten.
+function _mirror_docs_sources!(target_dir::AbstractString)
+    rel = "docs/Project.toml"
+    docs = _dest_path(target_dir, rel)
+    root = joinpath(target_dir, "Project.toml")
+    (isfile(docs) && isfile(root)) || return String[]
+    "docs" in _workspace_projects(root) && return String[]
+    root_toml = Pkg.TOML.tryparse(read(root, String))
+    docs_text = read(docs, String)
+    docs_toml = Pkg.TOML.tryparse(docs_text)
+    root_toml isa AbstractDict || return String[]
+    docs_toml isa AbstractDict || return String[]
+    sources = get(root_toml, "sources", Dict{String, Any}())
+    deps = get(root_toml, "deps", Dict{String, Any}())
+    compat = get(root_toml, "compat", Dict{String, Any}())
+    docs_deps = get(docs_toml, "deps", Dict{String, Any}())
+    docs_sources = get(docs_toml, "sources", Dict{String, Any}())
+    docs_compat = get(docs_toml, "compat", Dict{String, Any}())
+    text = docs_text
+    for name in sort!(collect(keys(sources)))
+        spec = sources[name]
+        spec isa AbstractDict && haskey(spec, "url") || continue
+        (name == KIT_NAME || haskey(docs_sources, name)) && continue
+        haskey(deps, name) || continue
+        if !haskey(docs_deps, name)
+            dep = string(name, " = \"", deps[name], "\"")
+            text = _add_to_table(text, "deps", dep)
+        end
+        text = _add_to_table(text, "sources", _source_line(name, spec))
+        if haskey(compat, name) && !haskey(docs_compat, name)
+            text = _add_to_table(
+                text, "compat", string(name, " = \"", compat[name], "\"")
+            )
+        end
+    end
+    text == docs_text && return String[]
+    write(docs, text)
+    return [rel]
+end
+
 # Raise each known floor in the target's test environments, returning the
 # relative paths rewritten. A bound it cannot read is left for the package.
 function _raise_env_floors!(target_dir::AbstractString)
@@ -7420,6 +7485,7 @@ function _apply(
     for rel in vcat(
             _raise_env_floors!(target_dir), _ensure_ad_env_deps!(target_dir),
             _ensure_kit_sources!(target_dir, _kit_pin()),
+            _mirror_docs_sources!(target_dir),
             _raise_workflow_julia_versions!(target_dir)
         )
         rel in updated || rel in created || push!(updated, rel)
