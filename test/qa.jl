@@ -461,9 +461,7 @@
             mod = Module(:_KitUnionAlias)
             Core.eval(
                 mod, quote
-                    """
-                    A shape that is documented on a Union alias.
-                    """
+                    "A shape that is documented on a Union alias."
                     const ModelShape = Union{Int, Tuple{Int, Int}}
                 end
             )
