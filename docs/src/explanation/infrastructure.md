@@ -184,20 +184,7 @@ The managed `registrability.yaml` caller runs two read-only checks when `Project
   It warns by default.
   Set `fail_on_revdep_break: true` on the caller job to make it fail.
 
-## Keeping a few lines of your own in a managed file
-
-A managed file is re-rendered from the template on every sync, so an edit made by hand is lost.
-When a package needs a few lines the template does not carry, fence them between two marker lines, in the file's own comment syntax:
-
-```yaml
-      # epiaware-local:start
-      - run: echo "a step this package needs"
-      # epiaware-local:end
-```
-
-A sync puts the block back after the line it followed.
-If that line is no longer in the template, the block goes at the end of the file.
-Everything outside the markers stays the template's.
+## A README with its own sections
 
 A README with its own Contributing, Code of conduct or citation sections but no `<!-- standard-sections:start -->` marker is left alone, and `update` warns.
 Delete those sections to adopt the managed block.
