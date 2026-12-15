@@ -199,8 +199,8 @@ A sync puts the block back after the line it followed.
 If that line is no longer in the template, the block goes at the end of the file.
 Everything outside the markers stays the template's.
 
-`update` also takes over a README that has its own Contributing, Code of conduct or citation sections but no `<!-- standard-sections:start -->` marker.
-Those sections are replaced by the managed block, at the place the first of them stood, and the replaced prose stays in git.
+A README with its own Contributing, Code of conduct or citation sections but no `<!-- standard-sections:start -->` marker is left alone, and `update` warns.
+Delete those sections to adopt the managed block.
 
 ## The Julia floor
 
