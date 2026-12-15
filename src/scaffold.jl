@@ -1336,12 +1336,6 @@ into a template:
     block so the reusable's own default (45 min) applies. A package-owned
     `with:` block hand-added to `document.yaml` survives a resync (see
     `_preserve_caller_with_inputs`).
-  - `docs_julia_version` — the Julia version the docs build runs on, written as
-    `julia_version` in the `document.yaml` caller's `with:` block. Default
-    `nothing` renders none, so the reusable's own default (the current release)
-    applies. Set it, for example `"1.12"`, when the docs cannot build on the
-    current release. A committed value survives a resync, and `update` raises
-    one that sits below the package's `[compat] julia` floor.
   - `ad_timeout` — an optional per-backend job timeout in minutes for the
     managed `ad.yaml` caller. Default `nothing`, which passes no
     `timeout_minutes` so the reusable's own cap applies. Set it when a
@@ -1395,9 +1389,6 @@ into a template:
     default (Julia `1`) applies. Survives a resync as above.
     The reusable ref the caller is pinned to must declare a `julia_versions`
     input.
-  - `benchmark_julia_version` — the Julia version the managed benchmark
-    workflows run on (`BENCHMARK_JULIA_VERSION`). Default `"1"`, or the value
-    committed in the workflow.
   - `benchmark_threads` — `JULIA_NUM_THREADS` for the benchmark workflows.
     Default `1`, or the value committed in the workflow.
   - `benchmark_layout` — how the pull request comparison runs.
@@ -1478,8 +1469,6 @@ function scaffold_inputs(
         doi::Union{Nothing, AbstractString} = nothing,
         zenodo_badge::Union{Nothing, AbstractString} = nothing,
         docs_timeout::Union{Nothing, Integer} = nothing,
-        docs_julia_version::Union{Nothing, AbstractString} = nothing,
-        ad_enabled::Bool = true,
         ad_timeout::Union{Nothing, Integer} = nothing,
         downgrade_timeout::Union{Nothing, Integer} = nothing,
         test_timeout::Union{Nothing, Integer} = nothing,
@@ -1498,7 +1487,6 @@ function scaffold_inputs(
         push_branches::Union{
             Nothing, AbstractString, AbstractVector{<:AbstractString},
         } = nothing,
-        benchmark_julia_version::Union{Nothing, AbstractString} = nothing,
         benchmark_threads::Union{Nothing, Integer} = nothing,
         benchmark_layout::Union{Nothing, AbstractString} = nothing,
         benchmark_split::Union{Nothing, AbstractString} = nothing,
@@ -1543,7 +1531,7 @@ function scaffold_inputs(
     end
     kit_dep, kit_compat, ad_test_extra = _kit_env_lines(pkg)
     bench_opts = _benchmark_options(
-        target_dir, benchmark_julia_version, benchmark_threads,
+        target_dir, benchmark_threads,
         benchmark_layout, benchmark_split, benchmark_rounds,
         benchmark_history_tags, benchmark_regression_threshold,
         benchmark_history_tiers, benchmark_history_max_samples
@@ -1568,10 +1556,7 @@ function scaffold_inputs(
         REVIEWER = owner.reviewer, YEAR = string(yr), LICENSE = license,
         DOCS_DEPLOY_URL = docs_deploy_url, DOCS_URL = docs_url,
         DOCS_TIMEOUT_WITH = _docs_timeout_with(
-            docs_timeout; split_deploy = _docs_split_deploy(target_dir),
-            julia_version = docs_julia_version === nothing ?
-                _docs_julia_default(target_dir, ad_enabled, enzyme_pin) :
-                docs_julia_version
+            docs_timeout; split_deploy = _docs_split_deploy(target_dir)
         ),
         AD_TIMEOUT_LINE = _ad_timeout_line(ad_timeout),
         DOWNGRADE_TIMEOUT_LINE = _downgrade_timeout_line(downgrade_timeout),
@@ -1619,7 +1604,6 @@ function scaffold_inputs(
         # function does not know about.
         JULIA_TEST_VERSIONS = _JULIA_TEST_VERSIONS,
         LOGO_INITIAL = _logo_initial(pkg),
-        BENCHMARK_JULIA_VERSION = bench_opts.julia_version,
         BENCHMARK_THREADS = string(bench_opts.threads),
         BENCHMARK_LAYOUT = bench_opts.layout,
         BENCHMARK_SPLIT = bench_opts.split,
@@ -4999,34 +4983,12 @@ function _docs_split_deploy(target_dir::AbstractString)
     return String(something(m.captures[3])) == _seed_ref("documentation.yml")
 end
 
-# The Julia the docs build defaults to. The docs build loads Enzyme through the
-# AD registry, so while `ad.yaml` pins Enzyme reverse to a Julia version
-# (`enzyme_pin`), a package with AD follows it. A `julia_version` the caller
-# already carries stays unless it is the reusable's own default, `'1'`, which
-# is what an older kit left behind. `nothing` leaves the line to the package.
-function _docs_julia_default(target_dir::AbstractString, ad_enabled::Bool, enzyme_pin)
-    ad_enabled && enzyme_pin isa AbstractString || return nothing
-    f = joinpath(target_dir, ".github", "workflows", "document.yaml")
-    if isfile(f)
-        m = match(r"(?m)^      julia_version: '?([^'\s]+)'?\s*$", read(f, String))
-        m !== nothing && String(something(m.captures[1])) != "1" && return nothing
-    end
-    return String(enzyme_pin)
-end
-
 function _docs_timeout_with(
-        docs_timeout::Union{Nothing, Integer}; split_deploy::Bool = false,
-        julia_version::Union{Nothing, AbstractString} = nothing
+        docs_timeout::Union{Nothing, Integer}; split_deploy::Bool = false
     )
     # Build and deploy run as separate jobs, so a cancelled pull request
     # build never interrupts a gh-pages push.
     split = split_deploy ? "      split_deploy: true\n" : ""
-    if julia_version !== nothing
-        occursin(r"^[0-9A-Za-z.+~^<>=-]+$", julia_version) || error(
-            "docs_julia_version $(repr(julia_version)) is not a Julia version spec"
-        )
-        split *= "      julia_version: '" * julia_version * "'\n"
-    end
     head = "    with:\n" * split
     docs_timeout === nothing && return isempty(split) ? "" : head
     docs_timeout > 0 || error(
@@ -5886,7 +5848,7 @@ function _raise_env_floors!(target_dir::AbstractString)
     return changed
 end
 
-# The explicit Julia versions a package's `test.yaml` and `document.yaml` name that sit below the
+# The explicit Julia versions a package's `test.yaml` names that sit below the
 # lowest Julia its `[compat] julia` admits. Such a leg cannot resolve, so it
 # is stale rather than a choice: a package that moves its floor up (1.12 to
 # 1.13, say) would otherwise keep testing and downgrading on the old one until
@@ -5895,10 +5857,7 @@ end
 # `lts` leg is dropped once lts (1.10) is below it; every other entry, such as
 # `"1"` or `"pre"`, is the package's own and stays.
 function _raise_workflow_julia_versions!(target_dir::AbstractString)
-    return vcat(
-        _raise_workflow_file_versions!(target_dir, ".github/workflows/test.yaml"),
-        _raise_workflow_file_versions!(target_dir, ".github/workflows/document.yaml")
-    )
+    return _raise_workflow_file_versions!(target_dir, ".github/workflows/test.yaml")
 end
 
 # Group `i` of a regex match that is known to have taken part in it.
@@ -5960,34 +5919,6 @@ function _raise_workflow_file_versions!(target_dir::AbstractString, rel::Abstrac
     new == old && return String[]
     write(path, new)
     return [rel]
-end
-
-# The benchmark and docs builds load Enzyme through the AD registry, so they hit
-# the same Julia 1.13 reverse-mode crash as the AD job. While the `ad.yaml`
-# pins Enzyme reverse to a Julia version, they follow it: a benchmark workflow
-# still on the previous kit default (`BENCHMARK_JULIA_VERSION: '1'`) is moved
-# to that version, and `docs_julia_version` defaults to it (see
-# `_docs_julia_default`). Any other committed value is the package's own. A package
-# that runs Enzyme reverse unpinned (`ad_enzyme_reverse_julia = false`) has no
-# pin to follow and is left alone. Returns the relative paths rewritten.
-function _follow_enzyme_pin!(target_dir::AbstractString, ad::Bool)
-    ad || return String[]
-    pin = _detect_ad_enzyme_pin(target_dir)
-    pin isa AbstractString || return String[]
-    changed = String[]
-    for name in ("benchmark.yaml", "benchmark-history.yaml", "benchmark-separate.yaml")
-        rel = ".github/workflows/" * name
-        path = _dest_path(target_dir, rel)
-        isfile(path) || continue
-        text = read(path, String)
-        new = replace(
-            text, r"(?m)^(  BENCHMARK_JULIA_VERSION: )'1'$" => SubstitutionString("\\1'" * pin * "'")
-        )
-        new == text && continue
-        write(path, new)
-        push!(changed, rel)
-    end
-    return changed
 end
 
 # --- warnings for a package that pins unregistered dependencies ---------------
@@ -6741,11 +6672,6 @@ end
 # `_detect_benchmark_history_parked` recovers the parked triggers. An explicit
 # keyword wins; with none, the committed value; with no file, the default.
 
-# The Enzyme pin, not the current release: the AD benchmark group loads
-# Enzyme, whose reverse mode segfaults on Julia 1.13
-# (the upstream Enzyme.jl report named at the pin in `_AD_ENZYME_REVERSE_JULIA`), which took the
-# `benchmark-history` job red. A resync keeps a version a package committed.
-const _BENCH_DEFAULT_JULIA = _AD_ENZYME_REVERSE_JULIA
 const _BENCH_DEFAULT_THREADS = 1
 const _BENCH_DEFAULT_ROUNDS = 2
 const _BENCH_DEFAULT_HISTORY_TAGS = 5
@@ -6791,20 +6717,9 @@ function _detect_benchmark_layout(target_dir::AbstractString)
 end
 
 function _benchmark_options(
-        target_dir::AbstractString, julia_version, threads, layout, split,
+        target_dir::AbstractString, threads, layout, split,
         rounds, history_tags, regression_threshold = nothing,
         history_tiers = nothing, max_samples = nothing
-    )
-    ver = something(
-        julia_version,
-        _detect_bench_setting(
-            target_dir, r"(?m)^  BENCHMARK_JULIA_VERSION: '([^'\n]+)'"
-        ),
-        _BENCH_DEFAULT_JULIA
-    )
-    # Written inside single quotes in YAML, so keep it to a version spec.
-    occursin(r"^[0-9A-Za-z.+~^<>=-]+$", ver) || error(
-        "benchmark_julia_version $(repr(ver)) is not a Julia version spec"
     )
     intopt(x, rx, default) = x !== nothing ? Int(x) : something(
             let d = _detect_bench_setting(target_dir, rx)
@@ -6865,7 +6780,7 @@ function _benchmark_options(
         )
     )
     return (
-        julia_version = String(ver), threads = nthreads, rounds = nrounds,
+        threads = nthreads, rounds = nrounds,
         history_tags = ntags, history_tiers = tiers, max_samples = nsamples,
         layout = String(layout), split = String(split),
         regression_threshold = threshold,
@@ -7342,8 +7257,7 @@ function _apply(
     # every sync so an adopter that seeded a looser bound is brought up to it.
     for rel in vcat(
             _raise_env_floors!(target_dir), _ensure_ad_env_deps!(target_dir),
-            _raise_workflow_julia_versions!(target_dir),
-            _follow_enzyme_pin!(target_dir, ad)
+            _raise_workflow_julia_versions!(target_dir)
         )
         rel in updated || rel in created || push!(updated, rel)
     end
@@ -7854,7 +7768,7 @@ function scaffold(
         freshen_reusable_refs::Bool = false, ref_source = nothing,
         kwargs...
     )
-    inputs = scaffold_inputs(target_dir; ad_enabled = ad, kwargs...)
+    inputs = scaffold_inputs(target_dir; kwargs...)
     al = authorship_labels === nothing ?
         _detect_authorship_labels(target_dir) : authorship_labels
     bench = benchmarks === nothing ? _detect_benchmarks(target_dir) : benchmarks
@@ -8009,7 +7923,7 @@ function update(
         freshen_reusable_refs::Bool = false, ref_source = nothing, kwargs...
     )
     ad = ad === nothing ? _detect_ad(target_dir) : ad
-    inputs = scaffold_inputs(target_dir; ad_enabled = ad, kwargs...)
+    inputs = scaffold_inputs(target_dir; kwargs...)
     al = authorship_labels === nothing ?
         _detect_authorship_labels(target_dir) : authorship_labels
     bench = benchmarks === nothing ? _detect_benchmarks(target_dir) : benchmarks
