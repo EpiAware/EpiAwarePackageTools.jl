@@ -847,8 +847,10 @@ const _REUSABLE_SEED_REFS = Dict{String, String}(
         "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
     "docs-preview-cleanup.yml" =>
         "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
+    # `documentation.yml` is ahead of the rest: from dae3e90 the deploy job
+    # is in a per-ref group, so one ref's deploy no longer cancels another's.
     "documentation.yml" =>
-        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
+        "51fe4831af6b9259b6e05789af1d012d29d0c0d5",  # pragma: allowlist secret
     "downgrade.yml" =>
         "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
     # `downstream.yaml` tracked `@main` from its first commit, alone among the
