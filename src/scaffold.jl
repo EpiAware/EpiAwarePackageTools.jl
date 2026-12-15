@@ -3622,15 +3622,9 @@ function _ad_bench_suite(ad::Bool)
         # registry: declare a scenario or a broken pair there, not here.
         using ADFixtures
         import DifferentiationInterface as DI
+        using EpiAwarePackageTools: ad_excluded_scenarios
 
         let grad = BenchmarkGroup()
-            # A declaration is a `Dict` of scenario => reason, or a plain
-            # collection of names.
-            names(x) = x isa AbstractDict ? Set(String.(keys(x))) :
-                Set(String.(x))
-            broken = names(ADFixtures.broken_scenario_names())
-            per_backend = ADFixtures.backend_broken_scenarios()
-            skipped = ADFixtures.backend_skip_scenarios()
             # The benchmark workflows give each backend its own runner and
             # name it here, so the other backends are never prepared.
             only = get(ENV, "BENCHMARK_AD_BACKEND", "")
@@ -3639,11 +3633,7 @@ function _ad_bench_suite(ad::Bool)
             list_only = get(ENV, "BENCHMARK_LIST_ONLY", "") == "true"
             for entry in ADFixtures.backends()
                 isempty(only) || entry.name == only || continue
-                excluded = union(
-                    broken,
-                    names(get(per_backend, entry.name, String[])),
-                    names(get(skipped, entry.name, String[]))
-                )
+                excluded = ad_excluded_scenarios(ADFixtures, entry.name)
                 for scen in ADFixtures.scenarios()
                     scen.name in excluded && continue
                     if list_only
