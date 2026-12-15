@@ -184,6 +184,42 @@
         @test occursin("No benchmark reached it.", clean)
     end
 
+    @testset "a base that failed to run gives a head-only comment" begin
+        using EpiAwarePackageTools.Benchmarks: regressions
+        function saved(path, t)
+            tr = BenchmarkTools.Trial(BenchmarkTools.Parameters())
+            push!(tr, t, 0.0, 0, 0)
+            g = BenchmarkTools.BenchmarkGroup()
+            g["core"] = BenchmarkTools.BenchmarkGroup()
+            g["core"]["op"] = tr
+            BenchmarkTools.save(path, g)
+            return path
+        end
+        dir = mktempdir()
+        pr_f = saved(joinpath(dir, "pr.json"), 200.0)
+        base_f = saved(joinpath(dir, "base.json"), 100.0)
+        # No base file at all: the PR time shows, with the note and no ratio.
+        md = compare_comment(
+            pr_f, nothing; base_failed = ["all"], regression_threshold = 1.2
+        )
+        @test occursin("The base revision failed to run for: all.", md)
+        @test occursin("core / op *(new)*", md)
+        @test occursin("200.0 ns", md)
+        @test occursin("Nothing to compare with.", md)
+        @test !occursin("Counts of benchmarks per bucket", md)
+        @test occursin("The gate was not evaluated", md)
+        @test !occursin("reached it:", md)
+        @test isempty(regressions(pr_f, nothing, 1.2))
+        # With a base, and nothing failed, the comment has no note.
+        ok = compare_comment(pr_f, base_f; regression_threshold = 1.2)
+        @test !occursin("failed to run", ok)
+        @test !occursin("not evaluated", ok)
+        @test occursin("Counts of benchmarks per bucket", ok)
+        # A base that failed for some cells only names them.
+        some = compare_comment(pr_f, base_f; base_failed = ["a", "b"])
+        @test occursin("failed to run for: a, b.", some)
+    end
+
     @testset "run_suite runs and optionally saves" begin
         suite = BenchmarkTools.BenchmarkGroup()
         suite["op"] = @benchmarkable sum($(rand(10)))

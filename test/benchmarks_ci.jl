@@ -80,6 +80,22 @@ end
     wf(dir, name) = joinpath(dir, ".github", "workflows", name)
     rd(dir, name) = read(wf(dir, name), String)
 
+    @testset "a failing base round is tolerated, a failing head is not" begin
+        mktempdir() do dir
+            scaffold(fake_pkg(dir); benchmarks = true)
+            pr = rd(dir, "benchmark.yaml")
+            @test occursin("main-failed-", pr)
+            @test occursin("[ \"\$rev\" = main ] || exit 1", pr)
+            @test occursin("::warning::The base revision failed to run", pr)
+            @test occursin("BENCHMARK_BASE_FAILED", pr)
+            cmp = read(joinpath(dir, "benchmark", "compare.jl"), String)
+            @test occursin("BENCHMARK_BASE_FAILED", cmp)
+            @test occursin("base_file = isempty(base_arg)", cmp)
+            # Only the PR-or-base workflow changes; history is untouched.
+            @test !occursin("main-failed", rd(dir, "benchmark-history.yaml"))
+        end
+    end
+
     @testset "defaults: interleaved, one job, two rounds" begin
         mktempdir() do dir
             scaffold(fake_pkg(dir); benchmarks = true)

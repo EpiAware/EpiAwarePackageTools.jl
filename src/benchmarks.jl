@@ -444,11 +444,16 @@ function _check_threshold(threshold::Real)
     return threshold
 end
 
-function _load_rows(pr_file::AbstractString, base_file::AbstractString)
+# The rows of a comparison. A `nothing` base is one that failed to run: every
+# benchmark is then PR-only.
+function _load_rows(
+        pr_file::AbstractString, base_file::Union{Nothing, AbstractString}
+    )
     BT = _benchmarktools()
     load_group(path) = Base.invokelatest(BT.load, path)[1]
     pr = _index_results(BT, load_group(pr_file))
-    base = _index_results(BT, load_group(base_file))
+    base = base_file === nothing ? empty(pr) :
+        _index_results(BT, load_group(base_file))
     return _build_rows(pr, base)
 end
 
@@ -460,17 +465,19 @@ The benchmarks that regressed between two BenchmarkTools result files.
 Returns `name => ratio` for each benchmark whose PR/base minimum-time ratio is
 at or above `threshold`, worst first. `threshold` is a ratio above 1, so `1.2`
 flags a benchmark 20% or more slower than base. Benchmarks present in only one
-file are never flagged. Names join the key path with `" / "`, as in
+file are never flagged, so a `nothing` `base_file` (a base that failed to run)
+flags none. Names join the key path with `" / "`, as in
 [`compare_comment`](@ref). `BenchmarkTools` must be available.
 """
 function regressions(
-        pr_file::AbstractString, base_file::AbstractString, threshold::Real
+        pr_file::AbstractString, base_file::Union{Nothing, AbstractString},
+        threshold::Real
     )
     _check_threshold(threshold)
     return _regressed(_load_rows(pr_file, base_file), threshold)
 end
 
-function _gate_section(rows, threshold::Real)
+function _gate_section(rows, threshold::Real, base_failed)
     hits = _regressed(rows, threshold)
     io = IOBuffer()
     println(
@@ -485,6 +492,10 @@ function _gate_section(rows, threshold::Real)
             println(io, "- ", name, " (", fmt_ratio(ratio), "×)")
         end
     end
+    isempty(base_failed) || println(
+        io, "\nThe gate was not evaluated for the benchmarks whose base ",
+        "failed to run."
+    )
     return String(take!(io))
 end
 
@@ -559,11 +570,15 @@ end
     compare_comment(pr_file, base_file; ad_prefix = "AD gradients",
         backend_order = String[],
         marker = "<!-- benchmark-comparison -->",
-        regression_threshold = nothing) -> String
+        regression_threshold = nothing, base_failed = String[]) -> String
 
 Compare two BenchmarkTools result files and build a Markdown PR comment.
 
-`pr_file` and `base_file` are paths BenchmarkTools can `load`. The comment
+`pr_file` and `base_file` are paths BenchmarkTools can `load`. `base_file` is
+`nothing` when the base revision failed to run, and `base_failed` names the
+benchmark groups (matrix cells) whose base failed: the comment then opens with
+a note, and those benchmarks show the PR time only, marked *(new)*, with no
+comparison. The comment
 opens with `marker` (so the CI step can find and update its own comment), then
 a bucketed summary table (counts of benchmarks per PR/base time bucket, grouped
 into "Evaluation" plus one row per AD backend), then collapsed per-benchmark
@@ -579,11 +594,12 @@ regression gate section that names the benchmarks [`regressions`](@ref) flags
 at that threshold. `BenchmarkTools` must be available.
 """
 function compare_comment(
-        pr_file::AbstractString, base_file::AbstractString;
+        pr_file::AbstractString, base_file::Union{Nothing, AbstractString};
         ad_prefix::AbstractString = "AD gradients",
         backend_order::AbstractVector{<:AbstractString} = String[],
         marker::AbstractString = "<!-- benchmark-comparison -->",
-        regression_threshold::Union{Nothing, Real} = nothing
+        regression_threshold::Union{Nothing, Real} = nothing,
+        base_failed::AbstractVector{<:AbstractString} = String[]
     )
     regression_threshold === nothing || _check_threshold(regression_threshold)
     rows = _load_rows(pr_file, base_file)
@@ -600,14 +616,23 @@ function compare_comment(
     io = IOBuffer()
     println(io, marker)
     println(io, "## Benchmark comparison vs base\n")
-    println(
-        io,
-        "Minimum time per call. Buckets are **PR time as a % of base, so ",
-        "lower is faster** (🟢 faster, ⚪ within ",
-        round(Int, 100CHANGE_THRESHOLD),
-        "%, 🔴 slower). Counts of benchmarks per bucket:\n"
+    isempty(base_failed) || println(
+        io, "> **The base revision failed to run for: ",
+        join(base_failed, ", "), ".**\n> Those benchmarks show the PR time ",
+        "only, marked *(new)*, and are not compared.\n"
     )
-    print(io, _summary_table(rows, group_of, group_order))
+    if any(r -> !isnan(r.time_ratio), rows)
+        println(
+            io,
+            "Minimum time per call. Buckets are **PR time as a % of base, so ",
+            "lower is faster** (🟢 faster, ⚪ within ",
+            round(Int, 100CHANGE_THRESHOLD),
+            "%, 🔴 slower). Counts of benchmarks per bucket:\n"
+        )
+        print(io, _summary_table(rows, group_of, group_order))
+    else
+        println(io, "Minimum time per call. Nothing to compare with.")
+    end
     println(
         io, "\n<details><summary><b>Evaluation</b> — ", length(eval_rows),
         " benchmarks (by time change)</summary>\n"
@@ -621,7 +646,7 @@ function compare_comment(
     print(io, _render_table(ad_rows))
     println(io, "\n</details>")
     regression_threshold === nothing ||
-        print(io, _gate_section(rows, regression_threshold))
+        print(io, _gate_section(rows, regression_threshold, base_failed))
     return String(take!(io))
 end
 

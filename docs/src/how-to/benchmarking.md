@@ -52,6 +52,11 @@ The kit ships two benchmark workflows that never run on the same event.
 `benchmark.yaml` runs on pull requests that touch `src`, `ext`, `benchmark` or the AD fixtures.
 It posts one comparison comment, and a re-run updates that comment.
 
+A base revision that fails to run, for example with a compiler crash, does not fail the job.
+The check shows a warning, and the comment opens with a note naming the benchmark groups concerned.
+Those groups show the pull request time alone, marked as new, with no comparison and no regression gate.
+A pull request revision that fails still fails the job.
+
 The comparison is informational by default.
 To fail the check on a slow pull request, set a regression threshold.
 
