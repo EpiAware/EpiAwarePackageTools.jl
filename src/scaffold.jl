@@ -3027,12 +3027,7 @@ const _AD_ENV_COMPAT = Dict(
 # The `[compat]` section of a seeded AD environment: the shared AD bounds, the
 # selected backends' bounds and `extra`, sorted by name. Carries its own
 # leading blank line and no trailing newline.
-function _ad_compat_section(
-        bs, extra::Dict{String, String} = Dict{
-            String,
-            String,
-        }()
-    )
+function _ad_compat_section(bs, extra::AbstractDict = Dict{String, String}())
     bounds = merge(_AD_ENV_COMPAT, extra)
     for pkg in _ad_backend_pkg_list(bs)
         haskey(_AD_PKG_COMPAT, pkg) && (bounds[pkg] = _AD_PKG_COMPAT[pkg])
@@ -3899,9 +3894,8 @@ function _ad_benchmarks_config_gap(target_dir::AbstractString, ad::Bool)
                 "\"ad-comparison.md\" => \"# [AD backend comparison](@id ",
                 "ad-comparison)\\n\\n## [Choosing a backend](@id ",
                 "ad-backends)\" to BENCHMARK_STUBS (a docs_config.jl that ",
-                "predates the AD comparison page has neither const yet -- " *
-                    "add " *
-                    "both)."
+                "predates the AD comparison page has neither const yet -- ",
+                "add both)."
             )
         )
     end
