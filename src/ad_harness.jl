@@ -569,32 +569,13 @@ end
 
 Print backend `name`'s open failures, one line each with its cause, and append
 them to the GitHub Actions job summary when `GITHUB_STEP_SUMMARY` is set, so a
-gap is visible in the CI output rather than only as a broken-test count. An
-Enzyme reverse backend that the workflow pins to an older Julia reports that pin
-too (read from `ad.yaml` at or above `start`), so the pin cannot hide anything.
+gap is visible in the CI output rather than only as a broken-test count.
 Does nothing when the backend has none. Returns the number of open failures.
 """
 function report_ad_open_failures(
-        reg, name::AbstractString; io::IO = stderr,
-        start::AbstractString = pwd()
+        reg, name::AbstractString; io::IO = stderr
     )
     fails = collect(ad_open_failures(reg, name))
-    # A backend held on an older Julia by the workflow is a gap that must show.
-    is_enzyme_reverse = occursin(r"(?i)enzyme.*reverse", name)
-    pin = is_enzyme_reverse ? _workflow_enzyme_pin(start) : nothing
-    if pin !== nothing
-        push!(
-            fails,
-            (;
-                backend = String(name), scenario = "(all scenarios)",
-                kind = :julia_pin,
-                reason = "$name is not run on the newest Julia: pinned to " *
-                    "$pin in ad.yaml. Set `ad_enzyme_reverse_julia = false` " *
-                    "once the package marks what Enzyme should not trace " *
-                    "as inactive.",
-            )
-        )
-    end
     isempty(fails) && return 0
     println(io, "AD open failures on ", name, ": ", length(fails))
     for f in fails
@@ -621,25 +602,6 @@ function report_ad_open_failures(
         end
     end
     return length(fails)
-end
-
-# The Julia the managed `ad.yaml` pins its Enzyme reverse job to, read from the
-# nearest `.github/workflows/ad.yaml` at or above `start`; `nothing` when there
-# is none, or the package runs Enzyme reverse unpinned.
-function _workflow_enzyme_pin(start::AbstractString)
-    dir = abspath(start)
-    while true
-        f = joinpath(dir, ".github", "workflows", "ad.yaml")
-        if isfile(f)
-            text = read(f, String)
-            m = match(_ENZYME_PIN_RE, text)
-            return m === nothing ? nothing : String(something(m.captures[1]))
-        end
-        parent = dirname(dir)
-        parent == dir && return nothing
-        dir = parent
-    end
-    return
 end
 
 # A table cell: pipes escaped and line breaks folded, so a reason cannot break

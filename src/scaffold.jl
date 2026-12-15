@@ -1399,12 +1399,6 @@ into a template:
     renders nothing, leaving the thread count unset. Survives a resync as above.
     The reusable ref the caller is pinned to must declare a `julia_threads`
     input.
-  - `ad_enzyme_reverse_julia` — the Julia the Enzyme reverse backends run on in
-    `ad.yaml`: the default `1.12`, a version string, or `false` to run them with
-    every other backend on the newest Julia. Enzyme reverse can segfault on
-    Julia 1.13 until a package marks the quantities Enzyme should not trace as
-    inactive, so a package that has done that sets `false`. Survives a resync as
-    above (an unpinned choice is recorded as a comment in `ad.yaml`).
   - `ad_julia_versions` — an optional list of Julia versions for the managed
     `ad.yaml` caller, as a vector of strings or a single string, for example
     `["1", "lts"]`. Each backend then runs on each version, with coverage
@@ -1506,7 +1500,6 @@ function scaffold_inputs(
         ad_julia_versions::Union{
             Nothing, AbstractString, AbstractVector{<:AbstractString},
         } = nothing,
-        ad_enzyme_reverse_julia::Union{Nothing, Bool, AbstractString} = nothing,
         benchmark_threads::Union{Nothing, Integer} = nothing,
         benchmark_layout::Union{Nothing, AbstractString} = nothing,
         benchmark_split::Union{Nothing, AbstractString} = nothing,
@@ -1571,7 +1564,6 @@ function scaffold_inputs(
         ad_shards === nothing ? _detect_ad_shards(target_dir) : ad_shards,
         ad_bs; explicit = ad_shards !== nothing
     )
-    enzyme_pin = _resolve_ad_enzyme_pin(target_dir, ad_enzyme_reverse_julia)
     ad_build_count = string(
         1 + sum(get(ad_shard_map, b.tag, 1) for b in ad_bs)
     )
@@ -1597,16 +1589,13 @@ function scaffold_inputs(
         DOI = resolved_doi, ZENODO_BADGE = resolved_zenodo,
         TUTORIALS_SUBDIR = tutorials_subdir, AD_BUILD_COUNT = ad_build_count,
         AD_CODECOV_FLAGS = _ad_codecov_flags(target_dir, ad_bs),
-        AD_BACKENDS_JSON = _ad_backends_json(
-            _ad_main_backends(ad_bs, enzyme_pin)
-        ),
+        AD_BACKENDS_JSON = _ad_backends_json(_ad_main_backends(ad_bs)),
         AD_ENZYME_JOB = _ad_enzyme_job(
             ad_bs,
             string(
                 _ad_shards_line(ad_shard_map), _ad_timeout_line(ad_timeout),
                 _julia_threads_line(ad_julia_threads)
-            ),
-            enzyme_pin
+            )
         ),
         AD_BACKEND_PACKAGES = _ad_backend_packages(ad_bs),
         AD_BACKEND_DEPS = _ad_backend_deps(ad_bs),
@@ -2949,88 +2938,41 @@ function _ad_backends_json(bs = _ad_default_backends())
     return "[" * join(entries, ",") * "]"
 end
 
-# The Julia version the Enzyme reverse backends run on by default. Enzyme's
-# reverse-mode compilation can segfault in LLVM 20 (`ADCEPass`) on Julia 1.13,
-# which ships it; Julia 1.12 is unaffected. The cause in a package is usually
-# Enzyme tracing something it should treat as inactive (primal-only quadrature
-# hyperparameters, or a `const` array folded into a kernel), so a package that
-# has fixed it sets `ad_enzyme_reverse_julia = false` and runs on the newest
-# Julia with every other backend. Only the reverse backends move while pinned,
-# so forward mode and every other backend always test the current release.
+# The Julia version the Enzyme reverse backends run on. Enzyme's reverse-mode
+# compilation can segfault in LLVM 20 (`ADCEPass`) on Julia 1.13, which ships
+# it; Julia 1.12 is unaffected. The cause in a package is usually Enzyme
+# tracing something it should treat as inactive (primal-only quadrature
+# hyperparameters, or a `const` array folded into a kernel). Only the reverse
+# backends move, so forward mode and every other backend test the current
+# release.
 const _AD_ENZYME_REVERSE_JULIA = "1.12"
-
-# The `julia-version` of the `ad-enzyme-reverse` job in `ad.yaml`, shared with
-# the AD open-failure report.
-const _ENZYME_PIN_RE =
-    r"(?s)\n  ad-enzyme-reverse:\n.*?julia-version: *['\"]?([^'\"\s]+)['\"]?"
-
-# The comment that records an unpinned choice in `ad.yaml`, so a resync keeps
-# it.
-const _AD_ENZYME_UNPINNED_NOTE = string(
-    "# ad_enzyme_reverse_julia = false: Enzyme reverse runs on the same Julia ",
-    "as the other backends."
-)
-
-# The pin a target keeps: its committed `ad-enzyme-reverse` job's
-# `julia-version`, `false` when it recorded that it runs unpinned, else
-# `nothing` (the default pin applies).
-function _detect_ad_enzyme_pin(target_dir::AbstractString)
-    f = joinpath(target_dir, ".github", "workflows", "ad.yaml")
-    isfile(f) || return nothing
-    text = read(f, String)
-    occursin(_AD_ENZYME_UNPINNED_NOTE, text) && return false
-    m = match(_ENZYME_PIN_RE, text)
-    return m === nothing ? nothing : String(something(m.captures[1]))
-end
-
-# The pin to render: an explicit keyword wins (`false` for none, `true` for the
-# default), then what the target recorded, then the default. `nothing` is no
-# pin.
-function _resolve_ad_enzyme_pin(target_dir::AbstractString, given)
-    pin = given === nothing ? _detect_ad_enzyme_pin(target_dir) : given
-    pin === nothing && return _AD_ENZYME_REVERSE_JULIA
-    pin === true && return _AD_ENZYME_REVERSE_JULIA
-    pin === false && return nothing
-    version = String(pin)
-    occursin(r"^[0-9][0-9A-Za-z.+~^<>=-]*$", version) || error(
-        "ad_enzyme_reverse_julia $(repr(version)) is not a Julia version spec"
-    )
-    return version
-end
 
 _ad_enzyme_reverse(b) = startswith(b.tag, "enzyme_reverse")
 
-# The backends the `ad` job keeps: all of them, less the pinned ones that
-# `_ad_enzyme_job` moves to a job of their own (none when unpinned).
-function _ad_main_backends(bs, pin)
-    pin === nothing && return bs
-    return [b for b in bs if !_ad_enzyme_reverse(b)]
-end
+# The backends the `ad` job keeps: all of them, less the Enzyme reverse ones
+# that `_ad_enzyme_job` moves to a job of their own.
+_ad_main_backends(bs) = [b for b in bs if !_ad_enzyme_reverse(b)]
 
 # The AD caller jobs after the first (`ad`): one more reusable call for the
-# pinned Enzyme reverse backends, empty when none is selected. The reusable
-# takes one Julia version per call, so a per-backend version is a second job.
-# Built with the seed ref, which `_preserve_reusable_refs` overwrites with the
+# Enzyme reverse backends, empty when none is selected. The reusable takes one
+# Julia version per call, so a per-backend version is a second job. Built with
+# the seed ref, which `_preserve_reusable_refs` overwrites with the
 # destination's Dependabot-bumped ref, like the `downgrade-compat` job.
-# Unpinned, it is only the note that records the choice (when Enzyme reverse is
-# selected).
-function _ad_enzyme_job(bs, extra_lines::AbstractString, pin)
+function _ad_enzyme_job(bs, extra_lines::AbstractString)
     pinned = [b for b in bs if _ad_enzyme_reverse(b)]
     isempty(pinned) && return ""
-    pin === nothing && return string("\n\n  ", _AD_ENZYME_UNPINNED_NOTE)
     return string(
         "\n\n  # Enzyme reverse can segfault on Julia 1.13 (LLVM 20 ADCE) ",
         "until a\n",
         "  # package marks the quantities Enzyme should not trace as ",
         "inactive.\n",
-        "  # Set `ad_enzyme_reverse_julia = false` once this package has.\n",
         "  ad-enzyme-reverse:\n",
         "    uses: ", WORKFLOWS_ORG, "/.github/.github/workflows/ad.yml@",
         _seed_ref("ad.yml"), "\n",
         "    with:\n",
         "      backends: '", _ad_backends_json(pinned), "'\n",
         extra_lines,
-        "      julia-version: '", pin, "'\n",
+        "      julia-version: '", _AD_ENZYME_REVERSE_JULIA, "'\n",
         "    secrets:\n",
         "      CODECOV_TOKEN: \${{ secrets.CODECOV_TOKEN }}"
     )
@@ -3538,15 +3480,9 @@ function _ad_bench_suite(ad::Bool)
         # registry: declare a scenario or a broken pair there, not here.
         using ADFixtures
         import DifferentiationInterface as DI
+        using EpiAwarePackageTools: ad_excluded_scenarios
 
         let grad = BenchmarkGroup()
-            # A declaration is a `Dict` of scenario => reason, or a plain
-            # collection of names.
-            names(x) = x isa AbstractDict ? Set(String.(keys(x))) :
-                Set(String.(x))
-            broken = names(ADFixtures.broken_scenario_names())
-            per_backend = ADFixtures.backend_broken_scenarios()
-            skipped = ADFixtures.backend_skip_scenarios()
             # The benchmark workflows give each backend its own runner and
             # name it here, so the other backends are never prepared.
             only = get(ENV, "BENCHMARK_AD_BACKEND", "")
@@ -3555,11 +3491,7 @@ function _ad_bench_suite(ad::Bool)
             list_only = get(ENV, "BENCHMARK_LIST_ONLY", "") == "true"
             for entry in ADFixtures.backends()
                 isempty(only) || entry.name == only || continue
-                excluded = union(
-                    broken,
-                    names(get(per_backend, entry.name, String[])),
-                    names(get(skipped, entry.name, String[]))
-                )
+                excluded = ad_excluded_scenarios(ADFixtures, entry.name)
                 for scen in ADFixtures.scenarios()
                     scen.name in excluded && continue
                     if list_only
@@ -5551,9 +5483,9 @@ function _render_standard_sections(
         "formatted with [Runic](https://github.com/fredrikekre/Runic.jl).\n\n",
         "## How to cite\n\n",
         "If you use ", pkg, " in your work, please cite it. Citation metadata ",
-        "lives in [`CITATION.cff`](https://github.com/", repo,
-        "/blob/main/CITATION.cff), which GitHub renders as a ",
-        "\"Cite this repository\" button on the repository page.\n",
+        "lives in `CITATION.cff` in the repository root, which GitHub renders ",
+        "as a \"Cite this repository\" button on the [repository page]",
+        "(https://github.com/", repo, ").\n",
         doi_line,
         "\n",
         "## Code of conduct\n\n",
@@ -5581,9 +5513,9 @@ Inject or refresh the managed README standard-sections block.
 
 Returns `(action, changed)` where action is `:refreshed` (markers present),
 `:injected` (appended to a README carrying none of these sections yet),
-`:migrated` (a marker-less README's own Contributing / Code of conduct /
-citation sections replaced by the block), or `:skipped` (no README or missing
-inputs). As in `_apply_badges`, only the marked region is rewritten.
+`:unmarked` (a marker-less README with its own Contributing / Code of conduct /
+citation sections, left alone), or `:skipped` (no README or missing inputs). As
+in `_apply_badges`, only the marked region is rewritten.
 """
 function _apply_standard_sections(
         target_dir::AbstractString, inputs::NamedTuple;
@@ -5612,96 +5544,11 @@ function _apply_standard_sections(
         return (:refreshed, true)
     end
     # No markers. A README with none of these sections gets the block appended;
-    # one with its own Contributing / Code of conduct / citation sections has
-    # them replaced by the block, at the place the first of them stood, so the
-    # standard is applied rather than skipped. The replaced prose is in git.
-    if _has_managed_section_heading(text)
-        migrated = _replace_standard_sections(text, block)
-        migrated == text && return (:skipped, false)
-        write(readme, migrated)
-        return (:migrated, true)
-    end
+    # one with its own is left alone, for `update` to warn about.
+    _has_managed_section_heading(text) && return (:unmarked, false)
     endswith(text, "\n") || (text *= "\n")
     write(readme, text * "\n" * block * "\n")
     return (:injected, true)
-end
-
-# The whole titles of the sections the managed block replaces. Whole titles
-# only: a heading such as "Supporting functions" is not one of them.
-const _STANDARD_SECTION_TITLES = (
-    "contributing", "code of conduct", "how to cite", "citation", "citing",
-    "supporting and citing", "citing and supporting", "cite",
-    "citing this package", "how to cite this package", "supporting",
-)
-
-# Whether a line is the `##` heading of one of the standard sections.
-function _standard_section_heading(line::AbstractString)
-    m = match(r"^##\s+(.+?)\s*#*\s*$", line)
-    m === nothing && return false
-    heading = String(something(m.captures[1]))
-    title = lowercase(strip(replace(heading, r"[*_`]" => "")))
-    return title in _STANDARD_SECTION_TITLES
-end
-
-# `text` with each `##` Contributing / Code of conduct / citation section
-# removed and `block` put where the first of them was; `text` itself when it has
-# none. A section runs from its heading to the next heading of level one or
-# two, a horizontal rule, or an HTML block, so a footer after it is kept. Fenced
-# code (backticks or tildes) and HTML comments are never read as headings.
-function _replace_standard_sections(text::AbstractString, block::AbstractString)
-    lines = split(String(text), '\n')
-    # Mark the lines that are headings and the lines that end a section.
-    in_fence = false
-    fence = ""
-    in_comment = false
-    plain = falses(length(lines))
-    for (i, line) in enumerate(lines)
-        t = strip(line)
-        if in_comment
-            occursin("-->", t) && (in_comment = false)
-            continue
-        end
-        if in_fence
-            startswith(t, fence) && (in_fence = false)
-            continue
-        end
-        if startswith(t, "```") || startswith(t, "~~~")
-            in_fence = true
-            fence = t[1:3]
-            continue
-        end
-        if startswith(t, "<!--")
-            occursin("-->", t) || (in_comment = true)
-            continue
-        end
-        plain[i] = true
-    end
-    boundary(i) = plain[i] && (
-        occursin(r"^#{1,2}\s", lines[i]) ||
-            occursin(r"^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$", lines[i]) ||
-            occursin(r"^<(?:p|div|img|a|br|table|details)\b"i, strip(lines[i]))
-    )
-    kept = String[]
-    inserted = false
-    i = 1
-    while i <= length(lines)
-        if plain[i] && _standard_section_heading(lines[i])
-            j = i + 1
-            while j <= length(lines) && !boundary(j)
-                j += 1
-            end
-            if !inserted
-                append!(kept, split(block, '\n'))
-                push!(kept, "")
-                inserted = true
-            end
-            i = j
-        else
-            push!(kept, String(lines[i]))
-            i += 1
-        end
-    end
-    return join(kept, '\n')
 end
 
 # --- package-owned CITATION.cff ---------------------------------------------
@@ -6743,9 +6590,9 @@ resolve whatever a registry carries, or fail to resolve at all. That package
 keeps the floor. Every other package does not, because the standard itself no
 longer pins anything by git.
 
-The kit's own name is skipped: a leftover git pin on `EpiAwarePackageTools` is
-the thing `_kit_git_pin_gap` asks the package to remove, not a reason to
-hold it at the floor.
+The kit's own name is skipped: the pin on `EpiAwarePackageTools` is the kit's
+to manage (see `_ensure_kit_sources!`), not a reason to hold the package at
+the floor.
 """
 function _detect_unregistered_sources(target_dir::AbstractString)
     # A value the package committed in `template-sync.yaml` is kept, so a bare
@@ -6763,90 +6610,45 @@ function _detect_unregistered_sources(target_dir::AbstractString)
     return false
 end
 
-# `text` with the kit's `[sources]` entry set to `entry`: the existing line
-# replaced, or the entry added to the table, or a new table after the rest.
-function _with_kit_source(text::AbstractString, entry::AbstractString)
-    nl = occursin("\r\n", text) ? "\r\n" : "\n"
-    lines = split(text, nl)
-    start = findfirst(l -> startswith(l, "[sources]"), lines)
-    start === nothing &&
-        return string(rstrip(text), nl, nl, "[sources]", nl, entry, nl)
-    stop = something(
-        findnext(l -> startswith(l, "["), lines, start + 1), length(lines) + 1
-    )
-    at = findnext(l -> startswith(l, KIT_NAME * " ="), lines, start + 1)
-    if at !== nothing && at < stop
-        lines[at] = entry
-        return join(lines, nl)
-    end
-    return _add_sorted(text, "sources", entry)
+# Edit a Project.toml as data: parse it, apply `edit!` to the table and write it
+# back with Pkg's own layout, only when the edit changed something. Returns
+# whether the file was written.
+function _edit_project!(edit!, path::AbstractString)
+    isfile(path) || return false
+    old = Pkg.TOML.tryparse(read(path, String))
+    old isa AbstractDict || return false
+    new = deepcopy(old)
+    edit!(new)
+    new == old && return false
+    Pkg.Types.write_project(new, path)
+    return true
 end
 
-# Pin the kit by git `[sources]` in each managed environment that depends on it,
-# while it is not in General (see `_kit_pin`). Returns the files changed.
+# Set the kit's git `[sources]` pin in each managed environment that depends on
+# it while it is not in General (see `_kit_pin`), and drop the pin once it is.
+# A path source is the kit's own environments reaching itself, and is kept.
+# Returns the files changed.
 function _ensure_kit_sources!(target_dir::AbstractString, pin)
-    pin === nothing && return String[]
-    # The kit's own environments reach it by path.
-    root = joinpath(target_dir, "Project.toml")
-    isfile(root) && get(Pkg.TOML.parsefile(root), "name", "") == KIT_NAME &&
-        return String[]
-    entry = string(
-        KIT_NAME, " = {url = \"", pin.url, "\", rev = \"", pin.rev, "\"}"
-    )
     changed = String[]
     for rel in _SOURCES_ENVS
         rel == "Project.toml" && continue
-        path = _dest_path(target_dir, rel)
-        isfile(path) || continue
-        text = read(path, String)
-        parsed = Pkg.TOML.tryparse(text)
-        parsed isa AbstractDict || continue
-        deps = get(parsed, "deps", Dict{String, Any}())
-        haskey(deps, KIT_NAME) || continue
-        new = _with_kit_source(text, entry)
-        new == text && continue
-        write(path, new)
-        push!(changed, rel)
+        edited = _edit_project!(_dest_path(target_dir, rel)) do project
+            haskey(get(project, "deps", Dict{String, Any}()), KIT_NAME) ||
+                return nothing
+            sources = get!(project, "sources", Dict{String, Any}())
+            spec = get(sources, KIT_NAME, nothing)
+            spec isa AbstractDict && !haskey(spec, "url") && return nothing
+            if pin === nothing
+                delete!(sources, KIT_NAME)
+            else
+                sources[KIT_NAME] = Dict("url" => pin.url, "rev" => pin.rev)
+            end
+            isempty(sources) && delete!(project, "sources")
+            return nothing
+        end
+        edited && push!(changed, rel)
     end
     return changed
-end
-
-@doc raw"""
-    _kit_git_pin_gap(target_dir)
-
-The warning for a package still pinning EpiAwarePackageTools by git
-`[sources]`, or `nothing` when none does.
-
-The kit is registered in General, so a managed environment depends on the
-released version through `[compat]`. Until a version is registered, the
-managed environments pin it by git instead (see `_kit_pin`), and nothing is
-reported. A leftover git pin resolves an unreleased
-`main` instead, drags the environment onto the Julia 1.11 floor `[sources]`
-needs, and blocks the package's own registration — a registrable repo cannot
-reference an unreleased GitHub package from any TOML.
-
-Run after the templates are applied, so the managed `test/jet/Project.toml` has
-already been fixed by the sync and is not reported. What remains is
-package-owned (`test/Project.toml`, `test/ad`, `docs`, `benchmark`) or carries
-an ownership marker, which `update` will not rewrite — hence a warning rather
-than a silent fix.
-"""
-function _kit_git_pin_gap(target_dir::AbstractString)
-    _kit_pin() === nothing || return nothing
-    pinned = String[
-        rel for rel in _SOURCES_ENVS
-            if KIT_NAME in _git_source_names(_dest_path(target_dir, rel))
-    ]
-    isempty(pinned) && return nothing
-    return string(
-        KIT_NAME, " is pinned by git `[sources]` in ", join(pinned, ", "),
-        ", but it is registered in the General registry. `update` cannot ",
-        "rewrite these files — they are package-owned. Drop the `[sources]` ",
-        "entry and depend on the release instead, adding `", KIT_NAME,
-        " = \"", KIT_COMPAT, "\"` under `[compat]`. A git pin resolves an ",
-        "unreleased `main`, needs Julia 1.11 (where `[sources]` starts being ",
-        "honoured), and blocks this package's own registration."
-    )
 end
 
 # --- benchmark workflow options ---------------------------
@@ -7201,6 +7003,13 @@ function _apply(
     sections_action = first(
         _apply_standard_sections(target_dir, inputs; org_branding)
     )
+    sections_action === :unmarked && push!(
+        warnings,
+        "README.md has its own Contributing, Code of conduct or citation " *
+            "section without the `<!-- standard-sections:start -->` marker, " *
+            "so `update` left it alone. Delete those sections to adopt the " *
+            "managed block."
+    )
     # CITATION.cff is package-owned and write-once, so a package's real
     # citation metadata is preserved. Unlike LICENSE, `update` seeds it too:
     # the managed "How to cite" section links to it on every sync, so an
@@ -7338,10 +7147,6 @@ function _push_package_gaps!(
     # The downgrade job cannot honour a pin.
     unregistered_sources && downgrade_compat &&
         push!(warnings, _DOWNGRADE_SKIPPED_WARNING)
-    # A leftover git `[sources]` pin on the kit itself, now that the kit is
-    # registered. The managed jet env is already fixed, so anything left is
-    # package-owned and only the package can drop it.
-    _push_gap!(warnings, _kit_git_pin_gap(target_dir))
     # A package-owned `docs/docs_config.jl` may predate the `ad-comparison.jl`
     # split, and a bespoke `docs/pages.jl` may lack the "Benchmarks" entry.
     _push_gap!(warnings, _ad_benchmarks_config_gap(target_dir, ad))
