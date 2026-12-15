@@ -46,8 +46,9 @@ end
 # Every package extension whose trigger packages are in this environment loads.
 # A failed extension logs a warning when its triggers load and the package falls
 # back to its generic path, which the gradient tests alone can pass, so this
-# checks the load itself. Runs once, in the first backend's job.
-@testitem "AD extensions load" tags = [:{{AD_FIRST_BACKEND_TAG}}] begin
+# checks the load itself. It belongs to no backend, so `runtests.jl` runs it in
+# the first backend's job.
+@testitem "AD extensions load" tags = [:ad_extensions] begin
     using EpiAwarePackageTools
     using {{PACKAGE}}
     EpiAwarePackageTools.test_extensions_load({{PACKAGE}})
