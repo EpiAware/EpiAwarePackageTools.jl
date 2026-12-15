@@ -4,7 +4,7 @@
 # scenarios and marks the rest broken. Scenarios stay package-owned; the
 # harness talks to them only through the `ADRegistry` contract below.
 
-"""
+@doc raw"""
     ADRegistry
 
 The contract a package's AD-fixture module must satisfy to drive the harness.
@@ -228,7 +228,7 @@ function _deal_ad_items(items, k::Integer, n::Integer)
     return Set(vcat(self, _shard_items(rest, k, n)))
 end
 
-"""
+@doc raw"""
     ad_shard_filter(dir, wanted = _ -> true; env = ENV)
 
 A TestItemRunner `filter` predicate that keeps this shard's part of the AD test
@@ -331,7 +331,7 @@ _entry_reasons(x) = Dict{String, String}(String(k) => "" for k in x)
 
 _entry(reg, name) = only(filter(e -> e.name == name, _backends(reg)))
 
-"""
+@doc raw"""
     DEFAULT_GRADIENT_RTOL
 
 Default relative tolerance for an AD gradient against its ForwardDiff
@@ -340,7 +340,7 @@ margin while still catching a wrong coordinate.
 """
 const DEFAULT_GRADIENT_RTOL = 1.0e-6
 
-"""
+@doc raw"""
     DEFAULT_GRADIENT_ATOL
 
 Default absolute tolerance for an AD gradient against its reference.
@@ -363,7 +363,7 @@ function _gradient_tolerance(reg, name, rtol, atol)
     )
 end
 
-"""
+@doc raw"""
     check_broken(scenarios_list, backend; rtol = 1e-6, atol = 1e-6,
         strict = false, label = "")
 
@@ -442,7 +442,7 @@ function _split_shard_scenarios(reg, name::AbstractString, all_scenarios)
     return filter(!is_broken, runnable), filter(is_broken, runnable)
 end
 
-"""
+@doc raw"""
     test_working_backend(reg, name; rtol = nothing, atol = nothing,
         scenario_intact = false)
 
@@ -522,7 +522,7 @@ end
 
 # --- open failures: every broken or skipped entry, with its cause ------------
 
-"""
+@doc raw"""
     ad_open_failures(reg, name = nothing)
 
 The open failures a registry declares: one `(; backend, scenario, kind, reason)`
@@ -575,7 +575,7 @@ function ad_open_failures(reg, name::Union{Nothing, AbstractString} = nothing)
     return out
 end
 
-"""
+@doc raw"""
     report_ad_open_failures(reg, name; io = stderr)
 
 Print backend `name`'s open failures, one line each with its cause, and append
@@ -663,7 +663,7 @@ end
 # registry exercised twice (single and double precision, say) reports once.
 const _REPORTED_AD = Set{Tuple{UInt, String}}()
 
-"""
+@doc raw"""
     test_ad_broken_reasons(reg)
 
 Assert every broken or skipped entry in the registry states why, and names a
@@ -743,7 +743,7 @@ function _fd_gradient(scen)
     )
 end
 
-"""
+@doc raw"""
     test_reference_gradients(reg; max_dim = 20, rtol = 1e-4, atol = 1e-6,
         skip = (), scenario_kwargs = (;))
 
@@ -806,7 +806,7 @@ function test_reference_gradients(
     end
 end
 
-"""
+@doc raw"""
     ad_backend_support_table(reg; scenario_kwargs = (;)) -> String
 
 Render a Markdown table summarising, per registry backend, how many of the
@@ -866,7 +866,7 @@ function ad_backend_support_table(reg; scenario_kwargs = (;))
     return join(lines, "\n")
 end
 
-"""
+@doc raw"""
     ad_excluded_scenarios(reg, name)
 
 The scenario names backend `name` does not run: those declared broken on every
@@ -878,7 +878,7 @@ function ad_excluded_scenarios(reg, name::AbstractString)
     return Set{String}(f.scenario for f in fails if f.kind in (:broken, :skip))
 end
 
-"""
+@doc raw"""
     test_partial_backend(reg, name; rtol = nothing, atol = nothing)
 
 Test a partially-supported backend by running every scenario through
@@ -902,7 +902,7 @@ function test_partial_backend(
     return nothing
 end
 
-"""
+@doc raw"""
     run_selected(reg; backends = String[], scenarios = String[],
         rtol = nothing, atol = nothing, scenario_kwargs = (;), verbose = true)
 

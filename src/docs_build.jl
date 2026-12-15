@@ -8,7 +8,7 @@
 # dependencies; a caller only needs them in its `docs` environment. Calls into
 # the loaded modules go through `invokelatest` (newer world age).
 
-"""
+@doc raw"""
     EpiAwarePackageTools.DocsBuild
 
 Generic documentation-build machinery shared across EpiAware packages.
@@ -221,7 +221,7 @@ function _vitepress_patchable(version::Union{Nothing, VersionNumber})
     return false
 end
 
-"""
+@doc raw"""
     _guard_empty_anchors()
 
 Make the DocumenterVitepress inventory writer warn-and-skip (rather than abort)
@@ -307,7 +307,7 @@ function _strip_line_comments_outside_code_spans(line::AbstractString, in_commen
     return String(take!(out)), in_comment
 end
 
-"""
+@doc raw"""
     build_index(; readme, dest, repo, execute=true,
                 rewrites=Pair{String,String}[], strip_sections=String[])
 
@@ -430,7 +430,7 @@ function _github_token()
     return nothing
 end
 
-"""
+@doc raw"""
     _fetch_releases(repo; limit, token, api)
 
 The `repo`'s published releases, newest first, or `nothing` on failure.
@@ -671,7 +671,7 @@ The works cited in these pages.
 ```
 """
 
-"""
+@doc raw"""
     build_references_page(; bib, dest)
 
 Write the bibliography page `dest` when the package has the BibTeX file
@@ -693,7 +693,7 @@ function build_references_page(; bib::AbstractString, dest::AbstractString)
     return true
 end
 
-"""
+@doc """
     build_release_notes(; repo, header_file, dest, fetch=true,
                         limit=$(_RELEASE_NOTES_COUNT), releases=nothing)
 
@@ -753,7 +753,7 @@ end
 
 # ---- benchmark history page -----------------------------------------------
 
-"""
+@doc raw"""
     _embed_benchmark_history(io, repo, project_root; fetch = true,
                              history_suites = String[], history_commits = 5,
                              history_regression_threshold = 1.1,
@@ -1568,7 +1568,7 @@ function _read_seed(file::AbstractString, default::AbstractString)
     return _strip_seed_comment(rstrip(read(file, String)))
 end
 
-"""
+@doc raw"""
     build_benchmark_page(; dest, repo, package, prose_file, embed_history=true,
                          project_root=dirname(dirname(dirname(dirname(dest)))),
                          notes_file=joinpath(dirname(dirname(dirname(dest))),
@@ -1679,7 +1679,7 @@ function _is_documented(mod::Module, sym::Symbol)
     return haskey(Base.Docs.meta(b.mod), b)
 end
 
-"""
+@doc raw"""
     api_bindings(mod) -> (public, private)
 
 The bindings `mod` documents, split into public and private symbol vectors.
@@ -1731,7 +1731,7 @@ function _within(m::Module, root::Module)
     return
 end
 
-"""
+@doc raw"""
     api_owning_modules(mod) -> Set{Module}
 
 The external *owning* modules of the re-exported docstrings `mod` documents —
@@ -1880,7 +1880,7 @@ function _write_api_page(
     return path
 end
 
-"""
+@doc raw"""
     build_api_pages(mod, lib_dir)
 
 Write `lib/public.md` and `lib/internals.md` under `lib_dir` from `mod`'s
@@ -1974,7 +1974,7 @@ function _extra_remote(Documenter, value)
     return (remote, "main")
 end
 
-"""
+@doc raw"""
     api_remotes(mods; extra_remotes = Dict()) -> Dict{String, Any}
 
 Documenter `remotes` entries for the owning modules `mods` — a
@@ -2952,7 +2952,7 @@ function _collect_llms_sections(pages)
     return sections
 end
 
-"""
+@doc raw"""
     build_llms_txt(mod; pages, src_dir, dest_dir, repo, deploy_url = nothing,
                    base = "", built_md_dir = nothing,
                    max_api_summaries = 40)
@@ -3426,7 +3426,7 @@ function _check_index_not_truncated(
     return nothing
 end
 
-"""
+@doc raw"""
     build_docs(mod; repo, authors, pages, deploy_url=nothing,
                skip_notebooks=false, tutorials_subdir, light_tutorials=[],
                heavy_tutorials=[], tutorial_stubs=[], force_stub_tutorials=[],
@@ -3775,7 +3775,7 @@ function _default_deploy_root(dir::AbstractString = pwd())
         String(dir)
 end
 
-@doc """
+@doc raw"""
     deploy_built_docs(repo = ENV["GITHUB_REPOSITORY"]; root = nothing)
 
 Run `deploydocs` on an existing `docs/build`, with the arguments `build_docs`

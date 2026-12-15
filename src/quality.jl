@@ -55,7 +55,7 @@ function _instantiate_isolated_env(env::AbstractString)
     end
 end
 
-"""
+@doc raw"""
     test_aqua(mod; kwargs...)
 
 Run the standard Aqua.jl quality suite over `mod`.
@@ -138,7 +138,7 @@ function _extension_ignore_names(EI, mod::Module)
     return Tuple(unique(names))
 end
 
-"""
+@doc raw"""
     test_explicit_imports(mod; ignore = (), implicit_ignore = ignore)
 
 Run the ExplicitImports.jl conformance checks over `mod`.
@@ -250,7 +250,7 @@ function _import_centralisation_violations(
     return violations
 end
 
-"""
+@doc raw"""
     test_import_centralisation(mod::Module)
 
 Assert every genuine `using`/`import` in `mod`'s package sits in the
@@ -302,7 +302,7 @@ function _random_name_excluding(valid, rng::Random.AbstractRNG)
     return as_symbol ? Symbol(candidate) : candidate
 end
 
-"""
+@doc raw"""
     test_option_validation(f, valid; n = 50, rng = Random.default_rng())
 
 Fuzz `f`'s eager validation of a named option.
@@ -359,7 +359,7 @@ end
 
 # --- README section structure -----------------------------------------------
 
-"""
+@doc raw"""
     STANDARD_README_SECTIONS
 
 The standard EpiAware README section structure, in order, used as the default
@@ -397,7 +397,7 @@ const STANDARD_README_SECTIONS = [
     ("Citing", "Citation", "Cite", "License", "Supporting"),
 ]
 
-"""
+@doc raw"""
     MANAGED_README_SECTIONS
 
 The standard sections the kit manages, in the order `update` renders
@@ -413,7 +413,7 @@ const MANAGED_README_SECTIONS = [
     ("Contributing",), ("How to cite",), ("Code of conduct",),
 ]
 
-"""
+@doc raw"""
     STALE_README_HEADINGS
 
 Retired README headings, each paired with the heading that replaced it, reported
@@ -531,7 +531,7 @@ function _readme_headings(body::AbstractString)
     return headings
 end
 
-"""
+@doc raw"""
     test_readme_sections(path; required = STANDARD_README_SECTIONS,
         order = true, stale = STALE_README_HEADINGS)
 
@@ -664,7 +664,7 @@ function _report_none(label::AbstractString, found)
     return @test isempty(found)
 end
 
-@doc """
+@doc raw"""
     test_docs_layout(path; layout = true)
 
 Assert the docs of the package at `path` follow the documentation skeleton
@@ -796,7 +796,7 @@ function test_docs_layout(path::AbstractString; layout::Bool = true)
     end
 end
 
-@doc """
+@doc raw"""
     test_docs_pages_in_sync(path; ad, benchmarks)
 
 Assert the managed `docs/pages.jl` of the package at `path` matches what
@@ -897,7 +897,7 @@ function _seed_readme_placeholders()
     return unique(patterns)
 end
 
-"""
+@doc raw"""
     test_readme_placeholders(path; patterns = _seed_readme_placeholders())
 
 Assert the README at `path` carries no unfilled scaffold placeholder text.
@@ -947,7 +947,7 @@ function test_readme_placeholders(
     end
 end
 
-"""
+@doc raw"""
     BANNED_README_WORDS
 
 Words and phrases the EpiAware writing standard keeps out of prose, used as the
@@ -1154,7 +1154,7 @@ function _sentences(text::AbstractString)
     return sentences
 end
 
-"""
+@doc raw"""
     test_readme_prose(path; banned = BANNED_README_WORDS,
         max_sentence_words = 40)
 
@@ -1302,7 +1302,7 @@ function _bullet_prose(text::AbstractString)
     return _scrub_markup(replace(text, r"^[-*+]\s+" => ""))
 end
 
-"""
+@doc raw"""
     test_readme_bullets(path; heading = first(STANDARD_README_SECTIONS),
         min_bullets = 3, max_bullets = 6)
 
@@ -1394,7 +1394,7 @@ end
 
 # Matched by type name (on the innermost frame's MethodInstance) so
 # DynamicPPL need not be loaded here.
-"""
+@doc raw"""
     dynamicppl_model_filter(report) -> Bool
 
 A `report_filter` for [`test_jet`](@ref) that drops reports arising inside a
@@ -1455,7 +1455,7 @@ function _jet_skip_reason(;
     return nothing
 end
 
-"""
+@doc raw"""
     test_jet(mod; target_modules = (mod,), env = nothing,
         skip_experimental = true, report_filter = nothing)
 
@@ -1561,7 +1561,7 @@ function _comment_text(line::AbstractString)
     return String(code[i:end])
 end
 
-"""
+@doc raw"""
     test_comment_history(root; dirs = ("src", "ext"), ignore = String[])
 
 Assert no source comment names an issue or pull request.
@@ -1633,7 +1633,7 @@ const _NEWS_FILES = (
     "NEWS", "CHANGELOG", "CHANGES", "HISTORY", "RELEASES", "RELEASE_NOTES",
 )
 
-"""
+@doc raw"""
     test_no_news_file(root)
 
 Assert the package at `root` keeps no release-notes file (`NEWS.md`,
