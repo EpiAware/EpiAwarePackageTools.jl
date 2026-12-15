@@ -4202,6 +4202,26 @@
             end
         end
 
+        @testset "_detect_license reads a committed licence file (S11)" begin
+            using EpiAwarePackageTools: _detect_license
+            mktempdir() do dir
+                _fake_pkg(dir; name = "Wombat")
+                badge = "[![License: MIT](https://img.shields.io/badge/" *
+                    "License-MIT-yellow.svg)](LICENSE)\n"
+                write(joinpath(dir, "README.md"), badge)
+                @test _detect_license(dir) == "MIT"
+                # The file wins over a badge that says otherwise.
+                write(
+                    joinpath(dir, "LICENSE"),
+                    "Apache License\nVersion 2.0, January 2004\n"
+                )
+                @test _detect_license(dir) == "Apache-2.0"
+                # A file the kit does not recognise falls through to the badge.
+                write(joinpath(dir, "LICENSE"), "Some other terms.\n")
+                @test _detect_license(dir) == "MIT"
+            end
+        end
+
         @testset "_detect_license recovers a supported GPL licence" begin
             using EpiAwarePackageTools: _detect_license, _license_badge
             # A GPL adopter (a port of GPL'd code, whose licence is inherited
