@@ -9273,7 +9273,7 @@ end
     using EpiAwarePackageTools
     using EpiAwarePackageTools: _add_sorted, _with_kit_source, _kit_spec
     using EpiAwarePackageTools: _ensure_kit_sources!, _with_kit_pin, _kit_pin
-    using EpiAwarePackageTools: KIT_URL, KIT_UUID, _kit_registered
+    using EpiAwarePackageTools: KIT_URL, KIT_UUID, KIT_NAME, _kit_registered
     using Pkg
 
     rev = "0123456789abcdef0123456789abcdef01234567"
@@ -9330,6 +9330,19 @@ end
             @test jet["sources"]["EpiAwarePackageTools"]["rev"] == rev
             docs = Pkg.TOML.parsefile(joinpath(dir, "docs", "Project.toml"))
             @test !haskey(docs, "sources")
+        end
+    end
+
+    @testset "the kit's own environments keep their path source" begin
+        mktempdir() do dir
+            mkpath(joinpath(dir, "test", "jet"))
+            write(joinpath(dir, "Project.toml"), "name = \"$KIT_NAME\"\n")
+            jet = joinpath(dir, "test", "jet", "Project.toml")
+            text = "[deps]\nEpiAwarePackageTools = \"$KIT_UUID\"\n\n" *
+                "[sources]\nEpiAwarePackageTools = {path = \"../..\"}\n"
+            write(jet, text)
+            @test _ensure_kit_sources!(dir, pin) == String[]
+            @test read(jet, String) == text
         end
     end
 

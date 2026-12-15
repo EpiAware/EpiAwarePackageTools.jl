@@ -6951,6 +6951,10 @@ end
 # while it is not in General (see `_kit_pin`). Returns the files changed.
 function _ensure_kit_sources!(target_dir::AbstractString, pin)
     pin === nothing && return String[]
+    # The kit's own environments reach it by path.
+    root = joinpath(target_dir, "Project.toml")
+    isfile(root) && get(Pkg.TOML.parsefile(root), "name", "") == KIT_NAME &&
+        return String[]
     entry = string(
         KIT_NAME, " = {url = \"", pin.url, "\", rev = \"", pin.rev, "\"}"
     )
