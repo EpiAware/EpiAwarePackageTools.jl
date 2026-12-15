@@ -34,9 +34,6 @@ const QA_CONFIG = (
 
     # Extra docstring-format options, e.g.
     # (; exported_only_examples = true, require_field_docs = true).
-    # `examples_exempt` and `arg_sections_exempt` take Symbols, strings or
-    # Regexes, e.g. `(; examples_exempt = (r"^plot_",))`, to exempt a named
-    # family from one requirement while the rest stay enforced.
     docstring = (;),
 
     # README section-structure check. `path` is the package root (its
