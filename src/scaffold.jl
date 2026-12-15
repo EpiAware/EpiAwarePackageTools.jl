@@ -935,9 +935,8 @@ function _kit_registered()
         for reg in Pkg.Registry.reachable_registries()
             haskey(reg.pkgs, uuid) || continue
             entry = reg.pkgs[uuid]
-            info = if hasmethod(
-                    Pkg.Registry.registry_info, Tuple{typeof(reg), typeof(entry)}
-                )
+            two_args = Tuple{typeof(reg), typeof(entry)}
+            info = if hasmethod(Pkg.Registry.registry_info, two_args)
                 Pkg.Registry.registry_info(reg, entry)
             else
                 Pkg.Registry.registry_info(entry)

@@ -9325,7 +9325,8 @@ end
             @test _ensure_kit_sources!(dir, nothing) == String[]
             @test _ensure_kit_sources!(dir, pin) == ["test/jet/Project.toml"]
             @test _ensure_kit_sources!(dir, pin) == String[]
-            jet = Pkg.TOML.parsefile(joinpath(dir, "test", "jet", "Project.toml"))
+            jet_toml = joinpath(dir, "test", "jet", "Project.toml")
+            jet = Pkg.TOML.parsefile(jet_toml)
             @test jet["sources"]["EpiAwarePackageTools"]["rev"] == rev
             docs = Pkg.TOML.parsefile(joinpath(dir, "docs", "Project.toml"))
             @test !haskey(docs, "sources")
@@ -9338,10 +9339,12 @@ end
             _with_kit_pin(pin) do
                 scaffold(dir; ad = true, benchmarks = true)
                 for rel in ("test/jet", "test/ad", "docs", "benchmark")
-                    toml = Pkg.TOML.parsefile(joinpath(dir, rel, "Project.toml"))
+                    path = joinpath(dir, rel, "Project.toml")
+                    toml = Pkg.TOML.parsefile(path)
                     @test toml["sources"]["EpiAwarePackageTools"]["rev"] == rev
                 end
-                bench = read(_dest(dir, ".github/workflows/benchmark.yaml"), String)
+                bench_yaml = _dest(dir, ".github/workflows/benchmark.yaml")
+                bench = read(bench_yaml, String)
                 @test occursin("rev = \"$rev\"", bench)
                 @test !occursin("{{KIT_SPEC}}", bench)
                 # No warning about a leftover pin while the kit is unreleased.
@@ -9352,9 +9355,12 @@ end
             _fake_pkg(dir; name = "Wombat")
             _with_kit_pin(nothing) do
                 scaffold(dir; ad = true, benchmarks = true)
-                jet = Pkg.TOML.parsefile(joinpath(dir, "test", "jet", "Project.toml"))
-                @test !haskey(get(jet, "sources", Dict()), "EpiAwarePackageTools")
-                bench = read(_dest(dir, ".github/workflows/benchmark.yaml"), String)
+                jet_toml = joinpath(dir, "test", "jet", "Project.toml")
+                jet = Pkg.TOML.parsefile(jet_toml)
+                sources = get(jet, "sources", Dict())
+                @test !haskey(sources, "EpiAwarePackageTools")
+                bench_yaml = _dest(dir, ".github/workflows/benchmark.yaml")
+                bench = read(bench_yaml, String)
                 @test occursin("version = \"", bench)
             end
         end
