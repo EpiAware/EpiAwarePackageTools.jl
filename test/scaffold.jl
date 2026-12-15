@@ -571,6 +571,13 @@
                 @test occursin("REPLACE_ME_DOCUMENTER_VITEPRESS", cfg)
                 @test occursin("github.com/EpiAware/Wombat.jl", cfg)
                 @test !occursin("{{", cfg)
+                # Every sidebar group starts folded: the groups
+                # DocumenterVitepress writes open are closed once the sidebar
+                # is in place, and the markers are still filled first.
+                @test occursin("collapsed: true", cfg)
+                @test occursin("foldSidebar(config.themeConfig!.sidebar)", cfg)
+                marker = "sidebar: 'REPLACE_ME_DOCUMENTER_VITEPRESS'"
+                @test occursin(marker, cfg)
                 # The node deps pin vitepress + DocumenterVitepress plugins.
                 pj = read(_dest(dir, "docs/package.json"), String)
                 @test occursin("vitepress", pj)
