@@ -178,41 +178,24 @@ function _docstring_content(mod::Module, name::Symbol)
         # parent's meta, so look it up there — otherwise the check always
         # reports the submodule as undocumented and records a permanent
         # `@test_skip`.
-        val = try
-            getfield(mod, name)
-        catch
-            nothing
-        end
+        val = isdefined(mod, name) ? getfield(mod, name) : nothing
         if val isa Module
             mod = val
             name = nameof(val)
         end
         # A name the package defines or extends keeps its docs in the package's
-        # own metadata. A pure re-export has them only in the module that owns
-        # it, and a `const` alias of a function or type only under the name and
-        # module of what it points to, so look in each place in turn.
-        owner = try
-            Base.binding_module(mod, name)
-        catch
-            mod
-        end
-        candidates = Tuple{Module, Module, Symbol}[
-            (mod, owner, name), (owner, owner, name),
+        # own metadata. A `Binding` resolves a pure re-export to the module
+        # that owns it, and `aliasof` a `const` alias of a function or type to
+        # what it points to, so look under both, in the package's metadata and
+        # then the owner's.
+        binding = Base.Docs.Binding(mod, name)
+        places = [
+            (m, b) for b in (binding, Base.Docs.aliasof(binding))
+                for m in (mod, b.mod)
         ]
-        # `parentmodule` has no method for a `Union` (a `const X = Union{...}`
-        # alias), whose docstring is already in the package's own metadata.
-        if val isa Union{Function, DataType, UnionAll}
-            pm = parentmodule(val)
-            push!(candidates, (pm, pm, nameof(val)))
-        end
-        found = nothing
-        for (meta_mod, bind_mod, bind_name) in candidates
-            binding = Base.Docs.Binding(bind_mod, bind_name)
-            meta = Base.Docs.meta(meta_mod)
-            haskey(meta, binding) && (found = meta[binding]; break)
-        end
-        found === nothing && return ""
-        doc_obj = found
+        i = findfirst(p -> haskey(Base.Docs.meta(p[1]), p[2]), places)
+        i === nothing && return ""
+        doc_obj = Base.Docs.meta(places[i][1])[places[i][2]]
         if doc_obj isa Base.Docs.MultiDoc
             blocks = String[]
             for (_, docstr) in doc_obj.docs
