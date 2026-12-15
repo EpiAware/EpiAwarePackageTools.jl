@@ -8156,7 +8156,8 @@ end
     @test _compat_lowest("1") == v"1"
     @test _compat_lowest("1.1, 1.2") == v"1.1"
     @test _compat_lowest("^1.2.3") == v"1.2.3"
-    @test _compat_lowest("1, < 0.0.1") === nothing
+    # An upper-bound range reads as the lowest version it admits.
+    @test _compat_lowest("1, < 0.0.1") == v"0"
     @test _compat_lowest("f8b46487-2199") === nothing
 
     mktempdir() do dir
