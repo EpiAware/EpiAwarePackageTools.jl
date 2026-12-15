@@ -7272,6 +7272,7 @@ end
 @testitem "extensions get a docs nav group and seeded pages (#319)" begin
     using Test
     using Markdown
+    import Pkg
     using EpiAwarePackageTools
     using EpiAwarePackageTools: _package_extensions, _extensions_nav_entries,
         _extension_stem, _extension_slug
@@ -7336,27 +7337,18 @@ end
         page = read(plots_md, String)
         @test occursin("(@id extension-plots)", page)
         @test occursin("WombatPlotsExt", page)
-        # The seeded page must contain no LIVE Documenter block. An extension
-        # module exists only once its weakdeps load, so a live `@autodocs`
-        # over `Base.get_extension` evaluates to `nothing` and kills the build
-        # with a `MethodError` that `warnonly = [:autodocs_block]` does not
-        # catch — for every freshly-scaffolded package. Asserted against the
-        # parsed page, not the source text: Documenter parses with the
-        # `Markdown` stdlib, which has no CommonMark HTML-block handling, so
-        # an `@autodocs` fence wrapped in `<!-- -->` is still live to it (the
-        # parser quirk behind #301/#304). The outer ````markdown fence is what
-        # makes it inert.
+        # The extension's triggers are in the docs environment, so the seeded
+        # `@autodocs` is live: the extension module exists once the build
+        # loads them. Asserted against the parsed page, not the source text:
+        # Documenter parses with the `Markdown` stdlib, which has no
+        # CommonMark HTML-block handling (the parser quirk behind #301/#304).
+        docs_deps = Pkg.TOML.parsefile(_dest(dir, "docs/Project.toml"))["deps"]
+        @test haskey(docs_deps, "Plots")
+        @test haskey(docs_deps, "DataFrames")
         parsed = Markdown.parse(page)
         blocks = [el for el in parsed.content if el isa Markdown.Code]
-        @test !isempty(blocks)
-        @test !any(b -> startswith(b.language, "@"), blocks)
-        @test any(
-            b -> b.language == "markdown" &&
-                occursin("```@autodocs", b.code), blocks
-        )
-        # The public-API block ships commented out: an extension module only
-        # exists once its weakdeps load, so a live `@autodocs` over
-        # `Base.get_extension` would red every freshly-scaffolded docs build.
+        @test any(b -> b.language == "@autodocs", blocks)
+        @test !any(b -> b.language == "markdown", blocks)
         @test occursin(
             "Modules = [Base.get_extension(Wombat, " *
                 ":WombatPlotsExt)]", page
@@ -7465,6 +7457,8 @@ end
 
 @testitem "extension slugs and the manifest hold up at the edges (#319)" begin
     using Test
+    using Markdown
+    import Pkg
     using EpiAwarePackageTools
     using EpiAwarePackageTools: _package_extensions
     _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
@@ -7593,7 +7587,7 @@ end
         end
     end
 
-    @testset "update stays silent when there is no page to be unreachable" begin
+    @testset "update seeds a missing extension page and the docs triggers" begin
         mktempdir() do dir
             write(
                 joinpath(dir, "Project.toml"),
@@ -7603,11 +7597,9 @@ end
             )
             scaffold(dir)
             # A package that adopted the kit before it seeded extension pages,
-            # then declared an extension: `update` seeds no page, so there is
-            # no file to be unreachable. Warning here would claim a page is
-            # "built but unreachable" when none was ever written, and the nav
-            # entry it asks for would be stripped at build time anyway — on
-            # every routine sync of the packages this feature targets.
+            # then declared an extension: `update` seeds the page, adds the
+            # trigger to the docs environment (with the package's own bound),
+            # and the managed nav already links it, so nothing is unreachable.
             proj = joinpath(dir, "Project.toml")
             write(
                 proj,
@@ -7615,14 +7607,65 @@ end
                     "\n[weakdeps]\n" *
                     "Plots = \"91a5bcdd-55d7-5caf-9e0b-520d859cae80\"\n" *
                     "\n[extensions]\n" *
-                    "WombatPlotsExt = \"Plots\"\n"
+                    "WombatPlotsExt = \"Plots\"\n" *
+                    "\n[compat]\n" *
+                    "Plots = \"1\"\n"
             )
             res = EpiAwarePackageTools.update(dir)
-            @test !isfile(_dest(dir, "docs/src/extensions/plots.md"))
+            plots_md = _dest(dir, "docs/src/extensions/plots.md")
+            @test isfile(plots_md)
+            @test occursin("```@autodocs", read(plots_md, String))
             @test !any(w -> occursin("extensions/", w), res.warnings)
-            # `update` seeds no package-owned pages, and says so.
-            @test isempty(res.extension_pages.created)
-            @test isempty(res.extension_pages.preserved)
+            @test res.extension_pages.created == [plots_md]
+            docs = Pkg.TOML.parsefile(_dest(dir, "docs/Project.toml"))
+            @test haskey(docs["deps"], "Plots")
+            @test docs["compat"]["Plots"] == "1"
+            # A further update changes nothing, and never rewrites the page.
+            write(plots_md, "# Authored\n")
+            res2 = EpiAwarePackageTools.update(dir)
+            @test read(plots_md, String) == "# Authored\n"
+            @test res2.extension_pages.created == String[]
+            @test res2.extension_pages.preserved == [plots_md]
+        end
+    end
+
+    @testset "a package can keep the triggers out of its docs environment" begin
+        mktempdir() do dir
+            write(
+                joinpath(dir, "Project.toml"),
+                "name = \"Wombat\"\n" *
+                    "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                    "authors = [\"Ada Lovelace\"]\n" *
+                    "\n[weakdeps]\n" *
+                    "Plots = \"91a5bcdd-55d7-5caf-9e0b-520d859cae80\"\n" *
+                    "\n[extensions]\n" *
+                    "WombatPlotsExt = \"Plots\"\n"
+            )
+            scaffold(dir)
+            cfg = _dest(dir, "docs/docs_config.jl")
+            write(
+                cfg,
+                read(cfg, String) *
+                    "\nconst EXTENSION_TRIGGERS_IN_DOCS = false\n"
+            )
+            rm(_dest(dir, "docs/src/extensions/plots.md"))
+            docs_toml = _dest(dir, "docs/Project.toml")
+            write(
+                docs_toml,
+                replace(
+                    read(docs_toml, String),
+                    r"(?m)^Plots = .*\n" => ""
+                )
+            )
+            EpiAwarePackageTools.update(dir)
+            docs = Pkg.TOML.parsefile(docs_toml)
+            @test !haskey(docs["deps"], "Plots")
+            # Without the trigger the seeded block is inert, as before.
+            page = read(_dest(dir, "docs/src/extensions/plots.md"), String)
+            content = Markdown.parse(page).content
+            blocks = [el for el in content if el isa Markdown.Code]
+            @test !any(b -> startswith(b.language, "@"), blocks)
+            @test any(b -> b.language == "markdown", blocks)
         end
     end
 end
