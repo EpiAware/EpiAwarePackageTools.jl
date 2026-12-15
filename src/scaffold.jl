@@ -6970,9 +6970,9 @@ resolve whatever a registry carries, or fail to resolve at all. That package
 keeps the floor. Every other package does not, because the standard itself no
 longer pins anything by git.
 
-The kit's own name is skipped: a leftover git pin on `EpiAwarePackageTools` is
-the thing `_kit_git_pin_gap` asks the package to remove, not a reason to
-hold it at the floor.
+The kit's own name is skipped: the pin on `EpiAwarePackageTools` is the kit's
+to manage (see `_ensure_kit_sources!`), not a reason to hold the package at
+the floor.
 """
 function _detect_unregistered_sources(target_dir::AbstractString)
     # A value the package committed in `template-sync.yaml` is kept, so a bare
@@ -6990,90 +6990,45 @@ function _detect_unregistered_sources(target_dir::AbstractString)
     return false
 end
 
-# `text` with the kit's `[sources]` entry set to `entry`: the existing line
-# replaced, or the entry added to the table, or a new table after the rest.
-function _with_kit_source(text::AbstractString, entry::AbstractString)
-    nl = occursin("\r\n", text) ? "\r\n" : "\n"
-    lines = split(text, nl)
-    start = findfirst(l -> startswith(l, "[sources]"), lines)
-    start === nothing &&
-        return string(rstrip(text), nl, nl, "[sources]", nl, entry, nl)
-    stop = something(
-        findnext(l -> startswith(l, "["), lines, start + 1), length(lines) + 1
-    )
-    at = findnext(l -> startswith(l, KIT_NAME * " ="), lines, start + 1)
-    if at !== nothing && at < stop
-        lines[at] = entry
-        return join(lines, nl)
-    end
-    return _add_sorted(text, "sources", entry)
+# Edit a Project.toml as data: parse it, apply `edit!` to the table and write it
+# back with Pkg's own layout, only when the edit changed something. Returns
+# whether the file was written.
+function _edit_project!(edit!, path::AbstractString)
+    isfile(path) || return false
+    old = Pkg.TOML.tryparse(read(path, String))
+    old isa AbstractDict || return false
+    new = deepcopy(old)
+    edit!(new)
+    new == old && return false
+    Pkg.Types.write_project(new, path)
+    return true
 end
 
-# Pin the kit by git `[sources]` in each managed environment that depends on it,
-# while it is not in General (see `_kit_pin`). Returns the files changed.
+# Set the kit's git `[sources]` pin in each managed environment that depends on
+# it while it is not in General (see `_kit_pin`), and drop the pin once it is.
+# A path source is the kit's own environments reaching itself, and is kept.
+# Returns the files changed.
 function _ensure_kit_sources!(target_dir::AbstractString, pin)
-    pin === nothing && return String[]
-    # The kit's own environments reach it by path.
-    root = joinpath(target_dir, "Project.toml")
-    isfile(root) && get(Pkg.TOML.parsefile(root), "name", "") == KIT_NAME &&
-        return String[]
-    entry = string(
-        KIT_NAME, " = {url = \"", pin.url, "\", rev = \"", pin.rev, "\"}"
-    )
     changed = String[]
     for rel in _SOURCES_ENVS
         rel == "Project.toml" && continue
-        path = _dest_path(target_dir, rel)
-        isfile(path) || continue
-        text = read(path, String)
-        parsed = Pkg.TOML.tryparse(text)
-        parsed isa AbstractDict || continue
-        deps = get(parsed, "deps", Dict{String, Any}())
-        haskey(deps, KIT_NAME) || continue
-        new = _with_kit_source(text, entry)
-        new == text && continue
-        write(path, new)
-        push!(changed, rel)
+        edited = _edit_project!(_dest_path(target_dir, rel)) do project
+            haskey(get(project, "deps", Dict{String, Any}()), KIT_NAME) ||
+                return nothing
+            sources = get!(project, "sources", Dict{String, Any}())
+            spec = get(sources, KIT_NAME, nothing)
+            spec isa AbstractDict && !haskey(spec, "url") && return nothing
+            if pin === nothing
+                delete!(sources, KIT_NAME)
+            else
+                sources[KIT_NAME] = Dict("url" => pin.url, "rev" => pin.rev)
+            end
+            isempty(sources) && delete!(project, "sources")
+            return nothing
+        end
+        edited && push!(changed, rel)
     end
     return changed
-end
-
-@doc raw"""
-    _kit_git_pin_gap(target_dir)
-
-The warning for a package still pinning EpiAwarePackageTools by git
-`[sources]`, or `nothing` when none does.
-
-The kit is registered in General, so a managed environment depends on the
-released version through `[compat]`. Until a version is registered, the
-managed environments pin it by git instead (see `_kit_pin`), and nothing is
-reported. A leftover git pin resolves an unreleased
-`main` instead, drags the environment onto the Julia 1.11 floor `[sources]`
-needs, and blocks the package's own registration — a registrable repo cannot
-reference an unreleased GitHub package from any TOML.
-
-Run after the templates are applied, so the managed `test/jet/Project.toml` has
-already been fixed by the sync and is not reported. What remains is
-package-owned (`test/Project.toml`, `test/ad`, `docs`, `benchmark`) or carries
-an ownership marker, which `update` will not rewrite — hence a warning rather
-than a silent fix.
-"""
-function _kit_git_pin_gap(target_dir::AbstractString)
-    _kit_pin() === nothing || return nothing
-    pinned = String[
-        rel for rel in _SOURCES_ENVS
-            if KIT_NAME in _git_source_names(_dest_path(target_dir, rel))
-    ]
-    isempty(pinned) && return nothing
-    return string(
-        KIT_NAME, " is pinned by git `[sources]` in ", join(pinned, ", "),
-        ", but it is registered in the General registry. `update` cannot ",
-        "rewrite these files — they are package-owned. Drop the `[sources]` ",
-        "entry and depend on the release instead, adding `", KIT_NAME,
-        " = \"", KIT_COMPAT, "\"` under `[compat]`. A git pin resolves an ",
-        "unreleased `main`, needs Julia 1.11 (where `[sources]` starts being ",
-        "honoured), and blocks this package's own registration."
-    )
 end
 
 # --- benchmark workflow options ---------------------------
@@ -7567,10 +7522,6 @@ function _push_package_gaps!(
     unregistered_sources && append!(
         warnings, _unregistered_sources_warnings(target_dir, downgrade_compat)
     )
-    # A leftover git `[sources]` pin on the kit itself, now that the kit is
-    # registered. The managed jet env is already fixed, so anything left is
-    # package-owned and only the package can drop it.
-    _push_gap!(warnings, _kit_git_pin_gap(target_dir))
     # A package-owned `docs/docs_config.jl` may predate the `ad-comparison.jl`
     # split, and a bespoke `docs/pages.jl` may lack the "Benchmarks" entry.
     _push_gap!(warnings, _ad_benchmarks_config_gap(target_dir, ad))
