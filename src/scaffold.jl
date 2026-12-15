@@ -5777,82 +5777,24 @@ const _FD_PKG = (
     "FiniteDifferences", "26cc04aa-876d-5657-8c51-4c34ba976000", "0.12",
 )
 
+# The `name` table of a parsed Project.toml, created when it is missing.
+_table!(project::AbstractDict, name::AbstractString) =
+    get!(project, name, Dict{String, Any}())
+
 # Add `FiniteDifferences` to an existing `test/ad/Project.toml` that lacks it,
 # so a package seeded before the reference check used it gets the dependency on
 # its next sync. Returns the relative paths rewritten.
-# `text` with `entry` added to the `[section]` table, ahead of the first key
-# that sorts after it (the order Pkg keeps), or at the end of the table. A
-# comment on the header line stays where it is.
-function _add_sorted(
-        text::AbstractString, section::AbstractString, entry::AbstractString
-    )
-    nl = occursin("\r\n", text) ? "\r\n" : "\n"
-    lines = split(text, nl)
-    header = Regex("^\\[" * section * "\\][ \\t]*(?:#.*)?\$")
-    start = findfirst(l -> occursin(header, l), lines)
-    start === nothing && return text
-    stop = something(
-        findnext(l -> startswith(l, "["), lines, start + 1), length(lines) + 1
-    )
-    name = first(split(entry, " ="))
-    at = start
-    for i in (start + 1):(stop - 1)
-        key = match(r"^([A-Za-z0-9_.-]+)[ \t]*=", lines[i])
-        key === nothing && continue
-        _captured(key, 1) > name && return _insert_line(lines, i - 1, entry, nl)
-        at = i
-    end
-    return _insert_line(lines, at, entry, nl)
-end
-
-# `lines` joined by `nl` with `entry` inserted after line `at`.
-function _insert_line(lines, at::Int, entry::AbstractString, nl::AbstractString)
-    return join(vcat(lines[1:at], [rstrip(entry)], lines[(at + 1):end]), nl)
-end
-
 function _ensure_ad_env_deps!(target_dir::AbstractString)
     rel = "test/ad/Project.toml"
-    path = _dest_path(target_dir, rel)
-    isfile(path) || return String[]
-    text = read(path, String)
-    parsed = try
-        Pkg.TOML.parse(text)
-    catch
-        return String[]
-    end
-    haskey(parsed, "deps") || return String[]
     name, uuid, bound = _FD_PKG
-    haskey(parsed["deps"], name) && return String[]
-    nl = occursin("\r\n", text) ? "\r\n" : "\n"  # the file's own line ending
-    dep_line = string(name, " = \"", uuid, "\"", nl)
-    text = _add_sorted(text, "deps", dep_line)
-    compat = string(name, " = \"", bound, "\"", nl)
-    text = if haskey(parsed, "compat")
-        _add_sorted(text, "compat", compat)
-    else
-        string(rstrip(text), nl, nl, "[compat]", nl, compat)
+    edited = _edit_project!(_dest_path(target_dir, rel)) do project
+        deps = get(project, "deps", nothing)
+        (deps isa AbstractDict && !haskey(deps, name)) || return nothing
+        deps[name] = uuid
+        _table!(project, "compat")[name] = bound
+        return nothing
     end
-    write(path, text)
-    return [rel]
-end
-
-# The `[sources]` line for `name`, written the way Pkg does: the keys of a git
-# pin in a fixed order.
-function _source_line(name::AbstractString, spec::AbstractDict)
-    keys_in_order = ("url", "rev", "subdir")
-    fields = [
-        string(k, " = \"", spec[k], "\"") for k in keys_in_order
-            if haskey(spec, k)
-    ]
-    return string(name, " = {", join(fields, ", "), "}")
-end
-
-# Add `line` to `[section]` of `text`, opening the table when it is missing.
-function _add_to_table(text::AbstractString, section::AbstractString, line)
-    nl = occursin("\r\n", text) ? "\r\n" : "\n"
-    occursin(Regex("(?m)^\\[" * section * "\\]"), text) &&
-        return _add_sorted(text, section, line)
-    return string(rstrip(text), nl, nl, "[", section, "]", nl, line)
+    return edited ? [rel] : String[]
 end
 
 # When the docs environment is not in the root workspace (`ad = true` lists
@@ -5864,41 +5806,29 @@ end
 # rewritten.
 function _mirror_docs_sources!(target_dir::AbstractString)
     rel = "docs/Project.toml"
-    docs = _dest_path(target_dir, rel)
     root = joinpath(target_dir, "Project.toml")
-    (isfile(docs) && isfile(root)) || return String[]
+    isfile(root) || return String[]
     "docs" in _workspace_projects(root) && return String[]
     root_toml = Pkg.TOML.tryparse(read(root, String))
-    docs_text = read(docs, String)
-    docs_toml = Pkg.TOML.tryparse(docs_text)
     root_toml isa AbstractDict || return String[]
-    docs_toml isa AbstractDict || return String[]
-    sources = get(root_toml, "sources", Dict{String, Any}())
-    deps = get(root_toml, "deps", Dict{String, Any}())
-    compat = get(root_toml, "compat", Dict{String, Any}())
-    docs_deps = get(docs_toml, "deps", Dict{String, Any}())
-    docs_sources = get(docs_toml, "sources", Dict{String, Any}())
-    docs_compat = get(docs_toml, "compat", Dict{String, Any}())
-    text = docs_text
-    for name in sort!(collect(keys(sources)))
-        spec = sources[name]
-        spec isa AbstractDict && haskey(spec, "url") || continue
-        (name == KIT_NAME || haskey(docs_sources, name)) && continue
-        haskey(deps, name) || continue
-        if !haskey(docs_deps, name)
-            dep = string(name, " = \"", deps[name], "\"")
-            text = _add_to_table(text, "deps", dep)
+    root_sources = get(root_toml, "sources", Dict{String, Any}())
+    root_deps = get(root_toml, "deps", Dict{String, Any}())
+    root_compat = get(root_toml, "compat", Dict{String, Any}())
+    edited = _edit_project!(_dest_path(target_dir, rel)) do docs
+        for name in sort!(collect(keys(root_sources)))
+            spec = root_sources[name]
+            spec isa AbstractDict && haskey(spec, "url") || continue
+            name == KIT_NAME && continue
+            haskey(get(docs, "sources", Dict{String, Any}()), name) && continue
+            haskey(root_deps, name) || continue
+            get!(_table!(docs, "deps"), name, root_deps[name])
+            _table!(docs, "sources")[name] = copy(spec)
+            haskey(root_compat, name) || continue
+            get!(_table!(docs, "compat"), name, root_compat[name])
         end
-        text = _add_to_table(text, "sources", _source_line(name, spec))
-        if haskey(compat, name) && !haskey(docs_compat, name)
-            text = _add_to_table(
-                text, "compat", string(name, " = \"", compat[name], "\"")
-            )
-        end
+        return nothing
     end
-    text == docs_text && return String[]
-    write(docs, text)
-    return [rel]
+    return edited ? [rel] : String[]
 end
 
 # Raise each known floor in the target's test environments, returning the
@@ -5906,35 +5836,27 @@ end
 function _raise_env_floors!(target_dir::AbstractString)
     changed = String[]
     for rel in _FLOOR_ENVS
-        path = _dest_path(target_dir, rel)
-        isfile(path) || continue
-        text = read(path, String)
-        for (name, floor) in _env_floors()
-            rx = Regex("(?m)^(" * name * "[ \\t]*=[ \\t]*\")([^\"]*)(\")")
-            # The `[deps]` line of the same name holds a UUID, which
-            # `_compat_lowest` cannot read, so only `[compat]` is rewritten.
-            text = replace(
-                text, rx => function (m)
-                    mm = match(rx, m)
-                    bound = String(something(mm.captures[2]))
-                    lowest = _compat_lowest(bound)
-                    (lowest === nothing || lowest >= floor) && return String(m)
-                    # Keep any range that starts at or above the floor, so a
-                    # newer major the package admits is not dropped.
-                    kept = [
-                        strip(r) for r in split(bound, ',')
-                            if something(_compat_lowest(r), v"0") >= floor
-                    ]
-                    raised = join(
-                        vcat(string(floor.major, ".", floor.minor), kept), ", "
-                    )
-                    return string(mm.captures[1], raised, mm.captures[3])
-                end
-            )
+        edited = _edit_project!(_dest_path(target_dir, rel)) do project
+            compat = get(project, "compat", nothing)
+            compat isa AbstractDict || return nothing
+            for (name, floor) in _env_floors()
+                bound = get(compat, name, nothing)
+                bound isa AbstractString || continue
+                lowest = _compat_lowest(bound)
+                (lowest === nothing || lowest >= floor) && continue
+                # Keep any range that starts at or above the floor, so a newer
+                # major the package admits is not dropped.
+                kept = [
+                    strip(r) for r in split(bound, ',')
+                        if something(_compat_lowest(r), v"0") >= floor
+                ]
+                compat[name] = join(
+                    vcat(string(floor.major, ".", floor.minor), kept), ", "
+                )
+            end
+            return nothing
         end
-        text == read(path, String) && continue
-        write(path, text)
-        push!(changed, rel)
+        edited && push!(changed, rel)
     end
     return changed
 end
