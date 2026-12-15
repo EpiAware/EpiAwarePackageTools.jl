@@ -990,7 +990,7 @@ end
 # Strip a trailing `<email>` from an author entry, leaving the display name.
 _author_name(a::AbstractString) = strip(replace(a, r"<[^>]*>" => ""))
 
-"""
+@doc raw"""
     _logo_initial(pkg)
 
 The single glyph shown on the placeholder logo
@@ -1008,7 +1008,7 @@ end
 # also falls back to. A fresh config names the skeleton's `tutorials`.
 const _DEFAULT_TUTORIALS_SUBDIR = "getting-started/tutorials"
 
-"""
+@doc raw"""
     _tutorials_subdir(target_dir)
 
 Read `TUTORIALS_SUBDIR` from the package-owned `docs/docs_config.jl`: the
@@ -1035,7 +1035,7 @@ function _tutorials_subdir(target_dir::AbstractString)
     return join(segs, "/")
 end
 
-"""
+@doc raw"""
     _detect_reviewer(target_dir)
 
 Recover a persisted reviewer handle from an already-scaffolded repo so a
@@ -1062,7 +1062,7 @@ function _detect_reviewer(target_dir::AbstractString)
     return nothing
 end
 
-"""
+@doc raw"""
     _detect_docs_subdomain(target_dir)
 
 Recover the docs-hosting choice from an already-scaffolded repo so a resync
@@ -1129,7 +1129,7 @@ function _gh_pages_cname(target_dir::AbstractString)
     return nothing
 end
 
-"""
+@doc raw"""
     _detect_doi(target_dir)
 
 Recover a persisted Zenodo DOI and badge id from an already-scaffolded
@@ -1170,7 +1170,7 @@ function _badge_license(target_dir::AbstractString)
     return String(strip(String(something(m.captures[1]))))
 end
 
-"""
+@doc """
     _detect_license(target_dir)
 
 The SPDX licence identifier `target_dir` declares, in the canonical spelling
@@ -1246,7 +1246,7 @@ function _github_slug(url::AbstractString)
     return m === nothing ? nothing : String(something(m.captures[1]))
 end
 
-"""
+@doc raw"""
     _detect_repo(target_dir)
 
 Recover the `owner/name` repository slug from an already-scaffolded repo, so a
@@ -1283,7 +1283,7 @@ function _detect_repo(target_dir::AbstractString)
     return _github_slug(url)
 end
 
-"""
+@doc """
     scaffold_inputs(target_dir; package = nothing, authors = nothing,
         holder = nothing, org = $(repr(DEFAULT_ORG)), repo = nothing,
         reviewer = nothing, year = <current year>,
@@ -1755,7 +1755,7 @@ const _SHA_REF = r"^[0-9a-f]{40}$"
 
 _is_sha_ref(ref::AbstractString) = occursin(_SHA_REF, ref)
 
-"""
+@doc """
     ReusableRefSource(latest, is_newer)
 
 Where `update` learns the current ref of a shared reusable workflow. Those
@@ -1901,7 +1901,7 @@ end
 
 _gh_ref_source() = ReusableRefSource(_gh_latest_workflow_ref, _gh_ref_is_newer)
 
-"""
+@doc raw"""
     _preserve_reusable_refs(content, dest; freshener = nothing)
 
 Keep the destination's existing reusable-workflow refs when
@@ -1955,7 +1955,7 @@ end
 # but are skipped in favour of `_preserve_reusable_refs`.
 const _ACTION_USES = r"(uses:[ \t]*)([A-Za-z0-9][A-Za-z0-9._/-]*)@(\S+)"
 
-"""
+@doc raw"""
     _preserve_action_pins(content, dest)
 
 Keep the destination's existing third-party action pins when re-emitting a
@@ -2173,7 +2173,7 @@ function _merge_with_blocks(
     return _render_with_block(head, s.indent, vcat(merged, extra), trailing)
 end
 
-"""
+@doc raw"""
     _preserve_compat(content, dest)
 
 Keep the destination's committed `[compat]` bounds when re-emitting a managed
@@ -2391,7 +2391,7 @@ end
 # pass to it.
 const _DOWNSTREAMS_INPUT = r"(?m)^([ \t]+downstreams:[ \t]*)(\S.*?)[ \t]*$"
 
-"""
+@doc raw"""
     _preserve_downstreams(content, dest)
 
 Keep the destination's reverse-dependency list when re-emitting the managed
@@ -2493,7 +2493,7 @@ function _caller_job_name(text::AbstractString, m::RegexMatch)
     return job
 end
 
-"""
+@doc raw"""
     _warn_local_caller_override!(warnings, to, dest)
 
 Warn when the committed `to` (the managed workflow at relative path `dest`)
@@ -2786,7 +2786,7 @@ function _ad_select_backends(keys)
     return [b for b in _AD_BACKENDS if b.tag in ks]
 end
 
-"""
+@doc raw"""
     _detect_ad_backends(target_dir)
 
 The backend keys a package has committed, read from the `backends:` JSON of its
@@ -4505,7 +4505,7 @@ function _push_group!(nav::Vector{Any}, title::AbstractString, entries)
     return nav
 end
 
-@doc """
+@doc raw"""
     _docs_nav(target_dir, cfg; benchmarks, ad)
 
 The managed docs navigation tree for `target_dir`, as the value `pages`
@@ -4643,7 +4643,7 @@ _config_snippet(name, value) = string(
     "    const ", name, " = ", _render_nav_value(value, "    ")
 )
 
-@doc """
+@doc raw"""
     _docs_layout_migration(target_dir, cfg = _read_docs_config(target_dir))
 
 What a package still on the earlier docs layout has to do to adopt the
@@ -4904,7 +4904,7 @@ function _render_pages(target_dir::AbstractString; benchmarks::Bool, ad::Bool)
     return _render(from, true, (DOCS_NAV = _render_nav_value(nav, ""),))
 end
 
-"""
+@doc raw"""
     _apply_pages(target_dir, inputs)
 
 Apply the managed `docs/pages.jl` to `target_dir`.
@@ -4962,7 +4962,7 @@ function _docs_pages_apex(owner::AbstractString)
         lowercase(owner) * ".github.io"
 end
 
-"""
+@doc raw"""
     _resolve_docs_subdomain(spec, pkg)
 
 Resolve the `docs_subdomain` input to either `nothing` (project-pages,
@@ -5131,7 +5131,7 @@ function _downloads_badges(pkg::AbstractString)
     return total * " " * monthly
 end
 
-"""
+@doc raw"""
     _render_badges(repo, pkg; ad, license = DEFAULT_LICENSE,
         docs_url = nothing, doi = nothing, zenodo_badge = nothing)
 
@@ -5354,7 +5354,7 @@ const _ORG_LOGO_SRC = "docs/epiaware-logo.svg"
 const _ORG_LOGO_SEGMENTS = ("docs", "src", "assets", "epiaware-logo.svg")
 const _ORG_LOGO_REL = join(_ORG_LOGO_SEGMENTS, "/")
 
-"""
+@doc raw"""
     _detect_org_branding(target_dir)
 
 Whether the package opted in to EpiAware org branding, via
@@ -5418,7 +5418,7 @@ function _org_footer_message(org_branding::Bool)
     )
 end
 
-"""
+@doc raw"""
     _apply_org_branding(target_dir, org_branding)
 
 Write (or remove) the bundled EpiAware org logo asset, following the package's
@@ -5528,7 +5528,7 @@ function _has_managed_section_heading(text::AbstractString)
     )
 end
 
-"""
+@doc raw"""
     _apply_standard_sections(target_dir, inputs)
 
 Inject or refresh the managed README standard-sections block.
@@ -6099,7 +6099,7 @@ function _render_gitignore(target_dir::AbstractString, inputs::NamedTuple)
     return _substitute(read(from, String), inputs, from)
 end
 
-"""
+@doc raw"""
     _apply_gitignore(target_dir, inputs)
 
 Apply the managed `.gitignore` block to `target_dir`.
@@ -6162,7 +6162,7 @@ function _render_git_blame_ignore()
     return read(from, String)
 end
 
-"""
+@doc raw"""
     _apply_git_blame_ignore(target_dir)
 
 Apply the managed `.git-blame-ignore-revs` header block to `target_dir`.
@@ -6230,7 +6230,7 @@ function _render_agent_file(template, inputs)
     return _substitute(read(from, String), inputs, from)
 end
 
-"""
+@doc """
     _apply_agent_file(target_dir, template, inputs)
 
 Apply a managed pointer block to `target_dir/\$template`.
@@ -6300,7 +6300,7 @@ end
 const _AUTHORSHIP_LABELS_LINE =
     r"(?m)^#[ \t]*authorship_labels:[ \t]*(true|false)[ \t]*$"
 
-"""
+@doc raw"""
     _detect_authorship_labels(target_dir)
 
 Whether a repo keeps the authorship labelling (the issue forms, pull request
@@ -6343,7 +6343,7 @@ function _authorship_seed_state(target_dir::AbstractString)
     return (issue = issue, pr = pr)
 end
 
-"""
+@doc raw"""
     _authorship_seed_blocked(t, state)
 
 Whether an absent authorship seed `t` is left unwritten because the repo
@@ -6363,7 +6363,7 @@ function _authorship_seed_blocked(t::Template, state)
     return state.pr
 end
 
-"""
+@doc raw"""
     _remove_authorship(target_dir, inputs)
 
 Withdraw the authorship labelling when `authorship_labels` is off. Returns the
@@ -6417,7 +6417,7 @@ function _contributing_url(
     return string("https://github.com/", repo, "#contributing")
 end
 
-"""
+@doc raw"""
     _detect_benchmarks(target_dir)
 
 Whether a repo already has benchmarks enabled, so a resync (`update` with no
@@ -6436,7 +6436,7 @@ function _detect_benchmarks(target_dir::AbstractString)
         isfile(joinpath(wf, "benchmark-history.yaml"))
 end
 
-"""
+@doc raw"""
     _detect_downgrade_compat(target_dir)
 
 Whether a repo keeps the opt-in `downgrade-compat` CI job, so a resync
@@ -6460,7 +6460,7 @@ end
 const _AD_SETUP_DEST = "test/ad/setup.jl"
 const _AD_SETUP_OWNED_MARKER = "EPIAWARE_AD_SETUP_OWNED"
 
-"""
+@doc """
     _detect_ad_setup_owned(target_dir)
 
 Whether a package has opted its AD-harness driver (`test/ad/setup.jl`) out
@@ -6484,7 +6484,7 @@ end
 # management, generalising `test/ad/setup.jl`'s file-specific marker.
 const _MANAGED_OVERRIDE_MARKER = "EPIAWARE_MANAGED_OVERRIDE"
 
-"""
+@doc """
     _detect_managed_override(target_dir, dest, rendered)
 
 Whether the template-emitted managed file at `dest` has been marked
@@ -6664,7 +6664,7 @@ function _git_source_names(path::AbstractString)
     return String[s.name for s in sources]
 end
 
-"""
+@doc raw"""
     _detect_unregistered_sources(target_dir)
 
 Whether a repo pins an unregistered dependency by git `[sources]`, or committed
@@ -6699,7 +6699,7 @@ function _detect_unregistered_sources(target_dir::AbstractString)
     return false
 end
 
-"""
+@doc raw"""
     _kit_git_pin_gap(target_dir)
 
 The warning for a package still pinning EpiAwarePackageTools by git
@@ -6877,7 +6877,7 @@ function _template_src(t::Template, inputs::NamedTuple)
     return t.src
 end
 
-"""
+@doc raw"""
     _detect_benchmark_history_parked(target_dir)
 
 Whether a package has parked `benchmark-history.yaml`'s push/tag triggers, so
@@ -7007,7 +7007,7 @@ function _partition_warnings(
     return kept, suppressed
 end
 
-"""
+@doc """
     _apply(target_dir; managed_only, force, ad, benchmarks,
         downgrade_compat, unregistered_sources, inputs,
         freshen_reusable_refs, ref_source)
@@ -7578,7 +7578,7 @@ function _workspace_member(
     return false
 end
 
-"""
+@doc raw"""
     _workspace_manifest_path(target_dir, subdir; version = VERSION)
 
 The Manifest.toml path Pkg resolves for the `<subdir>/Project.toml`
@@ -7644,7 +7644,7 @@ function _undeclared_test_stdlibs(
     return sort!(collect(setdiff(used, available)))
 end
 
-"""
+@doc """
     scaffold(target_dir; force = false, ad = true, benchmarks = nothing,
         authorship_labels = nothing, freshen_reusable_refs = false, kwargs...)
 
@@ -7874,7 +7874,7 @@ function scaffold(
     )
 end
 
-"""
+@doc """
     update(target_dir; ad = nothing, benchmarks = nothing,
         downgrade_compat = nothing, unregistered_sources = nothing,
         authorship_labels = nothing, freshen_reusable_refs = false, kwargs...)
@@ -8034,7 +8034,7 @@ end
 _detect_ad(target_dir::AbstractString) =
     isfile(joinpath(target_dir, ".github", "workflows", "ad.yaml"))
 
-"""
+@doc raw"""
     scaffold_update
 
 Transitional alias for [`update`](@ref), which was called `scaffold_update`
@@ -8101,7 +8101,7 @@ function _emit_package_skeleton(
     return nothing
 end
 
-"""
+@doc """
     scaffold_generate(target_dir, package; authors = String[], uuid = <fresh>,
         ad = true, benchmarks = false, unregistered_sources = false, kwargs...)
 

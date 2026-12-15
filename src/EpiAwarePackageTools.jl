@@ -1,4 +1,4 @@
-"""
+@doc raw"""
     EpiAwarePackageTools
 
 Shared, package-agnostic test utilities for EpiAware Julia packages.

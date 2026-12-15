@@ -3,7 +3,7 @@
 # AirspeedVelocity's own `benchpkgtable`/`benchpkgplot`, separately from
 # this module.
 
-"""
+@doc raw"""
     EpiAwarePackageTools.Benchmarks
 
 Generic benchmark-reporting harness shared across EpiAware packages.
@@ -72,7 +72,7 @@ const TOP_N = 15               # rows shown in the "most changed" table
 _is_regression(ratio::Real, threshold::Real) =
     isfinite(ratio) && ratio >= threshold
 
-"""
+@doc raw"""
     fmt_time(ns)
 
 Format a nanosecond duration as a short human string (`ns`/`μs`/`ms`/`s`).
@@ -91,7 +91,7 @@ function fmt_time(ns::Real)
     end
 end
 
-"""
+@doc raw"""
     fmt_ratio(r)
 
 Format a head/base ratio to three digits. Returns `"—"` for `NaN`.
@@ -171,7 +171,7 @@ function _find_results(
     error("could not match rev $rev among $(basename.(candidates))")
 end
 
-"""
+@doc raw"""
     flatten_asv(dir, pkg, rev) -> Dict{String, Float64}
 
 Read the AirspeedVelocity `results_<pkg>@<rev>.json` file in `dir` and return a
@@ -317,7 +317,7 @@ function _full_section(io, base, head, prefix)
     return println(io, "\n</details>")
 end
 
-"""
+@doc raw"""
     asv_comment(base, head; ad_prefix = "AD gradients/") -> String
 
 Build a Markdown PR comment comparing two flat result maps (as returned by
@@ -351,7 +351,7 @@ function asv_comment(
     return String(take!(io))
 end
 
-"""
+@doc raw"""
     asv_comment(dir, pkg, base_rev, head_rev; ad_prefix = "AD gradients/")
         -> String
 
@@ -452,7 +452,7 @@ function _load_rows(pr_file::AbstractString, base_file::AbstractString)
     return _build_rows(pr, base)
 end
 
-"""
+@doc raw"""
     regressions(pr_file, base_file, threshold) -> Vector{Pair{String, Float64}}
 
 The benchmarks that regressed between two BenchmarkTools result files.
@@ -555,7 +555,7 @@ function _summary_table(rows, group_of, group_order)
     return String(take!(io))
 end
 
-"""
+@doc raw"""
     compare_comment(pr_file, base_file; ad_prefix = "AD gradients",
         backend_order = String[],
         marker = "<!-- benchmark-comparison -->",
@@ -627,7 +627,7 @@ end
 
 # ---- in-process suite runner ----------------------------------------------
 
-"""
+@doc raw"""
     assert_checkout_under_test(root)
 
 Fail unless the package whose `Project.toml` is at `root` is loaded from `root`.
@@ -664,7 +664,7 @@ function assert_checkout_under_test(root::AbstractString)
     )
 end
 
-"""
+@doc raw"""
     run_suite(suite; out_file = nothing, seconds = 1, verbose = true)
 
 Run a BenchmarkTools `BenchmarkGroup` and optionally save it to JSON.
@@ -711,7 +711,7 @@ function _min_node(BT, a, b)
     return tb < ta ? b : a
 end
 
-"""
+@doc raw"""
     min_merge(out_file, in_files)
 
 Merge the BenchmarkTools result files `in_files`, one per round, into
@@ -747,7 +747,7 @@ end
 # [`bootstrap_sources_registry`] via `LocalRegistry` (lazily loaded). Path
 # sources resolve relative to the environment or are staged in place, and are not registered. No-op when `[sources]` has only those.
 
-"""
+@doc raw"""
 The scratch registry the benchmark CI bootstraps into the runner's depot.
 """
 const SCRATCH_REGISTRY = "EpiAwareScratch"
@@ -763,7 +763,7 @@ const _SCRATCH_GITCONFIG = Dict(
 
 const _Source = @NamedTuple{name::String, url::String, rev::String}
 
-"""
+@doc raw"""
     git_sources(project) -> Vector{@NamedTuple{name, url, rev}}
 
 The git-pinned entries of a project's `[sources]` section, sorted by name.
@@ -805,7 +805,7 @@ function _is_registered(
     return false
 end
 
-"""
+@doc raw"""
     unregistered_sources(project; ignore_registry = SCRATCH_REGISTRY)
         -> Vector{@NamedTuple{name, url, rev}}
 
@@ -831,7 +831,7 @@ function unregistered_sources(
     end
 end
 
-"""
+@doc raw"""
     bootstrap_sources_registry(project = pwd(); depot, registry_name,
         work_dir, gitconfig) -> Vector{String}
 

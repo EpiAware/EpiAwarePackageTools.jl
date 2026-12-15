@@ -4,7 +4,7 @@
 # The package-specific parts (ignore lists, extension names, allowed
 # cross-references) are caller-supplied arguments, never baked in.
 
-"""
+@doc raw"""
     test_doctest(mod)
 
 Run Documenter's `doctest` over `mod`.
@@ -54,7 +54,7 @@ function test_doctest(mod::Module)
     end
 end
 
-"""
+@doc raw"""
     test_formatting(dirs; verbose = true)
     test_formatting(mod; ...)
 
@@ -124,7 +124,7 @@ function test_formatting(mod::Module; kwargs...)
     return test_formatting(dirs; kwargs...)
 end
 
-"""
+@doc raw"""
     test_linting(mod; kwargs...)
 
 Run JET static analysis (code linting) over `mod`.
@@ -138,7 +138,7 @@ test_linting(mod::Module; kwargs...) = test_jet(mod; kwargs...)
 
 # --- docstring format -------------------------------------------------------
 
-"""
+@doc raw"""
     _docstr_text(docstr)
 
 Render one `DocStr`'s text vector to a string, keeping only the
@@ -259,7 +259,7 @@ function _method_args(obj)
     return collect(args), has_kwargs
 end
 
-"""
+@doc raw"""
     test_docstring_format(mod; exported_only_examples = true,
         require_field_docs = true, crossref_ignore = (),
         examples_exempt = (), arg_sections_exempt = ())
@@ -521,7 +521,7 @@ function _on_surface(m, prefixes)
     return any(p -> startswith(mn, p), prefixes)
 end
 
-"""
+@doc raw"""
     raw_ambiguity_count(mod, extname)
 
 Total (unfiltered) method-ambiguity count over `(mod, ext)`, where `ext` is the
@@ -535,7 +535,7 @@ function raw_ambiguity_count(mod::Module, extname::Symbol)
     return length(detect_ambiguities(mod, ext; recursive = false))
 end
 
-"""
+@doc raw"""
     on_surface_ambiguities(mod, extname; prefixes = (string(nameof(mod)),))
 
 The ambiguous method pairs over `(mod, ext)` that `mod` or its extension owns:
@@ -562,7 +562,7 @@ function on_surface_ambiguities(
     )
 end
 
-"""
+@doc raw"""
     test_ext_ambiguities(mod, extname; prefixes = (string(nameof(mod)),),
         expect_phantoms = false, broken = false)
 
