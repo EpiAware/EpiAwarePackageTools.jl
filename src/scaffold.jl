@@ -1704,7 +1704,7 @@ end
 # registered in General, so it is bounded in `[compat]` rather than pinned by git
 # `[sources]`. When the adopting package is the kit, its own dep and source
 # already cover it and a second would make an invalid env.
-function _kit_env_lines(pkg::AbstractString)
+function _kit_env_lines(pkg)
     is_kit = pkg == KIT_NAME
     dep = is_kit ? "" : string(KIT_NAME, " = \"", KIT_UUID, "\"\n")
     compat = is_kit ? "" : string(KIT_NAME, " = \"", KIT_COMPAT, "\"\n")
@@ -4693,7 +4693,7 @@ end
 
 # Anything else in a custom tutorials folder keeps its relative path in the new
 # one: pages other groups name, and registered sources.
-function _plan_subdir_moves!(m, cfg, subdir, on_disk)
+function _plan_subdir_moves!(m, cfg, subdir::AbstractString, on_disk)
     prefix = subdir * "/"
     others = vcat(
         _nav_leaves(_docs_cfg_list(cfg, :PACKAGE_SECTIONS)),
