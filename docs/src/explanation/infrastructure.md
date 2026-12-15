@@ -201,7 +201,6 @@ Everything outside the markers stays the template's.
 
 `update` also takes over a README that has its own Contributing, Code of conduct or citation sections but no `<!-- standard-sections:start -->` marker.
 Those sections are replaced by the managed block, at the place the first of them stood, and the replaced prose stays in git.
-In `qa_config.jl`, `examples_exempt` and `arg_sections_exempt` exempt a named family of symbols from one docstring requirement while the rest stay enforced.
 
 ## The Julia floor
 
