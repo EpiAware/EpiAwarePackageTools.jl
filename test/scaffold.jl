@@ -3439,13 +3439,14 @@
             end
         end
 
-        @testset "standard sections replace a bespoke marker-less README's own" begin
+        @testset "standard sections replace a marker-less README's own" begin
             mktempdir() do dir
                 _fake_pkg(dir; name = "Fresh")
                 # An adopter with its own Contributing prose and no markers:
                 # the managed block takes the place of those sections.
-                body = "# Fresh\n\nIntro.\n\n## Contributing\n\nOur own prose.\n\n" *
-                    "### Style\n\nNested prose.\n\n## Usage\n\nKeep me.\n"
+                body = "# Fresh\n\nIntro.\n\n## Contributing\n\n" *
+                    "Our own prose.\n\n### Style\n\nNested prose.\n\n" *
+                    "## Usage\n\nKeep me.\n"
                 write(joinpath(dir, "README.md"), body)
                 res = update(dir; ad = false)
                 @test res.standard_sections === :migrated
@@ -3468,7 +3469,8 @@
         @testset "README takeover never drops unrelated content" begin
             using EpiAwarePackageTools: _replace_standard_sections,
                 _standard_section_heading, _local_blocks
-            blk = "<!-- standard-sections:start -->\nBLOCK\n<!-- standard-sections:end -->"
+            blk = "<!-- standard-sections:start -->\nBLOCK\n" *
+                "<!-- standard-sections:end -->"
             # Whole titles only.
             @test _standard_section_heading("## Contributing")
             @test _standard_section_heading("## Supporting and citing")
@@ -3485,24 +3487,28 @@
             out = _replace_standard_sections(foot, blk)
             @test occursin("Funded by X.", out)
             @test !occursin("Cite me.", out)
-            html = "# P\n\n## Citation\n\nCite me.\n\n<p align=\"center\">logo</p>\n"
+            html = "# P\n\n## Citation\n\nCite me.\n\n" *
+                "<p align=\"center\">logo</p>\n"
             @test occursin("logo", _replace_standard_sections(html, blk))
             # Fences (backtick or tilde) and HTML comments hide headings.
             hidden = "# P\n\n~~~\n# comment\n## Contributing\n~~~\n\n" *
                 "<!--\n## Contributing\nold\n-->\n\n## Usage\n\nKeep.\n"
             @test _replace_standard_sections(hidden, blk) == hidden
             # Several managed sections give one block, in the first one's place.
-            many = "# P\n\n## Contributing\n\nA.\n\n## Usage\n\nU.\n\n## Code of conduct\n\nB.\n"
+            many = "# P\n\n## Contributing\n\nA.\n\n## Usage\n\nU.\n\n" *
+                "## Code of conduct\n\nB.\n"
             out = _replace_standard_sections(many, blk)
             @test count("BLOCK", out) == 1
             @test occursin("U.", out)
             @test !occursin("A.", out) && !occursin("B.", out)
-            @test findfirst("BLOCK", out).start < findfirst("## Usage", out).start
+            @test findfirst("BLOCK", out).start <
+                findfirst("## Usage", out).start
         end
 
         @testset "local blocks: the same line twice, no end marker, CRLF" begin
             using EpiAwarePackageTools: _local_blocks
-            text = "a\nsteps:\nb\nsteps:\n# epiaware-local:start\nx\n# epiaware-local:end\n"
+            text = "a\nsteps:\nb\nsteps:\n# epiaware-local:start\nx\n" *
+                "# epiaware-local:end\n"
             blocks = _local_blocks(text)
             @test length(blocks) == 1
             @test blocks[1][1] == "steps:" && blocks[1][2] == 2
@@ -3510,7 +3516,8 @@
             open_text = "a\n# epiaware-local:start\nx\ny\n"
             @test length(_local_blocks(open_text)[1][3]) >= 3
             # CRLF is stripped from the block's lines.
-            crlf = "a\r\n# epiaware-local:start\r\nx\r\n# epiaware-local:end\r\n"
+            crlf = "a\r\n# epiaware-local:start\r\nx\r\n" *
+                "# epiaware-local:end\r\n"
             @test all(!endswith("\r"), _local_blocks(crlf)[1][3])
         end
 
@@ -3518,7 +3525,9 @@
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")
                 scaffold(dir; ad = false)
-                path = joinpath(dir, ".github", "workflows", "template-sync.yaml")
+                path = joinpath(
+                    dir, ".github", "workflows", "template-sync.yaml"
+                )
                 lines = readlines(path)
                 # A local block after the `jobs:` line.
                 at = findfirst(startswith("jobs:"), lines)
@@ -3540,9 +3549,8 @@
                 at = findfirst(l -> occursin("epiaware-local:start", l), lines)
                 lines[at - 1] = "      # a line the template does not have"
                 write(path, join(lines, "\n") * "\n")
-                @test_logs (:warn, r"anchor line is no longer") match_mode = :any update(
-                    dir; ad = false
-                )
+                @test_logs (:warn, r"anchor line is no longer") match_mode =
+                    :any update(dir; ad = false)
                 moved = read(path, String)
                 @test endswith(rstrip(moved), "# epiaware-local:end")
                 @test occursin("- run: echo local", moved)
@@ -5081,13 +5089,17 @@
             end
         end
 
-        @testset "ad = true keeps docs (ADFixtures, Mooncake) out of the workspace (#639)" begin
+        @testset "ad = true keeps docs out of the workspace (#639)" begin
             # Spacing the kit did not write still migrates.
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")
                 scaffold(dir; ad = false)
                 path = joinpath(dir, "Project.toml")
-                write(path, replace(read(path, String), "[\"test\", \"docs\"]" => "[\"test\",\"docs\"]"))
+                spaced = replace(
+                    read(path, String),
+                    "[\"test\", \"docs\"]" => "[\"test\",\"docs\"]"
+                )
+                write(path, spaced)
                 @test update(dir; ad = true).workspace === :migrated
                 @test occursin("projects = [\"test\"]", read(path, String))
             end
@@ -5853,7 +5865,8 @@ end
         @test _JULIA_COMPAT == "1.12"
         # No lts leg at the floor; lts stays for a package declaring lower.
         @test _JULIA_TEST_VERSIONS == "'[\"1.12\", \"1\", \"pre\"]'"
-        @test _JULIA_TEST_VERSIONS_BELOW_FLOOR == "'[\"1.12\", \"1\", \"lts\", \"pre\"]'"
+        @test _JULIA_TEST_VERSIONS_BELOW_FLOOR ==
+            "'[\"1.12\", \"1\", \"lts\", \"pre\"]'"
         mktempdir() do dir
             @test _julia_test_versions(false, dir) == _JULIA_TEST_VERSIONS
             @test _julia_test_versions(true, dir) == _JULIA_TEST_VERSIONS
@@ -7960,16 +7973,24 @@ end
         # A hard dependency pinned by git, as the package itself declares it.
         extra = replace(
             seeded,
-            "[sources]\n" => "[sources]\nOther = {url = \"https://github.com/Org/Other.jl\", rev = \"dev\"}\n",
-            "[deps]\n" => "[deps]\nOther = \"11111111-1111-1111-1111-111111111111\"\n",
+            "[sources]\n" => "[sources]\nOther = {url = " *
+                "\"https://github.com/Org/Other.jl\", rev = \"dev\"}\n",
+            "[deps]\n" => "[deps]\nOther = " *
+                "\"11111111-1111-1111-1111-111111111111\"\n",
             "[compat]\n" => "[compat]\nOther = \"0.1\"\n"
         )
         @test extra != seeded
         write(path, extra)
         update(dir)
         after = read(path, String)
-        @test occursin("Other = \"11111111-1111-1111-1111-111111111111\"", after)
-        @test occursin("Other = {url = \"https://github.com/Org/Other.jl\", rev = \"dev\"}", after)
+        @test occursin(
+            "Other = \"11111111-1111-1111-1111-111111111111\"", after
+        )
+        @test occursin(
+            "Other = {url = \"https://github.com/Org/Other.jl\", " *
+                "rev = \"dev\"}",
+            after
+        )
         @test occursin("Other = \"0.1\"", after)
         # Managed entries stay where the kit renders them, and a second sync
         # changes nothing.
@@ -7995,7 +8016,9 @@ end
         @test _target_julia_compat_lowest(dir) === nothing
         write(joinpath(dir, "Project.toml"), "name = \"X\"\n")
         @test _target_julia_compat_lowest(dir) === nothing
-        write(joinpath(dir, "Project.toml"), "[compat]\njulia = \"1.10, 1.12\"\n")
+        write(
+            joinpath(dir, "Project.toml"), "[compat]\njulia = \"1.10, 1.12\"\n"
+        )
         @test _target_julia_compat_lowest(dir) == v"1.10"
         # Nothing to raise without the environments.
         @test isempty(_raise_env_floors!(dir))
@@ -8005,7 +8028,8 @@ end
             "[compat]\nTestItemRunner = \"^1.0\"\nOther = \"weird\"\n"
         )
         @test _raise_env_floors!(dir) == ["test/Project.toml"]
-        @test occursin("TestItemRunner = \"1.3\"", read(joinpath(dir, "test", "Project.toml"), String))
+        test_project = read(joinpath(dir, "test", "Project.toml"), String)
+        @test occursin("TestItemRunner = \"1.3\"", test_project)
         @test _compat_lowest("weird") === nothing
     end
 
@@ -8019,15 +8043,20 @@ end
         content = "[deps]\nA = \"1\"\n"
         out = _preserve_env_extras(content, path)
         @test occursin("[sources]\nB = {path = \"..\"}", out)
-        @test _preserve_env_extras(content, joinpath(dir, "Project.toml")) == content
-        @test _preserve_env_extras(content, joinpath(jet, "absent", "Project.toml")) == content
+        @test _preserve_env_extras(
+            content, joinpath(dir, "Project.toml")
+        ) == content
+        @test _preserve_env_extras(
+            content, joinpath(jet, "absent", "Project.toml")
+        ) == content
     end
 
     # A block with no `with:` or only Julia-version keys.
     @test _without_julia_versions("") == ""
     @test _without_julia_versions("    uses: x\n") == "    uses: x\n"
     kept = _without_julia_versions(
-        "    with:\n      a: 1\n      julia_versions: '[\"1\"]'\n      julia-version: '1.12'\n"
+        "    with:\n      a: 1\n      julia_versions: '[\"1\"]'\n" *
+            "      julia-version: '1.12'\n"
     )
     @test occursin("a: 1", kept)
     @test !occursin("julia", kept)
@@ -8056,7 +8085,9 @@ end
         seeded = read(path, String)
         @test occursin("TestItemRunner = \"1.3\"", seeded)
         # An adopter that seeded a looser bound is raised, and told so.
-        loose = replace(seeded, "TestItemRunner = \"1.3\"" => "TestItemRunner = \"1\"")
+        loose = replace(
+            seeded, "TestItemRunner = \"1.3\"" => "TestItemRunner = \"1\""
+        )
         write(path, loose)
         res = update(dir)
         @test "test/Project.toml" in replace.(res.updated, "\\" => "/") ||
@@ -8066,23 +8097,42 @@ end
         # environment that carries one.
         kit = EpiAwarePackageTools.KIT_COMPAT
         @test occursin("EpiAwarePackageTools = \"$kit\"", seeded)
-        write(path, replace(seeded, "EpiAwarePackageTools = \"$kit\"" => "EpiAwarePackageTools = \"0.5.3\""))
+        write(
+            path,
+            replace(
+                seeded,
+                "EpiAwarePackageTools = \"$kit\"" =>
+                    "EpiAwarePackageTools = \"0.5.3\""
+            )
+        )
         res = update(dir)
         @test occursin("EpiAwarePackageTools = \"$kit\"", read(path, String))
         # A newer major the package admits survives the raise.
-        write(path, replace(seeded, "TestItemRunner = \"1.3\"" => "TestItemRunner = \"1, 2\""))
+        write(
+            path,
+            replace(
+                seeded,
+                "TestItemRunner = \"1.3\"" => "TestItemRunner = \"1, 2\""
+            )
+        )
         update(dir)
         @test occursin("TestItemRunner = \"1.3, 2\"", read(path, String))
         # The `[deps]` UUID line is untouched, and a bound already at or
         # above the floor is left alone.
-        write(path, replace(seeded, "TestItemRunner = \"1.3\"" => "TestItemRunner = \"1.4\""))
+        write(
+            path,
+            replace(
+                seeded,
+                "TestItemRunner = \"1.3\"" => "TestItemRunner = \"1.4\""
+            )
+        )
         update(dir)
         @test occursin("TestItemRunner = \"1.4\"", read(path, String))
         @test occursin("TestItemRunner = \"f8b46487", read(path, String))
     end
 end
 
-@testitem "unregistered [sources] pins: no downgrade job, no secret flag (#645)" begin
+@testitem "unregistered [sources] pins: no downgrade job or flag (#645)" begin
     using Test
     using EpiAwarePackageTools
     using EpiAwarePackageTools: update
@@ -8096,17 +8146,21 @@ end
                 "authors = [\"Ada Lovelace\"]\n"
         )
         scaffold(dir; ad = false, downgrade_compat = true)
-        @test occursin("downgrade-compat:", read(_p(dir, ".github/workflows/test.yaml"), String))
+        test_yaml = _p(dir, ".github/workflows/test.yaml")
+        @test occursin("downgrade-compat:", read(test_yaml, String))
         # A git pin on a sibling: the downgrade job is dropped, with a warning.
         write(
             joinpath(dir, "Project.toml"),
             read(joinpath(dir, "Project.toml"), String) *
-                "\n[sources]\nSib = {url = \"https://github.com/Org/Sib.jl\", " *
+                "\n[sources]\nSib = " *
+                "{url = \"https://github.com/Org/Sib.jl\", " *
                 "rev = \"0123456789abcdef0123456789abcdef01234567\"}\n"
         )
         res = update(dir; ad = false, downgrade_compat = true)
-        @test !occursin("downgrade-compat:", read(_p(dir, ".github/workflows/test.yaml"), String))
-        @test any(w -> occursin("downgrade-compat is not written", w), res.warnings)
+        @test !occursin("downgrade-compat:", read(test_yaml, String))
+        @test any(
+            w -> occursin("downgrade-compat is not written", w), res.warnings
+        )
         # The pre-commit hook skips `rev = "<40 hex>"` lines.
         hook = read(_p(dir, ".pre-commit-config.yaml"), String)
         @test occursin("--exclude-lines", hook)
@@ -8120,22 +8174,26 @@ end
     using EpiAwarePackageTools: update, _license_from_text, _apply_license_field
 
     @test _license_from_text("MIT License\n\nCopyright") == "MIT"
-    @test _license_from_text("Apache License\n Version 2.0, January 2004") == "Apache-2.0"
-    @test _license_from_text("GNU GENERAL PUBLIC LICENSE\n Version 2, June 1991") ==
-        "GPL-2.0-or-later"
+    @test _license_from_text("Apache License\n Version 2.0, January 2004") ==
+        "Apache-2.0"
+    @test _license_from_text(
+        "GNU GENERAL PUBLIC LICENSE\n Version 2, June 1991"
+    ) == "GPL-2.0-or-later"
     @test _license_from_text("Proprietary") === nothing
 
     mktempdir() do dir
         proj = joinpath(dir, "Project.toml")
         write(
             proj,
-            "name = \"Wombat\"\nuuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
                 "authors = [\"Ada Lovelace\"]\nversion = \"0.1.0\"\n"
         )
         res = scaffold(dir; ad = false)
         text = read(proj, String)
         @test occursin("license = \"MIT\"\nversion = \"0.1.0\"", text)
-        @test any(endswith("Project.toml"), res.created) || any(endswith("Project.toml"), res.updated)
+        @test any(endswith("Project.toml"), res.created) ||
+            any(endswith("Project.toml"), res.updated)
         # Written once, and a declared value is the package's own.
         @test _apply_license_field(dir, "MIT") === :preserved
         update(dir; ad = false)
@@ -8146,17 +8204,25 @@ end
     mktempdir() do dir
         write(
             joinpath(dir, "Project.toml"),
-            "name = \"Wombat\"\nuuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
                 "version = \"0.1.0\"\n"
         )
-        write(joinpath(dir, "LICENSE"), "Apache License\n Version 2.0, January 2004\n")
+        write(
+            joinpath(dir, "LICENSE"),
+            "Apache License\n Version 2.0, January 2004\n"
+        )
         @test _apply_license_field(dir, "MIT") === :injected
-        @test occursin("license = \"Apache-2.0\"", read(joinpath(dir, "Project.toml"), String))
+        project = read(joinpath(dir, "Project.toml"), String)
+        @test occursin("license = \"Apache-2.0\"", project)
     end
     # An empty or single-quoted declaration is still a declaration.
     for decl in ("license = \"\"", "license = 'MIT'")
         mktempdir() do dir
-            write(joinpath(dir, "Project.toml"), "name = \"Wombat\"\n$decl\nversion = \"0.1.0\"\n")
+            write(
+                joinpath(dir, "Project.toml"),
+                "name = \"Wombat\"\n$decl\nversion = \"0.1.0\"\n"
+            )
             @test _apply_license_field(dir, "MIT") === :preserved
         end
     end
@@ -8169,7 +8235,7 @@ end
     end
 end
 
-@testitem "ad_enzyme_reverse_julia runs Enzyme reverse unpinned and survives a sync" begin
+@testitem "ad_enzyme_reverse_julia unpins Enzyme reverse across a sync" begin
     using Test
     using EpiAwarePackageTools
     using EpiAwarePackageTools: update, scaffold_inputs
@@ -8200,12 +8266,17 @@ end
         update(dir; ad_enzyme_reverse_julia = "1.11")
         update(dir)
         @test occursin("julia-version: '1.11'", read(ad_path, String))
-        @test_throws ErrorException scaffold_inputs(dir; ad_enzyme_reverse_julia = "1'; x")
-        @test_throws ErrorException scaffold_inputs(dir; ad_enzyme_reverse_julia = "true")
+        @test_throws ErrorException scaffold_inputs(
+            dir; ad_enzyme_reverse_julia = "1'; x"
+        )
+        @test_throws ErrorException scaffold_inputs(
+            dir; ad_enzyme_reverse_julia = "true"
+        )
         # A hand-edited, double-quoted or bare pin is read back, not reset.
         for lit in ("\"1.10\"", "1.10")
             text = replace(
-                read(ad_path, String), r"julia-version: '1\.11'" => "julia-version: $lit"
+                read(ad_path, String),
+                r"julia-version: '1\.11'" => "julia-version: $lit"
             )
             write(ad_path, text)
             update(dir)
@@ -8219,12 +8290,13 @@ end
     using EpiAwarePackageTools
     using EpiAwarePackageTools: _detect_unregistered_sources
 
-    pin = "[sources]\nSib = {url = \"https://github.com/Org/Sib.jl\", rev = \"" *
-        "0123456789abcdef0123456789abcdef01234567\"}\n"
+    pin = "[sources]\nSib = {url = \"https://github.com/Org/Sib.jl\", " *
+        "rev = \"0123456789abcdef0123456789abcdef01234567\"}\n"
     mktempdir() do dir
         write(
             joinpath(dir, "Project.toml"),
-            "name = \"Wombat\"\nuuid = \"00000000-0000-0000-0000-000000000000\"\n"
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n"
         )
         for rel in ("docs", "benchmark", "test/jet", "test/ad")
             mkpath(joinpath(dir, rel))
@@ -8235,7 +8307,8 @@ end
         write(joinpath(dir, "test", "Project.toml"), pin)
         @test _detect_unregistered_sources(dir)
         rm(joinpath(dir, "test", "Project.toml"))
-        write(joinpath(dir, "Project.toml"), read(joinpath(dir, "Project.toml"), String) * pin)
+        project = joinpath(dir, "Project.toml")
+        write(project, read(project, String) * pin)
         @test _detect_unregistered_sources(dir)
     end
 end
@@ -8244,9 +8317,13 @@ end
     using Test
     using EpiAwarePackageTools
 
-    src = read(joinpath(pkgdir(EpiAwarePackageTools), "templates", "benchmark", "compare.jl"), String)
+    compare = joinpath(
+        pkgdir(EpiAwarePackageTools), "templates", "benchmark", "compare.jl"
+    )
+    src = read(compare, String)
     order = match(r"const BACKEND_ORDER = \[(.*?)\]"s, src)
-    listed = [String(m.captures[1]) for m in eachmatch(r"\"([^\"]+)\"", order.captures[1])]
+    quoted = eachmatch(r"\"([^\"]+)\"", order.captures[1])
+    listed = [String(m.captures[1]) for m in quoted]
     headers = [b.header for b in EpiAwarePackageTools._AD_BACKENDS]
     # Every catalogue backend is ordered, so none falls to the end unnamed.
     @test Set(headers) ⊆ Set(listed)
@@ -8302,10 +8379,13 @@ end
         old = replace(
             old,
             "\"flag\":\"ad-mooncake-forward\"}]'" =>
-                "\"flag\":\"ad-mooncake-forward\"},{\"name\":\"Enzyme reverse\"," *
+                "\"flag\":\"ad-mooncake-forward\"}," *
+                "{\"name\":\"Enzyme reverse\"," *
                 "\"tag\":\"enzyme_reverse\",\"flag\":\"ad-enzyme-reverse\"}]'"
         )
-        old = replace(old, "    secrets:" => "      test_project: test/ad2\n      julia_versions: '[\"lts\"]'\n    secrets:"; count = 1)
+        extra = "      test_project: test/ad2\n" *
+            "      julia_versions: '[\"lts\"]'\n"
+        old = replace(old, "    secrets:" => extra * "    secrets:"; count = 1)
         write(ad_path, old)
         update(dir)
         main, pinned = split(
@@ -8776,7 +8856,11 @@ end
         pkg = joinpath(dir, "Foo")
         scaffold_generate(pkg, "Foo"; authors = ["Ada Lovelace"])
         text = read(joinpath(pkg, "src", "Foo.jl"), String)
-        @test occursin("using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS,\n    TYPEDEF", text)
+        @test occursin(
+            "using DocStringExtensions: @template, DOCSTRING, EXPORTS, " *
+                "IMPORTS,\n    TYPEDEF",
+            text
+        )
     end
 end
 
@@ -8796,37 +8880,53 @@ end
         names = ("test", "ad", "pre-commit", "document", "registrability")
         scaffold(dir)
         for n in names
-            @test occursin("  push:\n    branches: [main]\n", read(joinpath(wf, n * ".yaml"), String))
+            @test occursin(
+                "  push:\n    branches: [main]\n",
+                read(joinpath(wf, n * ".yaml"), String)
+            )
         end
         update(dir; push_branches = ["main", "dev"])
         for n in names
-            @test occursin("branches: [main, dev]", read(joinpath(wf, n * ".yaml"), String))
+            @test occursin(
+                "branches: [main, dev]", read(joinpath(wf, n * ".yaml"), String)
+            )
         end
         # The version workflows stay on `main`.
-        @test occursin("branches: [main]", read(joinpath(wf, "auto-version-increment.yaml"), String))
+        @test occursin(
+            "branches: [main]",
+            read(joinpath(wf, "auto-version-increment.yaml"), String)
+        )
         # A bare resync keeps the list, and an explicit one replaces it.
         update(dir)
-        @test occursin("branches: [main, dev]", read(joinpath(wf, "test.yaml"), String))
+        @test occursin(
+            "branches: [main, dev]", read(joinpath(wf, "test.yaml"), String)
+        )
         update(dir; push_branches = "main")
-        @test occursin("branches: [main]", read(joinpath(wf, "test.yaml"), String))
+        @test occursin(
+            "branches: [main]", read(joinpath(wf, "test.yaml"), String)
+        )
         # The block form older releases wrote is read back too.
         write(
             joinpath(wf, "test.yaml"),
-            "on:\n  push:\n    branches:\n      - main\n      - dev\n  pull_request:\n"
+            "on:\n  push:\n    branches:\n      - main\n      - dev\n" *
+                "  pull_request:\n"
         )
         @test EpiAwarePackageTools._detect_push_branches(dir) == ["main", "dev"]
         # Comments, globs, CRLF and other `push:` keys are read, not reset.
         write(
             joinpath(wf, "test.yaml"),
-            "on:\r\n  push:\r\n    tags: ['v*']\r\n    branches:\r\n      - main\r\n      - 'release/**'  # frozen\r\n  pull_request:\r\n"
+            "on:\r\n  push:\r\n    tags: ['v*']\r\n    branches:\r\n" *
+                "      - main\r\n      - 'release/**'  # frozen\r\n" *
+                "  pull_request:\r\n"
         )
-        @test EpiAwarePackageTools._detect_push_branches(dir) == ["main", "release/**"]
+        @test EpiAwarePackageTools._detect_push_branches(dir) ==
+            ["main", "release/**"]
         @test_throws ErrorException update(dir; push_branches = ["ma in"])
         @test_throws ErrorException update(dir; push_branches = String[])
     end
 end
 
-@testitem "update adds FiniteDifferences to an existing test/ad environment" begin
+@testitem "update adds FiniteDifferences to an existing test/ad env" begin
     using Test
     using Pkg
     using EpiAwarePackageTools
@@ -8860,16 +8960,24 @@ end
         update(dir)
         @test read(env, String) == synced
         # A CRLF file with a commented header and no `[compat]` stays valid.
-        crlf = "[deps] # tools\r\nTest = \"8dfed614-e22c-5e08-85e1-65c5234f0b40\"\r\n"
+        crlf = "[deps] # tools\r\n" *
+            "Test = \"8dfed614-e22c-5e08-85e1-65c5234f0b40\"\r\n"
         write(env, crlf)
-        @test EpiAwarePackageTools._ensure_ad_env_deps!(dir) == ["test/ad/Project.toml"]
+        @test EpiAwarePackageTools._ensure_ad_env_deps!(dir) ==
+            ["test/ad/Project.toml"]
         parsed = Pkg.TOML.parsefile(env)
         @test haskey(parsed["deps"], "FiniteDifferences")
         @test parsed["compat"]["FiniteDifferences"] == "0.12"
         @test !occursin(r"[^\r]\n", read(env, String))
         # A name only in `[weakdeps]` still gets a `[deps]` entry.
-        write(env, "[deps]\nTest = \"8dfed614-e22c-5e08-85e1-65c5234f0b40\"\n\n[weakdeps]\nFiniteDifferences = \"26cc04aa-876d-5657-8c51-4c34ba976000\"\n")
-        @test EpiAwarePackageTools._ensure_ad_env_deps!(dir) == ["test/ad/Project.toml"]
+        write(
+            env,
+            "[deps]\nTest = \"8dfed614-e22c-5e08-85e1-65c5234f0b40\"\n\n" *
+                "[weakdeps]\n" *
+                "FiniteDifferences = \"26cc04aa-876d-5657-8c51-4c34ba976000\"\n"
+        )
+        @test EpiAwarePackageTools._ensure_ad_env_deps!(dir) ==
+            ["test/ad/Project.toml"]
     end
 end
 
@@ -8887,7 +8995,9 @@ end
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
         # A fresh scaffold tests the declared floor.
         scaffold(dir)
-        @test occursin("julia_versions: '[\"1.13\", \"1\", \"pre\"]'", read(wf, String))
+        @test occursin(
+            "julia_versions: '[\"1.13\", \"1\", \"pre\"]'", read(wf, String)
+        )
         # A workflow written for an older floor is raised on the next sync, the
         # package's own entries (no `pre` here) staying, `lts` dropped.
         text = read(wf, String)
@@ -8934,7 +9044,9 @@ end
         write(joinpath(dir, "Project.toml"), proj("1.12"))
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
         scaffold(dir)
-        @test occursin("julia_versions: '[\"1.12\", \"1\", \"pre\"]'", read(wf, String))
+        @test occursin(
+            "julia_versions: '[\"1.12\", \"1\", \"pre\"]'", read(wf, String)
+        )
         before = read(wf, String)
         update(dir)
         @test read(wf, String) == before

@@ -726,7 +726,8 @@ function _target_julia_compat_lowest(target_dir::AbstractString)
     proj = joinpath(target_dir, "Project.toml")
     isfile(proj) || return nothing
     m = match(r"(?m)^julia\s*=\s*\"([^\"]*)\"", read(proj, String))
-    return m === nothing ? nothing : _compat_lowest(String(something(m.captures[1])))
+    m === nothing && return nothing
+    return _compat_lowest(String(something(m.captures[1])))
 end
 
 # The seeded matrix for a target: the floor matrix, unless its own compat
@@ -1313,7 +1314,8 @@ into a template:
     (`* @{{REVIEWER}}`), the Dependabot `reviewers` and the version-bump
     assignee. A username or `org/team` slug — GitHub
     cannot assign a bare org. When omitted (`nothing`), the handle persisted in
-    CODEOWNERS is kept, and an EpiAware package with none gets `$(DEFAULT_REVIEWER)`.
+    CODEOWNERS is kept, and an EpiAware package with none gets
+    `$(DEFAULT_REVIEWER)`.
     Any other package gets no owner (CODEOWNERS ships a commented placeholder,
     Dependabot gets no `reviewers`), so a bare org is never hardcoded. `""`
     omits the owner for an EpiAware package too.
@@ -1521,7 +1523,9 @@ function scaffold_inputs(
     # A fresh UUID for the seeded ADFixtures registry skeleton (a new path
     # package). Generated once per call; the author keeps it thereafter.
     adfix_uuid = string(UUIDs.uuid4())
-    docs_deploy_url, docs_url = _docs_hosting(target_dir, docs_subdomain, pkg, rp)
+    docs_deploy_url, docs_url = _docs_hosting(
+        target_dir, docs_subdomain, pkg, rp
+    )
     # Recover any DOI persisted in the README badge block so a scheduled
     # resync keeps it instead of stripping it.
     resolved_doi, resolved_zenodo = if doi === nothing && zenodo_badge === nothing
@@ -1621,7 +1625,8 @@ end
 # holder, which is the authors unless given.
 function _authors_and_holder(proj::AbstractString, authors, holder)
     names = _author_name.(_project_authors(proj))
-    auth = authors === nothing ? (isempty(names) ? nothing : join(names, ", ")) : authors
+    from_project = isempty(names) ? nothing : join(names, ", ")
+    auth = authors === nothing ? from_project : authors
     return auth, holder === nothing ? auth : holder
 end
 
@@ -1682,12 +1687,12 @@ function _docs_hosting(target_dir::AbstractString, docs_subdomain, pkg, rp)
     return _docs_deploy_url(sub), _docs_url(rp, sub)
 end
 
-# The kit's own `[deps]` line and `[compat]` bound for a managed environment, and
-# the bounds the seeded AD environments carry for every dependency, so Dependabot
-# widens a bound rather than inventing one at the current patch. The kit is
-# registered in General, so it is bounded in `[compat]` rather than pinned by git
-# `[sources]`. When the adopting package is the kit, its own dep and source
-# already cover it and a second would make an invalid env.
+# The kit's own `[deps]` line and `[compat]` bound for a managed environment,
+# and the bounds the seeded AD environments carry for every dependency, so
+# Dependabot widens a bound rather than inventing one at the current patch.
+# The kit is registered in General, so it is bounded in `[compat]` rather than
+# pinned by git `[sources]`. When the adopting package is the kit, its own dep
+# and source already cover it and a second would make an invalid env.
 function _kit_env_lines(pkg)
     is_kit = pkg == KIT_NAME
     dep = is_kit ? "" : string(KIT_NAME, " = \"", KIT_UUID, "\"\n")
@@ -2244,7 +2249,8 @@ function _preserve_env_extras(content::AbstractString, dest::AbstractString)
     rendered = _table_entries(content)
     lines = split(String(content), '\n')
     for table in _EXTRAS_TABLES
-        have = Set(first(p) for p in get(rendered, table, Pair{String, String}[]))
+        rendered_pairs = get(rendered, table, Pair{String, String}[])
+        have = Set(first(p) for p in rendered_pairs)
         extra = [
             last(p) for p in get(committed, table, Pair{String, String}[])
                 if !(first(p) in have) && first(p) != KIT_NAME
@@ -2299,7 +2305,8 @@ function _local_blocks(text::AbstractString)
         if open_block === nothing
             if occursin(_LOCAL_BLOCK_START, line)
                 open_block = String[line]
-                open_anchor = (anchor, isempty(anchor) ? 0 : get(seen, anchor, 0))
+                nth_seen = isempty(anchor) ? 0 : get(seen, anchor, 0)
+                open_anchor = (anchor, nth_seen)
             elseif !isempty(strip(line))
                 anchor = String(strip(line))
                 seen[anchor] = get(seen, anchor, 0) + 1
@@ -2332,8 +2339,12 @@ function _preserve_local_blocks(content::AbstractString, dest::AbstractString)
             if length(hits) >= nth && nth > 0
                 at = hits[nth]
             else
-                @warn "A package-local block's anchor line is no longer in the " *
-                    "template, so the block was put at the end of $dest" anchor
+                @warn(
+                    "A package-local block's anchor line is no longer in " *
+                        "the template, so the block was put at the end of " *
+                        "$dest",
+                    anchor
+                )
                 # Ahead of the trailing newline.
                 at = length(lines) - (isempty(last(lines)) ? 1 : 0)
             end
@@ -2428,8 +2439,8 @@ function _preserve_caller_with_inputs(
         block = String(something(m.captures[3], ""))
         isempty(block) && continue
         get!(first_block, String(something(m.captures[2])), block)
-        existing[(String(something(m.captures[2])), _caller_job_name(committed, m))] =
-            block
+        job = _caller_job_name(committed, m)
+        existing[(String(something(m.captures[2])), job)] = block
     end
     isempty(existing) && return content
     out = IOBuffer()
@@ -2467,7 +2478,9 @@ function _without_julia_versions(block::AbstractString)
         p for p in parsed.inputs
             if !(first(p) in ("julia_versions", "julia-version"))
     ]
-    return _render_with_block(parsed.head, parsed.indent, inputs, parsed.trailing)
+    return _render_with_block(
+        parsed.head, parsed.indent, inputs, parsed.trailing
+    )
 end
 
 # The job a `_CALLER_JOB` match belongs to: the nearest `^  <name>:` line
@@ -2619,7 +2632,8 @@ end
 # The supported SPDX identifier a licence text carries, or `nothing`.
 function _license_from_text(text::AbstractString)
     occursin(r"(?i)\bMIT License\b", text) && return "MIT"
-    occursin(r"(?i)Apache License.{0,40}Version 2\.0"s, text) && return "Apache-2.0"
+    occursin(r"(?i)Apache License.{0,40}Version 2\.0"s, text) &&
+        return "Apache-2.0"
     occursin(r"(?i)GNU GENERAL PUBLIC LICENSE.{0,40}Version 2"s, text) &&
         return "GPL-2.0-or-later"
     return nothing
@@ -2642,8 +2656,11 @@ function _apply_license_field(target_dir::AbstractString, spdx::AbstractString)
         isempty(spdx) && return :skipped
     end
     lines = split(read(proj, String), '\n')
-    top = something(findfirst(l -> occursin(r"^\s*\[", l), lines), length(lines) + 1)
-    version = findfirst(l -> occursin(r"^\s*version\s*=", l), lines[1:(top - 1)])
+    first_table = findfirst(l -> occursin(r"^\s*\[", l), lines)
+    top = something(first_table, length(lines) + 1)
+    version = findfirst(
+        l -> occursin(r"^\s*version\s*=", l), lines[1:(top - 1)]
+    )
     at = version === nothing ? top : version
     # Never ahead of the first key, and never after a trailing blank line.
     while at > 1 && isempty(lines[at - 1]) && version === nothing
@@ -2900,7 +2917,8 @@ const _DEFAULT_PUSH_BRANCHES = ["main"]
 
 # The start of the `push:` trigger in `test.yaml` up to its `branches:` key.
 # Other `push:` keys may sit before it.
-const _PUSH_HEAD = "(?m)^  push:\\n(?:    (?!branches:)[^\\n]*\\n)*?    branches:"
+const _PUSH_HEAD =
+    "(?m)^  push:\\n(?:    (?!branches:)[^\\n]*\\n)*?    branches:"
 
 # The raw branch tokens of the push trigger, in flow form (`[a, b]`) or in the
 # block form older releases wrote (one `- name` line per branch), or `nothing`.
@@ -2947,24 +2965,33 @@ end
 
 _push_branches_flow(names) = string("[", join(names, ", "), "]")
 
-# The comment that records an unpinned choice in `ad.yaml`, so a resync keeps it.
-const _AD_ENZYME_UNPINNED_NOTE =
-    "# ad_enzyme_reverse_julia = false: Enzyme reverse runs on the same Julia as the other backends."
+# The `julia-version` of the `ad-enzyme-reverse` job in `ad.yaml`, shared with
+# the AD open-failure report.
+const _ENZYME_PIN_RE =
+    r"(?s)\n  ad-enzyme-reverse:\n.*?julia-version: *['\"]?([^'\"\s]+)['\"]?"
+
+# The comment that records an unpinned choice in `ad.yaml`, so a resync keeps
+# it.
+const _AD_ENZYME_UNPINNED_NOTE = string(
+    "# ad_enzyme_reverse_julia = false: Enzyme reverse runs on the same Julia ",
+    "as the other backends."
+)
 
 # The pin a target keeps: its committed `ad-enzyme-reverse` job's
-# `julia-version`, `false` when it recorded that it runs unpinned, else `nothing`
-# (the default pin applies).
+# `julia-version`, `false` when it recorded that it runs unpinned, else
+# `nothing` (the default pin applies).
 function _detect_ad_enzyme_pin(target_dir::AbstractString)
     f = joinpath(target_dir, ".github", "workflows", "ad.yaml")
     isfile(f) || return nothing
     text = read(f, String)
     occursin(_AD_ENZYME_UNPINNED_NOTE, text) && return false
-    m = match(r"(?s)\n  ad-enzyme-reverse:\n.*?julia-version: *['\"]?([^'\"\s]+)['\"]?", text)
+    m = match(_ENZYME_PIN_RE, text)
     return m === nothing ? nothing : String(something(m.captures[1]))
 end
 
 # The pin to render: an explicit keyword wins (`false` for none, `true` for the
-# default), then what the target recorded, then the default. `nothing` is no pin.
+# default), then what the target recorded, then the default. `nothing` is no
+# pin.
 function _resolve_ad_enzyme_pin(target_dir::AbstractString, given)
     pin = given === nothing ? _detect_ad_enzyme_pin(target_dir) : given
     pin === nothing && return _AD_ENZYME_REVERSE_JULIA
@@ -2991,8 +3018,9 @@ end
 # pinned Enzyme reverse backends, empty when none is selected. The reusable
 # takes one Julia version per call, so a per-backend version is a second job.
 # Built with the seed ref, which `_preserve_reusable_refs` overwrites with the
-# destination's Dependabot-bumped ref, like the `downgrade-compat` job. Unpinned,
-# it is only the note that records the choice (when Enzyme reverse is selected).
+# destination's Dependabot-bumped ref, like the `downgrade-compat` job.
+# Unpinned, it is only the note that records the choice (when Enzyme reverse is
+# selected).
 function _ad_enzyme_job(bs, extra_lines::AbstractString, pin)
     pinned = [b for b in bs if _ad_enzyme_reverse(b)]
     isempty(pinned) && return ""
@@ -3001,8 +3029,10 @@ function _ad_enzyme_job(bs, extra_lines::AbstractString, pin)
     # package's own versions, rather than leaving it with an empty matrix.
     length(pinned) == length(bs) && return ""
     return string(
-        "\n\n  # Enzyme reverse can segfault on Julia 1.13 (LLVM 20 ADCE) until a\n",
-        "  # package marks the quantities Enzyme should not trace as inactive.\n",
+        "\n\n  # Enzyme reverse can segfault on Julia 1.13 (LLVM 20 ADCE) ",
+        "until a\n",
+        "  # package marks the quantities Enzyme should not trace as ",
+        "inactive.\n",
         "  # Set `ad_enzyme_reverse_julia = false` once this package has.\n",
         "  ad-enzyme-reverse:\n",
         "    uses: ", WORKFLOWS_ORG, "/.github/.github/workflows/ad.yml@",
@@ -3464,8 +3494,9 @@ end
 # registry declares, minus the pairs it declares broken or skipped, timed as
 # the prepared per-call cost the docs page reports. A pair whose preparation
 # throws and is not declared broken fails the suite, as it fails the gradient
-# tests, so a silent gap cannot reach the report. Carries its own leading newline
-# and none at the end, so the template keeps its single trailing newline.
+# tests, so a silent gap cannot reach the report. Carries its own leading
+# newline and none at the end, so the template keeps its single trailing
+# newline.
 function _ad_bench_suite(ad::Bool)
     ad || return string(
         "\n# Example AD-gradient group (folded into a matrix by ",
@@ -4658,7 +4689,10 @@ function _plan_legacy_tutorials!(m, cfg)
             moved = _plan_group_moves!(m, entry.second, folder)
             push!(tutorials, String(entry.first) => moved)
         else
-            push!(getting_started, _plan_group_moves!(m, entry, _GETTING_STARTED_DIR))
+            push!(
+                getting_started,
+                _plan_group_moves!(m, entry, _GETTING_STARTED_DIR)
+            )
         end
     end
     isempty(getting_started) ||
@@ -4689,7 +4723,10 @@ function _plan_subdir_moves!(m, cfg, subdir::AbstractString, on_disk)
         push!(m.renamed, leaf => string(_TUTORIALS_DIR, "/", new))
     end
     moved = Set(first.(m.moves))
-    sources = vcat(_docs_cfg_list(cfg, :LIGHT_TUTORIALS), _docs_cfg_list(cfg, :HEAVY_TUTORIALS))
+    sources = vcat(
+        _docs_cfg_list(cfg, :LIGHT_TUTORIALS),
+        _docs_cfg_list(cfg, :HEAVY_TUTORIALS)
+    )
     for src in sources
         old = prefix * String(src)
         (old in moved || !on_disk(old)) && continue
@@ -4709,7 +4746,8 @@ function _section_suggestions(cfg)
         for (sym, label, dir) in _DOCS_GROUPS
             all(l -> startswith(l, dir * "/"), leaves) || continue
             value = _unprefix_nav(s.second, dir)
-            entries = value isa AbstractVector ? value : Any[String(s.first) => value]
+            entries = value isa AbstractVector ? value :
+                Any[String(s.first) => value]
             push!(
                 suggestions,
                 string(
@@ -5546,15 +5584,16 @@ end
 # only: a heading such as "Supporting functions" is not one of them.
 const _STANDARD_SECTION_TITLES = (
     "contributing", "code of conduct", "how to cite", "citation", "citing",
-    "supporting and citing", "citing and supporting", "cite", "citing this package",
-    "how to cite this package", "supporting",
+    "supporting and citing", "citing and supporting", "cite",
+    "citing this package", "how to cite this package", "supporting",
 )
 
 # Whether a line is the `##` heading of one of the standard sections.
 function _standard_section_heading(line::AbstractString)
     m = match(r"^##\s+(.+?)\s*#*\s*$", line)
     m === nothing && return false
-    title = lowercase(strip(replace(String(something(m.captures[1])), r"[*_`]" => "")))
+    heading = String(something(m.captures[1]))
+    title = lowercase(strip(replace(heading, r"[*_`]" => "")))
     return title in _STANDARD_SECTION_TITLES
 end
 
@@ -5729,8 +5768,8 @@ end
 
 # --- managed floors in the package-owned test environments ------------------
 #
-# `test/Project.toml` and the other environments below are seeded once, so a bound
-# the kit later raises never reaches an adopter that already has the file.
+# `test/Project.toml` and the other environments below are seeded once, so a
+# bound the kit later raises never reaches an adopter that already has the file.
 # The floors below are ones the managed CI cannot run without, so they are
 # re-applied on every sync, and only ever raised.
 #
@@ -5763,8 +5802,8 @@ function _compat_lowest(bound::AbstractString)
         m === nothing && return nothing
         v = VersionNumber(
             parse(Int, something(m.captures[1])),
-            m.captures[2] === nothing ? 0 : parse(Int, something(m.captures[2])),
-            m.captures[3] === nothing ? 0 : parse(Int, something(m.captures[3]))
+            _captured_int(m, 2),
+            _captured_int(m, 3)
         )
         (lowest === nothing || v < lowest) && (lowest = v)
     end
@@ -5773,14 +5812,18 @@ end
 
 # The finite-difference package the AD reference check loads from the
 # `test/ad` environment (see `_fd_gradient`).
-const _FD_PKG = ("FiniteDifferences", "26cc04aa-876d-5657-8c51-4c34ba976000", "0.12")
+const _FD_PKG = (
+    "FiniteDifferences", "26cc04aa-876d-5657-8c51-4c34ba976000", "0.12",
+)
 
 # Add `FiniteDifferences` to an existing `test/ad/Project.toml` that lacks it,
 # so a package seeded before the reference check used it gets the dependency on
 # its next sync. Returns the relative paths rewritten.
 # `text` with `entry` added on the line after the `[section]` header. A comment
 # on the header line stays where it is.
-function _add_after_header(text::AbstractString, section::AbstractString, entry::AbstractString)
+function _add_after_header(
+        text::AbstractString, section::AbstractString, entry::AbstractString
+    )
     header = Regex("(?m)^\\[" * section * "\\][ \\t]*(?:#[^\\r\\n]*)?\\r?\\n")
     return replace(text, header => h -> h * entry; count = 1)
 end
@@ -5799,7 +5842,8 @@ function _ensure_ad_env_deps!(target_dir::AbstractString)
     name, uuid, bound = _FD_PKG
     haskey(parsed["deps"], name) && return String[]
     nl = occursin("\r\n", text) ? "\r\n" : "\n"  # the file's own line ending
-    text = _add_after_header(text, "deps", string(name, " = \"", uuid, "\"", nl))
+    dep_line = string(name, " = \"", uuid, "\"", nl)
+    text = _add_after_header(text, "deps", dep_line)
     compat = string(name, " = \"", bound, "\"", nl)
     text = if haskey(parsed, "compat")
         _add_after_header(text, "compat", compat)
@@ -5857,11 +5901,18 @@ end
 # `lts` leg is dropped once lts (1.10) is below it; every other entry, such as
 # `"1"` or `"pre"`, is the package's own and stays.
 function _raise_workflow_julia_versions!(target_dir::AbstractString)
-    return _raise_workflow_file_versions!(target_dir, ".github/workflows/test.yaml")
+    return _raise_workflow_file_versions!(
+        target_dir, ".github/workflows/test.yaml"
+    )
 end
 
 # Group `i` of a regex match that is known to have taken part in it.
 _captured(m::RegexMatch, i::Integer) = String(something(m.captures[i]))
+
+# The integer a capture group holds, `0` when the group did not take part.
+function _captured_int(m::RegexMatch, i::Integer)
+    return m.captures[i] === nothing ? 0 : parse(Int, something(m.captures[i]))
+end
 
 # A matrix line (`julia_versions: '["1.12", "1"]'`) and a single-version line
 # (`julia_version: '1.12'`) of a workflow caller.
@@ -5873,13 +5924,15 @@ const _VERSION_LINE = r"(?m)^[ \t]*julia_version:[ \t]*'\d+\.\d+'"
 function _minor_version(entry::AbstractString)
     m = match(r"^(\d+)\.(\d+)$", entry)
     m === nothing && return nothing
-    return VersionNumber(parse(Int, _captured(m, 1)), parse(Int, _captured(m, 2)))
+    return VersionNumber(
+        parse(Int, _captured(m, 1)), parse(Int, _captured(m, 2))
+    )
 end
 
 _minor_text(v::VersionNumber) = string(v.major, ".", v.minor)
 
-# `entries` with each `X.Y` below `lowest` raised to it, `lts` dropped once it is
-# out of range and repeats removed. Never empty.
+# `entries` with each `X.Y` below `lowest` raised to it, `lts` dropped once it
+# is out of range and repeats removed. Never empty.
 function _raised_entries(entries, lowest::VersionNumber)
     raised = String[]
     for entry in entries
@@ -5894,28 +5947,37 @@ end
 # A matrix line with its entries raised. A line the kit cannot rebuild from its
 # quoted entries (an unquoted token) or that needs no change is left as written.
 function _raise_matrix_line(line::AbstractString, lowest::VersionNumber)
-    m = match(r"^([ \t]*julia_versions:[ \t]*')\[([^\]\n]*)\]'$", line)::RegexMatch
-    entries = [_captured(x, 1) for x in eachmatch(r"\"([^\"]*)\"", _captured(m, 2))]
-    length(split(_captured(m, 2), ',')) == length(entries) || return String(line)
+    m = match(
+        r"^([ \t]*julia_versions:[ \t]*')\[([^\]\n]*)\]'$", line
+    )::RegexMatch
+    body = _captured(m, 2)
+    entries = [_captured(x, 1) for x in eachmatch(r"\"([^\"]*)\"", body)]
+    length(split(body, ',')) == length(entries) || return String(line)
     raised = _raised_entries(entries, lowest)
     raised == entries && return String(line)
-    return string(_captured(m, 1), "[", join(("\"" * e * "\"" for e in raised), ", "), "]'")
+    quoted = join(("\"" * e * "\"" for e in raised), ", ")
+    return string(_captured(m, 1), "[", quoted, "]'")
 end
 
 # A single-version line, raised to `lowest` when it sits below it.
 function _raise_version_line(line::AbstractString, lowest::VersionNumber)
     m = match(r"^(.*')(\d+\.\d+)'$", line)::RegexMatch
     v = _minor_version(_captured(m, 2))
-    return v < lowest ? string(_captured(m, 1), _minor_text(lowest), "'") : String(line)
+    v < lowest || return String(line)
+    return string(_captured(m, 1), _minor_text(lowest), "'")
 end
 
-function _raise_workflow_file_versions!(target_dir::AbstractString, rel::AbstractString)
+function _raise_workflow_file_versions!(
+        target_dir::AbstractString, rel::AbstractString
+    )
     path = _dest_path(target_dir, rel)
     lowest = _target_julia_compat_lowest(target_dir)
     (isfile(path) && lowest !== nothing) || return String[]
     old = read(path, String)
     new = replace(old, _MATRIX_LINE => line -> _raise_matrix_line(line, lowest))
-    new = replace(new, _VERSION_LINE => line -> _raise_version_line(line, lowest))
+    new = replace(
+        new, _VERSION_LINE => line -> _raise_version_line(line, lowest)
+    )
     new == old && return String[]
     write(path, new)
     return [rel]
@@ -5946,7 +6008,8 @@ function _compat_floor_warnings(target_dir::AbstractString)
     below === nothing && return String[]
     return [
         string(
-            "Project.toml claims julia = \"", _captured(m, 1), "\", which admits ", below,
+            "Project.toml claims julia = \"", _captured(m, 1),
+            "\", which admits ", below,
             ", but this package declares unregistered_sources and ",
             "so needs ", _JULIA_FLOOR, ": `[sources]` is silently ",
             "ignored before 1.11, so those pins resolve from a ",
@@ -5982,7 +6045,9 @@ function _workflow_leg_warnings(target_dir::AbstractString)
     return warnings
 end
 
-function _unregistered_sources_warnings(target_dir::AbstractString, downgrade_compat::Bool)
+function _unregistered_sources_warnings(
+        target_dir::AbstractString, downgrade_compat::Bool
+    )
     warnings = downgrade_compat ? [_DOWNGRADE_SKIPPED_WARNING] : String[]
     append!(warnings, _compat_floor_warnings(target_dir))
     append!(warnings, _workflow_leg_warnings(target_dir))
@@ -6556,6 +6621,10 @@ function _downgrade_compat_job(keep::Bool, timeout_line::AbstractString = "")
     )
 end
 
+# A `template-sync.yaml` line that declares `unregistered_sources: 'true'`.
+const _UNREGISTERED_TRUE =
+    r"^\s*unregistered_sources:\s*['\"]?true['\"]?\s*$"m
+
 # The environment `Project.toml`s a managed package carries, scanned for
 # `[sources]` pins. A fixed list rather than a walk of the tree: a vendored or
 # nested environment (a worktree checked out under the repo) is not this
@@ -6619,7 +6688,7 @@ function _detect_unregistered_sources(target_dir::AbstractString)
     # resync does not flip a declared `true` back to `false`.
     sync = _dest_path(target_dir, ".github/workflows/template-sync.yaml")
     if isfile(sync) &&
-            occursin(r"^\s*unregistered_sources:\s*['\"]?true['\"]?\s*$"m, read(sync, String))
+            occursin(_UNREGISTERED_TRUE, read(sync, String))
         return true
     end
     for rel in _SOURCE_PIN_ENVS
@@ -7029,9 +7098,11 @@ function _apply(
     _push_gap!(warnings, _extension_pages_unlinked(target_dir))
     # LICENSE is package-owned and write-once: `update` never touches it, so a
     # deliberate licence stands.
-    license_action = managed_only ? :skipped : _apply_license(target_dir, inputs)
-    # The stdlib scan reads any manifest under the layout the root Project.toml
-    # declared before `_apply_workspace` injects the workspace, so it runs first.
+    license_action =
+        managed_only ? :skipped : _apply_license(target_dir, inputs)
+    # The stdlib scan reads any manifest under the layout the root
+    # Project.toml declared before `_apply_workspace` injects the workspace, so
+    # it runs first.
     _push_gap!(warnings, _undeclared_stdlibs_warning(target_dir))
     _push_gap!(warnings, _test_env_jet_gap(target_dir))
     workspace_action = _apply_workspace(target_dir; ad)
@@ -7065,7 +7136,8 @@ function _apply(
     removed = _remove_retired(target_dir)
     # Turning authorship labelling off withdraws the workflow and any seed the
     # package has not edited.
-    authorship_labels || append!(removed, _remove_authorship(target_dir, inputs))
+    authorship_labels ||
+        append!(removed, _remove_authorship(target_dir, inputs))
     # Written when branding is on, removed when off, so a package that opts out
     # carries no EpiAware asset.
     org_branding_action = _apply_org_branding(target_dir, org_branding)
@@ -7112,7 +7184,8 @@ function _apply_readme_parts(
     end
     # The title's inline logo tag is managed like the badge block: added once
     # a `docs/src/assets/logo.svg` exists, left alone otherwise.
-    logo_action = pkg === nothing ? :skipped : _apply_logo_title(target_dir, pkg)
+    logo_action =
+        pkg === nothing ? :skipped : _apply_logo_title(target_dir, pkg)
     return readme_action, logo_action
 end
 
@@ -7313,8 +7386,9 @@ end
 # What to do with one template: `:write`, `:preserve` (report it as
 # preserved) or `:skip` (say nothing). May add to `warnings` and `dev_kept`.
 function _template_decision!(
-        warnings::Vector{String}, dev_kept::Vector{String}, t, to::AbstractString,
-        from::AbstractString, exists::Bool, inputs::NamedTuple;
+        warnings::Vector{String}, dev_kept::Vector{String}, t,
+        to::AbstractString, from::AbstractString, exists::Bool,
+        inputs::NamedTuple;
         target_dir::AbstractString, force::Bool, dev_owned, authorship_state
     )
     # A developer page the package owns, by listing it or by having written it
@@ -7362,7 +7436,8 @@ end
 # file on an adopter running an older kit, so a generic check cannot tell
 # "customised" from "behind" and would warn on every file on every sync.
 function _warn_unmarked_ad_driver!(
-        warnings::Vector{String}, t, to::AbstractString, rendered::AbstractString
+        warnings::Vector{String}, t, to::AbstractString,
+        rendered::AbstractString
     )
     t.dest == _AD_SETUP_DEST || return warnings
     read(to, String) == rendered && return warnings

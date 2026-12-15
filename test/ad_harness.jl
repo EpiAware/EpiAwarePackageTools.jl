@@ -47,8 +47,10 @@
                 ),
             ],
             broken_scenario_names = () -> Dict{String, String}(),
-            backend_broken_scenarios = () -> Dict{String, Dict{String, String}}(),
-            backend_skip_scenarios = () -> Dict{String, Dict{String, String}}(),
+            backend_broken_scenarios = () ->
+            Dict{String, Dict{String, String}}(),
+            backend_skip_scenarios = () ->
+            Dict{String, Dict{String, String}}(),
         )
     end
 
@@ -101,7 +103,7 @@
         test_partial_backend(reg, "ReverseDiff")
     end
 
-    @testset "broken bookkeeping needs a reason and fails on an unexpected pass" begin
+    @testset "broken entries need a reason and fail when they pass" begin
         # `centred` passes on ForwardDiff, so declaring it broken is stale: the
         # suite fails and says so, with a reason or without.
         stale = merge(
@@ -137,7 +139,9 @@
         # One failure per backend the entry applies to.
         @test failures(() -> test_ad_broken_reasons(wrong)) == 2
         @test failures(
-            () -> test_working_backend(wrong, "ForwardDiff"; check_reference = false)
+            () -> test_working_backend(
+                wrong, "ForwardDiff"; check_reference = false
+            )
         ) == 2
         # The transition switch downgrades only the missing reason.
         @test failures(
@@ -149,17 +153,24 @@
         # With a reason, the suite passes and the open failure is reported.
         reasoned = merge(
             wrong,
-            (broken_scenario_names = () -> Dict("wrong_ref" => "reference is wrong"),)
+            (
+                broken_scenario_names = () ->
+                Dict("wrong_ref" => "reference is wrong"),
+            )
         )
         @test failures(() -> test_ad_broken_reasons(reasoned)) == 0
         @test failures(
-            () -> test_working_backend(reasoned, "ForwardDiff"; check_reference = false)
+            () -> test_working_backend(
+                reasoned, "ForwardDiff"; check_reference = false
+            )
         ) == 0
         buf = IOBuffer()
         @test EpiAwarePackageTools.report_ad_open_failures(
             reasoned, "ForwardDiff"; io = buf
         ) == 1
-        @test occursin("wrong_ref (broken): reference is wrong", String(take!(buf)))
+        @test occursin(
+            "wrong_ref (broken): reference is wrong", String(take!(buf))
+        )
         # The job summary escapes a pipe and a line break in a reason.
         summary = tempname()
         withenv("GITHUB_STEP_SUMMARY" => summary) do
@@ -167,7 +178,9 @@
                 wrong,
                 (broken_scenario_names = () -> Dict("wrong_ref" => "a | b\nc"),)
             )
-            EpiAwarePackageTools.report_ad_open_failures(piped, "ForwardDiff"; io = IOBuffer())
+            EpiAwarePackageTools.report_ad_open_failures(
+                piped, "ForwardDiff"; io = IOBuffer()
+            )
         end
         md = read(summary, String)
         @test occursin("| wrong_ref | broken | a \\| b c |", md)
@@ -184,7 +197,9 @@
             )
         )
         @test failures(() -> test_ad_broken_reasons(gone)) == 3
-        @test failures(() -> test_ad_broken_reasons(gone; check_names = false)) == 0
+        @test failures(
+            () -> test_ad_broken_reasons(gone; check_names = false)
+        ) == 0
         # A registry that names its loadable backends accepts them.
         named = merge(gone, (backend_names = () -> ["ForwardDiff", "Nope"],))
         @test failures(() -> test_ad_broken_reasons(named)) == 2
@@ -195,7 +210,8 @@
             mkpath(joinpath(repo, "test", "ad"))
             write(
                 joinpath(wf, "ad.yaml"),
-                "jobs:\n  ad:\n    uses: x\n\n  ad-enzyme-reverse:\n    with:\n      julia-version: '1.12'\n"
+                "jobs:\n  ad:\n    uses: x\n\n  ad-enzyme-reverse:\n" *
+                    "    with:\n      julia-version: '1.12'\n"
             )
             sub = joinpath(repo, "test", "ad")
             pbuf = IOBuffer()
@@ -207,13 +223,15 @@
             for lit in ("\"1.11\"", "1.11")
                 write(
                     joinpath(wf, "ad.yaml"),
-                    "jobs:\n  ad-enzyme-reverse:\n    with:\n      julia-version: $lit\n"
+                    "jobs:\n  ad-enzyme-reverse:\n    with:\n" *
+                        "      julia-version: $lit\n"
                 )
                 @test EpiAwarePackageTools._workflow_enzyme_pin(sub) == "1.11"
             end
             write(
                 joinpath(wf, "ad.yaml"),
-                "jobs:\n  ad:\n    uses: x\n\n  ad-enzyme-reverse:\n    with:\n      julia-version: '1.12'\n"
+                "jobs:\n  ad:\n    uses: x\n\n  ad-enzyme-reverse:\n" *
+                    "    with:\n      julia-version: '1.12'\n"
             )
             # Other backends, and a package with no pin, report nothing.
             @test EpiAwarePackageTools.report_ad_open_failures(
@@ -225,7 +243,9 @@
             ) == 0
         end
         # A plain registry has none, and reports none.
-        @test EpiAwarePackageTools.report_ad_open_failures(reg, "ForwardDiff"; io = buf) == 0
+        @test EpiAwarePackageTools.report_ad_open_failures(
+            reg, "ForwardDiff"; io = buf
+        ) == 0
     end
 
     @testset "exclusions and open failures read both registry shapes" begin
@@ -234,18 +254,23 @@
             reg,
             (
                 broken_scenario_names = () -> ["sum_squares"],
-                backend_skip_scenarios = () -> Dict("ReverseDiff" => Dict("centred" => "x")),
+                backend_skip_scenarios = () ->
+                Dict("ReverseDiff" => Dict("centred" => "x")),
             )
         )
         @test ad_excluded_scenarios(both, "ForwardDiff") == Set(["sum_squares"])
-        @test ad_excluded_scenarios(both, "ReverseDiff") == Set(["sum_squares", "centred"])
+        @test ad_excluded_scenarios(both, "ReverseDiff") ==
+            Set(["sum_squares", "centred"])
         @test [f.reason for f in ad_open_failures(both, "ForwardDiff")] == [""]
         # `run_selected` skips a declared skip in either shape.
         results = run_selected(both; verbose = false)
-        @test only(filter(r -> r.scenario == "centred" && r.backend == "ReverseDiff", results)).status == :skipped
+        centred = filter(
+            r -> r.scenario == "centred" && r.backend == "ReverseDiff", results
+        )
+        @test only(centred).status == :skipped
     end
 
-    @testset "ForwardDiff reference is cross-checked against finite differences" begin
+    @testset "ForwardDiff reference is checked against finite differences" begin
         test_reference_gradients(reg)
         θ = [1.0, 2.0]
         wrong_ref = DIT.Scenario{:gradient, :out}(
@@ -260,20 +285,32 @@
         test_reference_gradients(bad; skip = ("wrong_ref",))
         test_reference_gradients(bad; max_dim = 1)
         test_reference_gradients(
-            merge(bad, (reference_skip_scenarios = () -> Dict("wrong_ref" => "kink"),))
+            merge(
+                bad,
+                (reference_skip_scenarios = () -> Dict("wrong_ref" => "kink"),)
+            )
         )
         # An opt-out is an open failure, reported with its reason under the
         # ForwardDiff backend, and the benchmark rows still include it.
         skipped_reg = merge(
             reg, (reference_skip_scenarios = () -> Dict("centred" => "kink"),)
         )
-        fails = EpiAwarePackageTools.ad_open_failures(skipped_reg, "ForwardDiff")
+        fails = EpiAwarePackageTools.ad_open_failures(
+            skipped_reg, "ForwardDiff"
+        )
         @test [(f.scenario, f.kind, f.reason) for f in fails] ==
             [("centred", :reference_skip, "kink")]
-        @test isempty(EpiAwarePackageTools.ad_open_failures(skipped_reg, "ReverseDiff"))
-        @test isempty(EpiAwarePackageTools.ad_excluded_scenarios(skipped_reg, "ForwardDiff"))
+        @test isempty(
+            EpiAwarePackageTools.ad_open_failures(skipped_reg, "ReverseDiff")
+        )
+        @test isempty(
+            EpiAwarePackageTools.ad_excluded_scenarios(
+                skipped_reg, "ForwardDiff"
+            )
+        )
         @test occursin(
-            "reference unchecked: centred (kink)", ad_backend_support_table(skipped_reg)
+            "reference unchecked: centred (kink)",
+            ad_backend_support_table(skipped_reg)
         )
         @test failures(() -> test_ad_broken_reasons(skipped_reg)) == 0
         @test failures(
@@ -303,7 +340,8 @@
         @test isempty(EpiAwarePackageTools.ad_open_failures(tolerant))
         @test failures(() -> test_ad_broken_reasons(tolerant)) == 0
         reasonless = merge(
-            noisy, (reference_tolerances = () -> Dict("noisy" => (; rtol = 1.0e-2)),)
+            noisy,
+            (reference_tolerances = () -> Dict("noisy" => (; rtol = 1.0e-2)),)
         )
         @test failures(() -> test_ad_broken_reasons(reasonless)) == 1
     end
@@ -312,7 +350,8 @@
         # No declarations: every backend supports the full set.
         tbl = ad_backend_support_table(reg)
         @test occursin(
-            "| Backend | Scenarios | Open failures | Declared broken | Skipped |",
+            "| Backend | Scenarios | Open failures | Declared broken | " *
+                "Skipped |",
             tbl
         )
         @test occursin("| ForwardDiff | 2/2 | 0 | none | none |", tbl)
@@ -334,9 +373,12 @@
             )
         )
         tbl2 = ad_backend_support_table(declared)
-        @test occursin("| ForwardDiff | 1/2 | 1 | centred (kink) | none |", tbl2)
         @test occursin(
-            "| ReverseDiff | 0/2 | 2 | centred (kink), sum_squares (tape) | centred (unstable) |",
+            "| ForwardDiff | 1/2 | 1 | centred (kink) | none |", tbl2
+        )
+        @test occursin(
+            "| ReverseDiff | 0/2 | 2 | centred (kink), sum_squares (tape) | " *
+                "centred (unstable) |",
             tbl2
         )
 

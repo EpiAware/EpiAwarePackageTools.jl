@@ -651,14 +651,16 @@ function assert_checkout_under_test(root::AbstractString)
     id = Base.PkgId(Base.UUID(uuid), name)
     mod = get(Base.loaded_modules, id, nothing)
     mod === nothing && error(
-        "$name is not loaded, so the benchmarks did not exercise the checkout at $root"
+        "$name is not loaded, so the benchmarks did not exercise the " *
+            "checkout at $root"
     )
     got = pkgdir(mod)
     got !== nothing && realpath(got) == realpath(root) && return nothing
     error(
-        "the benchmark environment loaded $name from $(repr(got)), not the checkout ",
-        "at $(repr(realpath(root))); these numbers would not test the change. ",
-        "Develop the checkout into the benchmark environment (`Pkg.develop(path = ...)`)."
+        "the benchmark environment loaded $name from $(repr(got)), not the ",
+        "checkout at $(repr(realpath(root))); these numbers would not test ",
+        "the change. Develop the checkout into the benchmark environment ",
+        "(`Pkg.develop(path = ...)`)."
     )
 end
 
