@@ -150,6 +150,11 @@ end
     EpiAwarePackageTools.test_source_style(root; cfg...)
 end
 
+@testitem "Quality: source paths" tags = [:quality] begin
+    using EpiAwarePackageTools
+    EpiAwarePackageTools.test_source_paths(joinpath(@__DIR__, "..", ".."))
+end
+
 @testitem "Quality: no release-notes file" tags = [:quality] begin
     using EpiAwarePackageTools
     test_no_news_file(joinpath(@__DIR__, "..", ".."))

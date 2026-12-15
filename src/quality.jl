@@ -1722,8 +1722,21 @@ function test_source_style(
         for (file, line, rule) in hits
             @error "Source style" file line rule
         end
-        @test isempty(hits)
+        isempty(hits) || @error _style_summary(hits)
+        @test length(hits) == 0
     end
+end
+
+# One line giving the total and the count in each file, so a long list of
+# problems is not read as the first few.
+function _style_summary(hits)
+    counts = Dict{String, Int}()
+    for (file, _, _) in hits
+        counts[file] = get(counts, file, 0) + 1
+    end
+    per_file = join(("$f: $n" for (f, n) in sort!(collect(counts))), "; ")
+    files = length(counts)
+    return "$(length(hits)) source style problems in $files files ($per_file)"
 end
 
 # The `(file, line, rule)` of every style problem in the `.jl` files under
@@ -1735,6 +1748,62 @@ function _source_style_hits(
     for (rel, file) in _jl_files(root, dirs, ignore)
         for (n, rule) in _style_problems(readlines(file), max_width)
             push!(hits, (rel, n, rule))
+        end
+    end
+    return hits
+end
+
+# A `[sources]` path that only works on one machine: rooted, a drive letter, a
+# UNC share or the home directory.
+const _ABSOLUTE_PATH = r"^(?:/|\\|[A-Za-z]:|~)"
+
+@doc raw"""
+    test_source_paths(root)
+
+Assert no `Project.toml` under `root` has a `[sources]` entry with an absolute
+`path`.
+
+A `Pkg.develop` or `Pkg.resolve` run in a sandbox can rewrite a relative
+`path = ".."` to the absolute path of the checkout, and a commit of that file
+breaks every other clone. A path that starts with `/`, `~`, a drive letter or a
+UNC share is flagged. Hidden directories and `node_modules` are skipped.
+
+```julia
+EpiAwarePackageTools.test_source_paths(pkgdir(MyPackage))
+```
+"""
+function test_source_paths(root::AbstractString)
+    return @testset "Source paths: $(basename(abspath(root)))" begin
+        hits = _source_path_hits(root)
+        for (file, name, path) in hits
+            @error "Absolute [sources] path" file name path
+        end
+        @test isempty(hits)
+    end
+end
+
+# The `(file, name, path)` of every `[sources]` entry with an absolute `path`
+# in the `Project.toml` files under `root`.
+function _source_path_hits(root::AbstractString)
+    hits = Tuple{String, String, String}[]
+    for (dir, subdirs, files) in walkdir(root)
+        filter!(d -> !startswith(d, ".") && d != "node_modules", subdirs)
+        for f in files
+            f in ("Project.toml", "JuliaProject.toml") || continue
+            file = joinpath(dir, f)
+            parsed = Pkg.TOML.tryparse(read(file, String))
+            parsed isa AbstractDict || continue
+            sources = get(parsed, "sources", nothing)
+            sources isa AbstractDict || continue
+            rel = replace(relpath(file, root), '\\' => '/')
+            for name in sort!(collect(keys(sources)))
+                spec = sources[name]
+                spec isa AbstractDict || continue
+                path = get(spec, "path", nothing)
+                path isa AbstractString || continue
+                occursin(_ABSOLUTE_PATH, path) &&
+                    push!(hits, (rel, String(name), String(path)))
+            end
         end
     end
     return hits

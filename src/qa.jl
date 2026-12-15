@@ -21,6 +21,9 @@ sandbox module, so `Main` has no binding for the package and every `@meta` block
 fails with `UndefVarError: <mod> not defined in Main`. To make the standard
 `@meta CurrentModule` idiom work under TestItemRunner, the module is bound into
 `Main` (under its own name) before doctesting, so the `@meta` blocks resolve.
+
+The active environment is precompiled first, so extension precompile output
+cannot end up inside an example's captured output.
 """
 function test_doctest(mod::Module)
     # See `test_aqua` for why this goes through `invokelatest`.
@@ -46,6 +49,11 @@ function test_doctest(mod::Module)
     name = nameof(mod)
     isdefined(Main, name) ||
         Core.eval(Main, Expr(:(=), name, mod))
+    # Precompile the active environment before any example runs. The first run
+    # after an environment change precompiles the extensions a doctest loads,
+    # and `doctest` captures that output (`✓ Pkg → PkgExt`) as the example's
+    # own, so the example fails and a rerun passes.
+    Pkg.precompile()
     return @testset "doctest: $(nameof(mod))" begin
         # A package with no `docs/src` still has docstrings to doctest.
         root = pkgdir(mod)
