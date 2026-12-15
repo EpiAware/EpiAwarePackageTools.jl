@@ -2118,3 +2118,52 @@ end
         end
     end
 end
+
+@testitem "test_source_paths flags an absolute [sources] path" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: _source_path_hits
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            """
+            name = "Wombat"
+
+            [sources]
+            Sibling = {path = "../Sibling"}
+            Remote = {url = "https://example.org/Remote.jl", rev = "main"}
+            """
+        )
+        mkpath(joinpath(dir, "docs"))
+        write(
+            joinpath(dir, "docs", "Project.toml"),
+            """
+            [sources]
+            Wombat = {path = "/home/user/Wombat.jl"}
+            Home = {path = "~/Home"}
+            Drive = {path = "C:\\\\work\\\\Drive"}
+            """
+        )
+        # A hidden directory and a vendored tree are not scanned.
+        mkpath(joinpath(dir, ".cache"))
+        write(
+            joinpath(dir, ".cache", "Project.toml"),
+            "[sources]\nHidden = {path = \"/tmp/x\"}\n"
+        )
+        mkpath(joinpath(dir, "node_modules", "pkg"))
+        write(
+            joinpath(dir, "node_modules", "pkg", "Project.toml"),
+            "[sources]\nVendored = {path = \"/tmp/y\"}\n"
+        )
+        hits = _source_path_hits(dir)
+        @test sort([(h[1], h[2]) for h in hits]) == [
+            ("docs/Project.toml", "Drive"),
+            ("docs/Project.toml", "Home"),
+            ("docs/Project.toml", "Wombat"),
+        ]
+        rm(joinpath(dir, "docs"); recursive = true)
+        @test isempty(_source_path_hits(dir))
+        EpiAwarePackageTools.test_source_paths(dir)
+    end
+end

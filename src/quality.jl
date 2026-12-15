@@ -1743,6 +1743,62 @@ function _source_style_hits(
     return hits
 end
 
+# A `[sources]` path that only works on one machine: rooted, a drive letter, a
+# UNC share or the home directory.
+const _ABSOLUTE_PATH = r"^(?:/|\\|[A-Za-z]:|~)"
+
+@doc raw"""
+    test_source_paths(root)
+
+Assert no `Project.toml` under `root` has a `[sources]` entry with an absolute
+`path`.
+
+A `Pkg.develop` or `Pkg.resolve` run in a sandbox can rewrite a relative
+`path = ".."` to the absolute path of the checkout, and a commit of that file
+breaks every other clone. A path that starts with `/`, `~`, a drive letter or a
+UNC share is flagged. Hidden directories and `node_modules` are skipped.
+
+```julia
+EpiAwarePackageTools.test_source_paths(pkgdir(MyPackage))
+```
+"""
+function test_source_paths(root::AbstractString)
+    return @testset "Source paths: $(basename(abspath(root)))" begin
+        hits = _source_path_hits(root)
+        for (file, name, path) in hits
+            @error "Absolute [sources] path" file name path
+        end
+        @test isempty(hits)
+    end
+end
+
+# The `(file, name, path)` of every `[sources]` entry with an absolute `path`
+# in the `Project.toml` files under `root`.
+function _source_path_hits(root::AbstractString)
+    hits = Tuple{String, String, String}[]
+    for (dir, subdirs, files) in walkdir(root)
+        filter!(d -> !startswith(d, ".") && d != "node_modules", subdirs)
+        for f in files
+            f in ("Project.toml", "JuliaProject.toml") || continue
+            file = joinpath(dir, f)
+            parsed = Pkg.TOML.tryparse(read(file, String))
+            parsed isa AbstractDict || continue
+            sources = get(parsed, "sources", nothing)
+            sources isa AbstractDict || continue
+            rel = replace(relpath(file, root), '\\' => '/')
+            for name in sort!(collect(keys(sources)))
+                spec = sources[name]
+                spec isa AbstractDict || continue
+                path = get(spec, "path", nothing)
+                path isa AbstractString || continue
+                occursin(_ABSOLUTE_PATH, path) &&
+                    push!(hits, (rel, String(name), String(path)))
+            end
+        end
+    end
+    return hits
+end
+
 # The release-note files a package keeps by hand. Release notes live on the
 # GitHub release, so a file in the repository is a second copy that drifts.
 const _NEWS_FILES = (
