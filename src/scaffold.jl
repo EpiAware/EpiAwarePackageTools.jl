@@ -3655,7 +3655,9 @@ end
 # comment cannot do this job: Documenter parses with the `Markdown` stdlib,
 # which has no HTML-block handling, so a fence inside `<!-- -->` is still live
 # (Documenter's `Markdown` quirk).
-function _render_extension_page(page::ExtensionPage, package::AbstractString)
+function _render_extension_page(
+        page::ExtensionPage, package::AbstractString; live::Bool = false
+    )
     return string(
         "# [", page.title, " extension](@id extension-", page.slug, ")\n",
         "\n",
@@ -3669,16 +3671,48 @@ function _render_extension_page(page::ExtensionPage, package::AbstractString)
         "\n",
         "## Public API\n",
         "\n",
+        _public_api_block(page, package, live)
+    )
+end
+
+# The `@autodocs` block of an extension page. Live when the docs environment
+# holds the extension's triggers, so the extension exists when the page is
+# built; otherwise inert, with the steps to switch it on.
+function _public_api_block(
+        page::ExtensionPage, package::AbstractString, live::Bool
+    )
+    block = string(
+        "```@autodocs\n",
+        "Modules = [Base.get_extension(", package, ", :", page.name, ")]\n",
+        "```\n"
+    )
+    live && return string(
+        "The extension's docstrings render here.\n\n", block
+    )
+    return string(
         "Add ", page.title, " to `docs/Project.toml`, then replace this ",
         "block with the\n",
         "one inside it, and the extension's docstrings render here.\n",
         "\n",
-        "````markdown\n",
-        "```@autodocs\n",
-        "Modules = [Base.get_extension(", package, ", :", page.name, ")]\n",
-        "```\n",
-        "````\n"
+        "````markdown\n", block, "````\n"
     )
+end
+
+# The extensions whose trigger packages are all dependencies of the docs
+# environment, so a live `@autodocs` over them finds the extension module.
+function _extensions_in_docs(target_dir::AbstractString)
+    docs = _dest_path(target_dir, "docs/Project.toml")
+    proj = joinpath(target_dir, "Project.toml")
+    (isfile(docs) && isfile(proj)) || return Set{String}()
+    deps = try
+        get(Pkg.TOML.parsefile(docs), "deps", Dict{String, Any}())
+    catch
+        return Set{String}()
+    end
+    exts = get(Pkg.TOML.parsefile(proj), "extensions", Dict{String, Any}())
+    triggers(t) = t isa AbstractVector ? string.(t) : [string(t)]
+    in_docs(t) = all(x -> haskey(deps, x), triggers(t))
+    return Set(String(name) for (name, t) in exts if in_docs(t))
 end
 
 # Whether the package opted into one `docs/src/extensions.md` page rather than
@@ -3690,7 +3724,8 @@ _extensions_single_page(cfg) =
 # The single-page shape: one page, a section per extension, seeded with the
 # same inert `@autodocs` fence as the per-extension pages.
 function _render_extensions_page(
-        pages::Vector{ExtensionPage}, package::AbstractString
+        pages::Vector{ExtensionPage}, package::AbstractString;
+        live::Set{String} = Set{String}()
     )
     io = IOBuffer()
     print(
@@ -3703,15 +3738,8 @@ function _render_extensions_page(
             io, "\n## ", page.title, "\n\n",
             "`", page.name, "` is loaded when ", page.title,
             " is available.\n\n",
-            "Describe what this extension adds. To render its docstrings, ",
-            "add ", page.title, " to `docs/Project.toml` and replace this ",
-            "block with the one inside it.\n\n",
-            "````markdown\n",
-            "```@autodocs\n",
-            "Modules = [Base.get_extension(", package, ", :", page.name,
-            ")]\n",
-            "```\n",
-            "````\n"
+            "Describe what this extension adds.\n\n",
+            _public_api_block(page, package, page.name in live)
         )
     end
     return String(take!(io))
@@ -3738,11 +3766,17 @@ function _apply_extension_pages(
         else
             mkpath(dirname(dest))
             _make_writable(dest)
-            write(dest, _render_extensions_page(pages, String(pkg)))
+            write(
+                dest,
+                _render_extensions_page(
+                    pages, String(pkg); live = _extensions_in_docs(target_dir)
+                )
+            )
             push!(created, dest)
         end
         return (created, preserved)
     end
+    live = _extensions_in_docs(target_dir)
     for page in _package_extensions(target_dir)
         dest = _dest_path(
             target_dir,
@@ -3754,7 +3788,10 @@ function _apply_extension_pages(
         end
         mkpath(dirname(dest))
         _make_writable(dest)
-        write(dest, _render_extension_page(page, String(pkg)))
+        write(
+            dest,
+            _render_extension_page(page, String(pkg); live = page.name in live)
+        )
         push!(created, dest)
     end
     return (created, preserved)
@@ -5765,6 +5802,53 @@ function _mirror_docs_sources!(target_dir::AbstractString)
     return edited ? [rel] : String[]
 end
 
+# The weak dependencies that trigger a package extension, as `name => uuid`,
+# with the `[compat]` bound the package gives each (or `nothing`).
+function _extension_trigger_deps(target_dir::AbstractString)
+    proj = joinpath(target_dir, "Project.toml")
+    isfile(proj) || return Pair{String, Tuple{String, Any}}[]
+    parsed = try
+        Pkg.TOML.parsefile(proj)
+    catch
+        return Pair{String, Tuple{String, Any}}[]
+    end
+    weak = get(parsed, "weakdeps", Dict{String, Any}())
+    compat = get(parsed, "compat", Dict{String, Any}())
+    triggers = Set{String}()
+    for t in values(get(parsed, "extensions", Dict{String, Any}()))
+        union!(triggers, t isa AbstractVector ? string.(t) : [string(t)])
+    end
+    return [
+        t => (String(weak[t]), get(compat, t, nothing))
+            for t in sort!(collect(triggers)) if haskey(weak, t)
+    ]
+end
+
+# Add each extension's trigger packages to `docs/Project.toml`, so the seeded
+# extension pages can render the extension's docstrings: an extension only
+# exists once its triggers are loaded, and the docs build loads whatever its
+# environment has. The bound is the package's own. A package that does not want
+# the triggers in its docs sets `EXTENSION_TRIGGERS_IN_DOCS = false` in
+# `docs/docs_config.jl`. Returns the files changed.
+function _ensure_docs_extension_deps!(target_dir::AbstractString)
+    rel = "docs/Project.toml"
+    cfg = _read_docs_config(target_dir)
+    _docs_cfg(cfg, :EXTENSION_TRIGGERS_IN_DOCS, true) === true ||
+        return String[]
+    triggers = _extension_trigger_deps(target_dir)
+    edited = _edit_project!(_dest_path(target_dir, rel)) do docs
+        deps = get(docs, "deps", nothing)
+        deps isa AbstractDict || return nothing
+        for (name, (uuid, bound)) in triggers
+            haskey(deps, name) && continue
+            deps[name] = uuid
+            bound === nothing || (_table!(docs, "compat")[name] = string(bound))
+        end
+        return nothing
+    end
+    return edited ? [rel] : String[]
+end
+
 # Raise each known floor in the target's test environments, returning the
 # relative paths rewritten. A bound it cannot read is left for the package.
 function _raise_env_floors!(target_dir::AbstractString)
@@ -6918,11 +7002,17 @@ function _apply(
     # the managed "How to cite" section links to it on every sync, so an
     # adopter predating citation seeding would otherwise carry a dangling link.
     citation_action = _apply_citation_cff(target_dir, inputs)
-    # The per-extension docs pages are package-owned and write-once. Unlike
-    # CITATION.cff, `update` does not seed them, only `scaffold` does; the docs
-    # build's `_strip_extensions_nav` drops a nav entry until its page exists.
-    ext_created, ext_preserved = managed_only ? (String[], String[]) :
-        _apply_extension_pages(target_dir, inputs; force = force)
+    # The per-extension docs pages are package-owned and write-once, and
+    # `update` seeds a missing one like `scaffold` does, since the managed nav
+    # lists every declared extension. Their triggers go into the docs
+    # environment first, so a seeded page can render the extension's docs.
+    docs_deps = _ensure_docs_extension_deps!(target_dir)
+    for rel in docs_deps
+        rel in updated || rel in created || push!(updated, rel)
+    end
+    ext_created, ext_preserved = _apply_extension_pages(
+        target_dir, inputs; force = force && !managed_only
+    )
     _push_gap!(warnings, _extension_pages_unlinked(target_dir))
     # LICENSE is package-owned and write-once: `update` never touches it, so a
     # deliberate licence stands.
@@ -7794,8 +7884,8 @@ regenerated, exactly as under [`scaffold`](@ref).
 
 Returns the same named tuple as [`scaffold`](@ref). `license` is always
 `:skipped` here, `citation` is `:created` or `:preserved`, and
-`extension_pages` is always empty: those pages are package-owned and only
-`scaffold` seeds them. `pages` can still be `:created` here: a
+`extension_pages` lists the package-owned extension pages it seeded, which it
+never rewrites, and the ones already there. `pages` can still be `:created` here: a
 missing `docs/pages.jl` (e.g. deleted by hand) is written fresh rather than
 left absent, self-healing rather than requiring a full `scaffold` re-run.
 
