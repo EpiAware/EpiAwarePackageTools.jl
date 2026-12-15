@@ -6059,6 +6059,20 @@ end
         end
     end
 
+    @testset "workflow versions below the compat floor are raised" begin
+        using EpiAwarePackageTools: _raised_value
+        low = v"1.13"
+        @test _raised_value("[\"1.12\", \"1\", \"pre\"]", low) ==
+            "[\"1.13\", \"1\", \"pre\"]"
+        # `lts` goes once 1.10 is out of range, and repeats collapse.
+        @test _raised_value("[\"1.11\", \"1.12\", \"lts\"]", low) ==
+            "[\"1.13\"]"
+        @test _raised_value("1.12", low) == "1.13"
+        # A single entry that is not `X.Y` is the package's own.
+        @test _raised_value("1", low) == "1"
+        @test _raised_value("[\"1.13\", \"1\"]", low) == "[\"1.13\", \"1\"]"
+    end
+
     @testset "the downgrade caller is pinned above the floor" begin
         mktempdir() do dir
             _fake_pkg(dir)
@@ -8097,6 +8111,7 @@ end
 
 @testitem "test environment floors are raised on a sync (#640)" begin
     using Test
+    import Pkg
     using EpiAwarePackageTools
     using EpiAwarePackageTools: update, _compat_lowest
 
@@ -8126,7 +8141,8 @@ end
         res = update(dir)
         @test "test/Project.toml" in replace.(res.updated, "\\" => "/") ||
             any(endswith("test/Project.toml"), res.updated)
-        @test read(path, String) == seeded
+        # Written back with Pkg's layout, so compared as data.
+        @test Pkg.TOML.parsefile(path) == Pkg.TOML.parse(seeded)
         # The kit bound is raised to the series that syncs the file, in each
         # environment that carries one.
         kit = EpiAwarePackageTools.KIT_COMPAT
@@ -8912,7 +8928,8 @@ end
         @test count("FiniteDifferences = \"0.12\"", synced) == 1
         update(dir)
         @test read(env, String) == synced
-        # A CRLF file with a commented header and no `[compat]` stays valid.
+        # A CRLF file with a commented header and no `[compat]` is read and
+        # written back valid.
         crlf = "[deps] # tools\r\n" *
             "Test = \"8dfed614-e22c-5e08-85e1-65c5234f0b40\"\r\n"
         write(env, crlf)
@@ -8921,7 +8938,6 @@ end
         parsed = Pkg.TOML.parsefile(env)
         @test haskey(parsed["deps"], "FiniteDifferences")
         @test parsed["compat"]["FiniteDifferences"] == "0.12"
-        @test !occursin(r"[^\r]\n", read(env, String))
         # A name only in `[weakdeps]` still gets a `[deps]` entry.
         write(
             env,
@@ -8968,8 +8984,8 @@ end
         @test read(wf, String) == synced
     end
 
-    # Lists the kit cannot rebuild faithfully stay as written, and an emptied
-    # list falls back to the floor.
+    # A list that needs no change stays as written, whatever its spacing, and
+    # an emptied list falls back to the floor.
     mktempdir() do dir
         write(joinpath(dir, "Project.toml"), proj("1.13"))
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
@@ -8983,7 +8999,7 @@ end
         end
         write(wf, with_versions("[1.12, \"1\"]"))
         update(dir)
-        @test occursin("julia_versions: '[1.12, \"1\"]'", read(wf, String))
+        @test occursin("julia_versions: '[\"1.13\", \"1\"]'", read(wf, String))
         write(wf, with_versions("[\"1.13\",\"1\"]"))
         update(dir)
         @test occursin("julia_versions: '[\"1.13\",\"1\"]'", read(wf, String))
@@ -9018,7 +9034,7 @@ end
         return dir
     end
     using EpiAwarePackageTools
-    using EpiAwarePackageTools: _add_sorted, _kit_spec
+    using EpiAwarePackageTools: _kit_spec
     using EpiAwarePackageTools: _ensure_kit_sources!, _with_kit_pin, _kit_pin
     using EpiAwarePackageTools: KIT_URL, KIT_UUID, KIT_NAME, _kit_registered
     using Pkg
@@ -9029,21 +9045,6 @@ end
     @testset "the workflow spec selects a release or a commit" begin
         @test occursin("version = \"", _kit_spec(nothing))
         @test _kit_spec(pin) == "url = \"$KIT_URL\", rev = \"$rev\""
-    end
-
-    @testset "an entry goes in sorted position, in either line ending" begin
-        text = "[deps]\nAdTypes = \"1\"\nTest = \"2\"\n\n[compat]\nx = \"1\"\n"
-        out = _add_sorted(text, "deps", "FiniteDifferences = \"3\"\n")
-        @test out ==
-            "[deps]\nAdTypes = \"1\"\nFiniteDifferences = \"3\"\n" *
-            "Test = \"2\"\n\n[compat]\nx = \"1\"\n"
-        last = _add_sorted(text, "deps", "Zed = \"3\"\n")
-        @test occursin("Test = \"2\"\nZed = \"3\"\n\n[compat]", last)
-        crlf = replace(text, "\n" => "\r\n")
-        out = _add_sorted(crlf, "deps", "FiniteDifferences = \"3\"\r\n")
-        @test !occursin(r"[^\r]\n", out)
-        @test occursin("AdTypes = \"1\"\r\nFiniteDifferences = \"3\"\r\n", out)
-        @test _add_sorted(text, "nope", "a = 1\n") == text
     end
 
     @testset "only environments that depend on the kit are pinned" begin
