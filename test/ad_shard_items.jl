@@ -8,7 +8,10 @@
     using EpiAwarePackageTools: ad_shard_filter
     deal = EpiAwarePackageTools._deal_ad_items
 
-    item(file, name; self = false) = (file = file, name = name, self_sharded = self)
+    item(file, name; self = false) = (
+        file = file, name = name,
+        self_sharded = self,
+    )
     key(x) = (x.file, x.name)
 
     @testset "parts are disjoint, complete and dealt in sorted order" begin
@@ -23,7 +26,14 @@
             @test Set(all_keys) == Set(key.(items))
         end
         # Sorted by file then name, then dealt in turn.
-        @test deal(items, 1, 2) == Set([("a.jl", "x"), ("b.jl", "a"), ("c.jl", "m")])
+        @test deal(items, 1, 2) == Set(
+            [
+                ("a.jl", "x"), ("b.jl", "a"), (
+                    "c.jl",
+                    "m",
+                ),
+            ]
+        )
         @test deal(items, 2, 2) == Set([("a.jl", "y"), ("b.jl", "z")])
         # The deal does not depend on the order items arrive in.
         @test deal(reverse(items), 2, 2) == deal(items, 2, 2)
@@ -40,9 +50,19 @@
         @test all(p -> ("scenarios.jl", "registry") in p, parts)
         # The other three are dealt among themselves.
         @test parts[1] == Set(
-            [("adjoints.jl", "adjoints"), ("small.jl", "small"), ("scenarios.jl", "registry")]
+            [
+                ("adjoints.jl", "adjoints"), ("small.jl", "small"),
+                ("scenarios.jl", "registry"),
+            ]
         )
-        @test parts[2] == Set([("chunked.jl", "chunked"), ("scenarios.jl", "registry")])
+        @test parts[2] == Set(
+            [
+                ("chunked.jl", "chunked"), (
+                    "scenarios.jl",
+                    "registry",
+                ),
+            ]
+        )
     end
 
     @testset "ad_shard_filter over a test directory" begin
@@ -118,11 +138,19 @@
             # No `AD_SHARD`: everything is kept, as before.
             keep = ad_shard_filter(dir, wanted; env = Dict{String, String}())
             @test all(keep, all_items)
-            keep11 = ad_shard_filter(dir, wanted; env = Dict("AD_SHARD" => "1/1"))
+            keep11 = ad_shard_filter(
+                dir,
+                wanted; env = Dict("AD_SHARD" => "1/1")
+            )
             @test all(keep11, all_items)
 
             parts = [
-                filter(ad_shard_filter(dir, wanted; env = Dict("AD_SHARD" => "$k/2")), enzyme)
+                filter(
+                    ad_shard_filter(
+                        dir,
+                        wanted; env = Dict("AD_SHARD" => "$k/2")
+                    ), enzyme
+                )
                     for k in 1:2
             ]
             names(p) = Set(t.name for t in p)
@@ -153,7 +181,8 @@ end
     using EpiAwarePackageTools: ad_shard_filter
     tpl = read(
         joinpath(
-            pkgdir(EpiAwarePackageTools), "templates", "test", "ad", "runtests.jl"
+            pkgdir(EpiAwarePackageTools), "templates", "test", "ad",
+            "runtests.jl"
         ),
         String
     )

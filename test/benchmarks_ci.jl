@@ -187,7 +187,10 @@ end
 
     @testset "history is a per-group grid with a per-revision cache" begin
         mktempdir() do dir
-            scaffold(fake_pkg(dir); benchmarks = true, benchmark_history_tags = 3)
+            scaffold(
+                fake_pkg(dir); benchmarks = true,
+                benchmark_history_tags = 3
+            )
             hist = rd(dir, "benchmark-history.yaml")
             @test occursin("BENCHMARK_HISTORY_TAGS: 3", hist)
             @test occursin("matrix:", hist)
@@ -275,7 +278,9 @@ end
             @test occursin("BENCHMARK_HISTORY_TIERS: default\n", hist)
             @test !occursin("schedule:", hist)
             @test !occursin(r"(?m)^    inputs:", hist)
-            @test_throws Exception update(dir; benchmark_history_tiers = ["Full"])
+            @test_throws Exception update(
+                dir; benchmark_history_tiers = ["Full"]
+            )
             @test_throws Exception update(
                 dir; benchmark_history_tiers = ["a b"]
             )
@@ -522,7 +527,12 @@ end
 
         @testset "the guard names an oversized file" begin
             guard = block_after(
-                hist[findfirst("- name: Check published file sizes", hist)[1]:end],
+                hist[
+                    findfirst(
+                        "- name: Check published file sizes",
+                        hist
+                    )[1]:end,
+                ],
                 "run: |"
             )
             @test guard !== nothing

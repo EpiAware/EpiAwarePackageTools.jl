@@ -298,9 +298,11 @@ Document the required methods, typically in an `interfaces.jl`, with a conforman
 
 ### 23. Lines stay within 80 columns and carry no trailing whitespace
 
-Wrap code, comments and docstrings at 80 columns.
-Leave no space at the end of a line and no stray blank lines between blocks.
-Runic does not wrap long lines, so a long line is reviewed by hand.
+Wrap code and comments at 80 columns.
+Leave no space at the end of a line.
+Runic does not wrap long lines, so the managed `test_source_style` check does.
+It exempts a line inside a docstring or other triple-quoted string (prose is one sentence per line), a line with a URL, and a `@testitem` or `@testset` title.
+Set `style = (; ignore = [...], max_width = 80)` in `qa_config.jl` to skip files or change the limit.
 
 ::: details Why
 
@@ -312,7 +314,7 @@ Trailing whitespace is noise in every later diff.
 ### 24. Docstrings are written as `@doc raw"""`
 
 Write each docstring as `@doc raw"""`, or as `@doc """` where it interpolates with `$`.
-Reviewed by hand.
+Enforced by `test_source_style`, which flags a docstring opened by a bare triple quote.
 
 ::: details Why
 

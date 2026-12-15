@@ -363,7 +363,8 @@ const SCAFFOLD_TEMPLATES = Template[
         "docs/release_notes_header.jl", false, true
     ),
     # The package-owned prose hook spliced into the generated benchmark page.
-    # Opt-in: only written when `benchmarks = true` (no page, no hook otherwise).
+    # Opt-in: only written when `benchmarks = true` (no page, no hook
+    # otherwise).
     Template(
         "docs/benchmarks.md", "docs/benchmarks.md", false, true, :always,
         :bench_only
@@ -694,11 +695,11 @@ const _RUNIC_PRE_COMMIT_REV = "v2.2.0"
 # an error, so Pkg resolves whatever a registry carries instead of the pin, and
 # a job there exercises something other than what it claims to.
 #
-# The kit is registered in General, so a managed environment depends on it through an ordinary
-# `[compat]` bound and nothing in the standard needs 1.11. Raising a
-# package's user-facing `[compat] julia` on that basis would be for a reason
-# internal to the kit's own release process, so the floor is not enforced by
-# default.
+# The kit is registered in General, so a managed environment depends on it
+# through an ordinary `[compat]` bound and nothing in the standard needs 1.11.
+# Raising a package's user-facing `[compat] julia` on that basis would be for a
+# reason internal to the kit's own release process, so the floor is not enforced
+# by default.
 #
 # It still binds a package with an unregistered `[sources]` pin of its own — an
 # ecosystem sibling awaiting registration — which is what the
@@ -778,7 +779,10 @@ const _JULIA_DOWNGRADE_VERSION = "'1'"
 # the package depends on, so it is never left unremarked.
 function _julia_versions_below_floor(content::AbstractString)
     below = String[]
-    for m in eachmatch(r"(?m)^[ \t]*julia_versions?:[ \t]*(\S.*?)[ \t]*$", content)
+    for m in eachmatch(
+            r"(?m)^[ \t]*julia_versions?:[ \t]*(\S.*?)[ \t]*$",
+            content
+        )
         # Drop a trailing inline comment first: a note explaining which leg was
         # dropped would otherwise be read as the value.
         value = replace(String(something(m.captures[1])), r"\s+#.*$" => "")
@@ -803,7 +807,10 @@ function _julia_compat_below_floor(compat::AbstractString)
         m = match(r"(\d+)(?:\.(\d+))?", range)
         m === nothing && continue
         major = parse(Int, something(m.captures[1]))
-        minor = m.captures[2] === nothing ? 0 : parse(Int, something(m.captures[2]))
+        minor = m.captures[2] === nothing ? 0 : parse(
+                Int,
+                something(m.captures[2])
+            )
         v = VersionNumber(major, minor)
         (lowest === nothing || v < lowest) && (lowest = v)
     end
@@ -928,9 +935,8 @@ function _kit_registered()
         for reg in Pkg.Registry.reachable_registries()
             haskey(reg.pkgs, uuid) || continue
             entry = reg.pkgs[uuid]
-            info = if hasmethod(
-                    Pkg.Registry.registry_info, Tuple{typeof(reg), typeof(entry)}
-                )
+            two_args = Tuple{typeof(reg), typeof(entry)}
+            info = if hasmethod(Pkg.Registry.registry_info, two_args)
                 Pkg.Registry.registry_info(reg, entry)
             else
                 Pkg.Registry.registry_info(entry)
@@ -1048,7 +1054,10 @@ end
 # Absolute path to the bundled `templates/` directory.
 function _templates_dir()
     dir = pkgdir(EpiAwarePackageTools)
-    dir === nothing && error("could not locate EpiAwarePackageTools package dir")
+    dir === nothing && error(
+        "could not locate EpiAwarePackageTools package " *
+            "dir"
+    )
     return joinpath(dir, "templates")
 end
 
@@ -1209,9 +1218,9 @@ end
 # offline-tolerant: a checkout without a fetched gh-pages ref (a shallow
 # single-branch CI clone, say) yields `nothing`, so a repo with no custom
 # domain keeps the project-pages default — this never changes existing
-# behaviour there. The scheduled template-sync runs in a CI checkout, so the shared reusable
-# it calls must fetch `origin gh-pages` for the recovery to fire; a
-# maintainer's local checkout usually already has it.
+# behaviour there. The scheduled template-sync runs in a CI checkout, so the
+# shared reusable it calls must fetch `origin gh-pages` for the recovery to
+# fire; a maintainer's local checkout usually already has it.
 function _gh_pages_cname(target_dir::AbstractString)
     for ref in ("gh-pages", "origin/gh-pages")
         host = try
@@ -1332,12 +1341,14 @@ function _package_and_repo(
     return (pkg, rp)
 end
 
+const _GITHUB_REMOTE = Regex(
+    raw"github\.com[:/]+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?" *
+        raw"(?:[/?#\s]|$)"
+)
+
 # The `owner/name` slug a GitHub URL points at, or `nothing`.
 function _github_slug(url::AbstractString)
-    m = match(
-        r"github\.com[:/]+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#\s]|$)",
-        url
-    )
+    m = match(_GITHUB_REMOTE, url)
     return m === nothing ? nothing : String(something(m.captures[1]))
 end
 
@@ -1602,7 +1613,10 @@ function scaffold_inputs(
     # a never-scaffolded target gets the default set.
     ad_bs = _ad_select_backends(
         ad_backends !== nothing ? ad_backends :
-            something(_detect_ad_backends(target_dir), _ad_default_backend_keys())
+            something(
+                _detect_ad_backends(target_dir),
+                _ad_default_backend_keys()
+            )
     )
     # Keep whatever licence the repo declares, so a bare sync cannot reset a
     # non-MIT adopter's badge to the default.
@@ -1623,7 +1637,8 @@ function scaffold_inputs(
     )
     # Recover any DOI persisted in the README badge block so a scheduled
     # resync keeps it instead of stripping it.
-    resolved_doi, resolved_zenodo = if doi === nothing && zenodo_badge === nothing
+    detect_doi = doi === nothing && zenodo_badge === nothing
+    resolved_doi, resolved_zenodo = if detect_doi
         _detect_doi(target_dir)
     else
         (doi, zenodo_badge)
@@ -1821,7 +1836,8 @@ end
 # A reusable-workflow `uses:` line in a managed CI caller, capturing the prefix
 # up to and including the `@`, the workflow filename, and the pinned ref, which
 # Dependabot bumps in each adopting repo. See `_preserve_reusable_refs`.
-const _REUSABLE_USES = r"(uses:\s*\S+/\.github/\.github/workflows/([^@\s]+)@)(\S+)"
+const _REUSABLE_USES =
+    r"(uses:\s*\S+/\.github/\.github/workflows/([^@\s]+)@)(\S+)"
 
 # --- freshening reusable-workflow refs -------------------------------
 #
@@ -2023,7 +2039,7 @@ function _preserve_reusable_refs(
         for line in eachline(dest)
             m = match(_REUSABLE_USES, line)
             m === nothing && continue
-            existing[String(something(m.captures[2]))] = String(something(m.captures[3]))
+            existing[_captured(m, 2)] = _captured(m, 3)
         end
     end
     # Nothing committed to preserve and no freshener: the template's own seeds
@@ -2072,7 +2088,7 @@ function _preserve_action_pins(content::AbstractString, dest::AbstractString)
         occursin(_REUSABLE_USES, line) && continue
         m = match(_ACTION_USES, line)
         m === nothing && continue
-        existing[String(something(m.captures[2]))] = String(something(m.captures[3]))
+        existing[_captured(m, 2)] = _captured(m, 3)
     end
     isempty(existing) && return content
     return replace(
@@ -2097,7 +2113,17 @@ end
 # lazy leading comment/blank run lets a documented override survive when a
 # rationale comment sits between `uses:` and `with:`. See
 # `_preserve_caller_with_inputs`.
-const _CALLER_JOB = r"(uses:[ \t]*\S+/\.github/\.github/workflows/([^@\s]+)@\S+\r?\n)((?:[ \t]*(?:#[^\r\n]*)?\r?\n)*?(?:([ \t]+)with:\r?\n(?:\4[ \t]+\S.*\r?\n?)*)?)([ \t]*secrets:|(?m:(?=^[ ]{2}[\w-]+:|^\S|\z)))"
+const _CALLER_JOB = Regex(
+    join(
+        [
+            raw"(uses:[ \t]*\S+/\.github/\.github/workflows/",
+            raw"([^@\s]+)@\S+\r?\n)",
+            raw"((?:[ \t]*(?:#[^\r\n]*)?\r?\n)*?",
+            raw"(?:([ \t]+)with:\r?\n(?:\4[ \t]+\S.*\r?\n?)*)?)",
+            raw"([ \t]*secrets:|(?m:(?=^[ ]{2}[\w-]+:|^\S|\z)))",
+        ]
+    )
+)
 
 # A `uses:` line repointed at a repo-local reusable *workflow* rather than the
 # org's shared `.github` reusable. The `.github/workflows/` segment is
@@ -2112,7 +2138,15 @@ const _CALLER_JOB = r"(uses:[ \t]*\S+/\.github/\.github/workflows/([^@\s]+)@\S+\
 # `_warn_local_caller_override!` recovers the job name by a plain backward
 # scan instead. Group 3 is the `with:` indent, used via `\3` exactly as in
 # `_CALLER_JOB`.
-const _LOCAL_CALLER_JOB = r"(uses:[ \t]*\.{1,2}/\.github/workflows/[^@\s]+\.ya?ml\r?\n)((?:[ \t]*(?:#[^\r\n]*)?\r?\n)*?(?:([ \t]+)with:\r?\n(?:\3[ \t]+\S.*\r?\n?)*)?)"
+const _LOCAL_CALLER_JOB = Regex(
+    join(
+        [
+            raw"(uses:[ \t]*\.{1,2}/\.github/workflows/[^@\s]+\.ya?ml\r?\n)",
+            raw"((?:[ \t]*(?:#[^\r\n]*)?\r?\n)*?",
+            raw"(?:([ \t]+)with:\r?\n(?:\3[ \t]+\S.*\r?\n?)*)?)",
+        ]
+    )
+)
 
 # A non-empty `with:` block, telling a local caller that carries package-owned
 # inputs (about to be lost) from one a resync would drop nothing from.
@@ -2853,14 +2887,21 @@ _ad_default_on(b) = get(b, :default, true)::Bool
 _ad_default_backends() = [b for b in _AD_BACKENDS if _ad_default_on(b)]
 
 # The backend keys (`tag`s) a fresh scaffold turns on.
-_ad_default_backend_keys() = String[b.tag for b in _AD_BACKENDS if _ad_default_on(b)]
+function _ad_default_backend_keys()
+    return String[b.tag for b in _AD_BACKENDS if _ad_default_on(b)]
+end
 
 # Normalise an `ad_backends` value (a vector of keys, or a comma-separated
 # string) to a vector of catalogue entries in catalogue order. Unknown keys and
 # an empty selection error with the list of valid keys.
 function _ad_select_backends(keys)
     ks = keys isa AbstractString ?
-        String[strip(k) for k in split(keys, _AD_BACKEND_KEYS_SEP) if !isempty(strip(k))] :
+        String[
+            strip(k) for k in split(
+                keys,
+                _AD_BACKEND_KEYS_SEP
+            ) if !isempty(strip(k))
+        ] :
         String[string(k) for k in keys]
     valid = String[b.tag for b in _AD_BACKENDS]
     unknown = filter(k -> !(k in valid), ks)
@@ -2898,7 +2939,10 @@ function _detect_ad_backends(target_dir::AbstractString)
     for line in eachline(f)
         occursin("backends:", line) || continue
         for m in eachmatch(r"\"tag\"\s*:\s*\"([^\"]+)\"", line)
-            m.captures[1] in valid && push!(tags, String(something(m.captures[1])))
+            m.captures[1] in valid && push!(
+                tags,
+                String(something(m.captures[1]))
+            )
         end
     end
     # The catalogue's order, whichever job a backend sits in.
@@ -2918,12 +2962,12 @@ end
 # so those two flags must claim it, or that file is stuck at 0% forever.
 #
 # They claim that file, not the whole `ext/` directory. A directory
-# claim would charge every extension to one flag, one level down: in a package with several extensions
-# the Enzyme jobs execute one of them and are charged for all of them, so
-# every non-Enzyme extension counts as uncovered under an Enzyme flag.
-# Measured on EpiAwareADTools (seven extensions) as `ad-enzyme-forward
-# -17.05%` and `ad-enzyme-reverse -17.00%`, with no change to what either job
-# runs.
+# claim would charge every extension to one flag, one level down: in a package
+# with several extensions the Enzyme jobs execute one of them and are charged
+# for all of them, so every non-Enzyme extension counts as uncovered under an
+# Enzyme flag. Measured on EpiAwareADTools (seven extensions) as
+# `ad-enzyme-forward -17.05%` and `ad-enzyme-reverse -17.00%`, with no change to
+# what either job runs.
 #
 # Which files those are is read from the package's own `[extensions]` table
 # rather than guessed from a naming convention, so an extension named against
@@ -2931,7 +2975,10 @@ end
 # package with no Enzyme-triggered extension claims `src` alone: there is
 # nothing under `ext/` those jobs can execute, so claiming any of it could
 # only deflate them.
-function _ad_codecov_flags(target_dir::AbstractString, bs = _ad_default_backends())
+function _ad_codecov_flags(
+        target_dir::AbstractString,
+        bs = _ad_default_backends()
+    )
     blocks = map(bs) do b
         paths = ["      - src\n"]
         for ext in _backend_extension_files(target_dir, b.pkg)
@@ -3154,7 +3201,9 @@ function _ad_backend_pkg_list(bs = _ad_default_backends())
     return pkgs
 end
 
-_ad_backend_packages(bs = _ad_default_backends()) = join(_ad_backend_pkg_list(bs), ", ")
+function _ad_backend_packages(bs = _ad_default_backends())
+    return join(_ad_backend_pkg_list(bs), ", ")
+end
 
 const _AD_PKG_UUIDS = Dict(
     "ForwardDiff" => "f6369f11-7733-5829-9624-2563aa707210",
@@ -3188,12 +3237,22 @@ const _AD_ENV_COMPAT = Dict(
 # The `[compat]` section of a seeded AD environment: the shared AD bounds, the
 # selected backends' bounds and `extra`, sorted by name. Carries its own
 # leading blank line and no trailing newline.
-function _ad_compat_section(bs, extra::Dict{String, String} = Dict{String, String}())
+function _ad_compat_section(
+        bs, extra::Dict{String, String} = Dict{
+            String,
+            String,
+        }()
+    )
     bounds = merge(_AD_ENV_COMPAT, extra)
     for pkg in _ad_backend_pkg_list(bs)
         haskey(_AD_PKG_COMPAT, pkg) && (bounds[pkg] = _AD_PKG_COMPAT[pkg])
     end
-    lines = (string(k, " = \"", bounds[k], "\"") for k in sort!(collect(keys(bounds))))
+    lines = (
+        string(
+            k, " = \"", bounds[k],
+            "\""
+        ) for k in sort!(collect(keys(bounds)))
+    )
     return string("\n\n[compat]\n", join(lines, "\n"))
 end
 
@@ -3217,7 +3276,27 @@ function _ad_adtypes_imports(bs = _ad_default_backends())
         m === nothing && continue
         m.captures[1] in names || push!(names, String(something(m.captures[1])))
     end
-    return join(names, ", ")
+    return _wrap_names(names, length("using ADTypes: "))
+end
+
+# `names` joined by ", " and wrapped to 80 columns, given the `prefix_width` of
+# text before the first name. Continuation lines indent four spaces.
+function _wrap_names(names::AbstractVector{<:AbstractString}, prefix_width::Int)
+    lines = String[]
+    line = ""
+    room = 80 - prefix_width
+    for (i, name) in enumerate(names)
+        piece = i < length(names) ? name * "," : name
+        if !isempty(line) && length(line) + 1 + length(piece) > room
+            push!(lines, line)
+            line = piece
+            room = 76
+        else
+            line = isempty(line) ? piece : line * " " * piece
+        end
+    end
+    push!(lines, line)
+    return join(lines, "\n    ")
 end
 
 # The `ADTypes` constructor call for each `_AD_BACKENDS` tag, matching what
@@ -3228,12 +3307,25 @@ const _AD_BACKEND_CTORS = Dict(
     "reversediff_compiled" => "AutoReverseDiff(compile = true)",
     "enzyme_forward" => "AutoEnzyme(mode = Enzyme.Forward)",
     "enzyme_reverse" => "AutoEnzyme(mode = Enzyme.Reverse)",
-    "enzyme_forward_runtime" => "AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))",
-    "enzyme_reverse_runtime" => "AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))",
+    "enzyme_forward_runtime" => "AutoEnzyme(mode = " *
+        "Enzyme.set_runtime_activity(Enzyme.Forward))",
+    "enzyme_reverse_runtime" => "AutoEnzyme(mode = " *
+        "Enzyme.set_runtime_activity(Enzyme.Reverse))",
     "mooncake_reverse" => "AutoMooncake(config = nothing)",
     "mooncake_forward" => "AutoMooncakeForward()",
     "reactant" => "AutoReactant()"
 )
+
+# One `(; name, backend)` entry of `ADFixtures.backends()`, on one line or, when
+# that is over 80 columns, one field per line.
+function _ad_backend_entry(header::AbstractString, ctor::AbstractString)
+    one_line = string("        (name = \"", header, "\", backend = ", ctor, ")")
+    length(one_line) <= 80 && return one_line
+    return string(
+        "        (\n            name = \"", header, "\",\n",
+        "            backend = ", ctor, ",\n        )"
+    )
+end
 
 # The seeded `ADFixtures.backends()` body, one entry per `_AD_BACKENDS` entry,
 # so a fresh package's AD registry matches every backend
@@ -3246,10 +3338,7 @@ function _ad_backend_entries(bs = _ad_default_backends())
         ctor = get(_AD_BACKEND_CTORS, b.tag) do
             "nothing  # TODO: add the ADTypes constructor for \"$(b.header)\""
         end
-        push!(
-            entries,
-            string("        (name = \"", b.header, "\", backend = ", ctor, ")")
-        )
+        push!(entries, _ad_backend_entry(b.header, ctor))
     end
     return join(entries, ",\n") * ","
 end
@@ -3645,8 +3734,9 @@ function _ad_bench_suite(ad::Bool)
                     catch err
                         error(
                             "gradient preparation failed for ", scen.name,
-                            " on ", entry.name, "; declare it broken or skipped ",
-                            "in test/ADFixtures with its reason. ", sprint(showerror, err)
+                            " on ", entry.name, "; declare it broken or ",
+                            "skipped in test/ADFixtures with its reason. ",
+                            sprint(showerror, err)
                         )
                     end
                     haskey(grad, scen.name) ||
@@ -3942,7 +4032,8 @@ function _extension_pages_unlinked(target_dir::AbstractString)
     )
     return string(
         "docs/pages.jl has no nav entry for ",
-        length(missing_pages) == 1 ? "the extension page " : "the extension pages ",
+        length(missing_pages) == 1 ? "the extension page " : "the extension " *
+            "pages ",
         join(
             (string("extensions/", p.slug, ".md") for p in missing_pages),
             ", "
@@ -4000,7 +4091,10 @@ function _ad_benchmarks_config_gap(target_dir::AbstractString, ad::Bool)
     isfile(cfg) || return nothing
     txt = read(cfg, String)
     msgs = String[]
-    if occursin("\"ad-backends.jl\"", txt) || occursin("\"ad-backends.md\"", txt)
+    if occursin("\"ad-backends.jl\"", txt) || occursin(
+            "\"ad-backends.md\"",
+            txt
+        )
         push!(
             msgs, string(
                 "docs/docs_config.jl still registers the retired ",
@@ -4025,7 +4119,9 @@ function _ad_benchmarks_config_gap(target_dir::AbstractString, ad::Bool)
                 "\"ad-comparison.md\" => \"# [AD backend comparison](@id ",
                 "ad-comparison)\\n\\n## [Choosing a backend](@id ",
                 "ad-backends)\" to BENCHMARK_STUBS (a docs_config.jl that ",
-                "predates the AD comparison page has neither const yet -- add both)."
+                "predates the AD comparison page has neither const yet -- " *
+                    "add " *
+                    "both)."
             )
         )
     end
@@ -4208,12 +4304,12 @@ end
 # Two ways an existing adopter's `pages.jl` can now be stale: an `ad = true`
 # adopter who synced before the AD-comparison split has no nav entry pointing at
 # `benchmarks/ad-comparison.md` at all, and ANY `benchmarks = true` adopter
-# (regardless of `ad`) who synced before the AD-comparison split still has the flat
-# `"Benchmarks" => "benchmarks.md"` entry, which now points at a path the
+# (regardless of `ad`) who synced before the AD-comparison split still has the
+# flat `"Benchmarks" => "benchmarks.md"` entry, which now points at a path the
 # build no longer writes (the performance-history page moved to
 # `benchmarks/over-time.md`). Either gap leaves a page that still builds but
-# does not appear in the docs sidebar. NEWS.md documents the fix; warn at
-# update time too, so it is not discoverable only by reading NEWS.md.
+# does not appear in the docs sidebar. NEWS.md documents the fix; warn at update
+# time too, so it is not discoverable only by reading NEWS.md.
 function _benchmarks_nav_gap(
         target_dir::AbstractString, benchmarks::Bool, ad::Bool
     )
@@ -4236,7 +4332,8 @@ function _benchmarks_nav_gap(
     entry = lstrip(_benchmarks_nav(benchmarks, ad), [',', '\n', ' '])
     return string(
         "docs/pages.jl has no \"Benchmarks\" nav entry for ",
-        join(missing, " or "), " -- a pages.jl that predates the AD-comparison split may ",
+        join(missing, " or "), " -- a pages.jl that predates the " *
+            "AD-comparison split may ",
         "still carry a stale flat \"Benchmarks\" => \"benchmarks.md\" ",
         "entry pointing at a path the build no longer writes. Replace any ",
         "existing \"Benchmarks\" entry in the pages array in ",
@@ -4248,17 +4345,16 @@ end
 #
 #
 # A package-owned skeleton forked once at scaffold time and never touched
-# again would drift, as a survey of every adopter showed: three orphaned AD-backends
-# tutorials, a Benchmarks nav stale since the AD-comparison split (`_benchmarks_nav_gap`
-# above can only warn about it, because the file is write-once), and label
-# drift ("Modules" for "API reference", "Developer" for "Development")
-# nothing could self-heal. It is a MANAGED template like any other:
-# `scaffold`/`update` regenerate it in full on every run (`_docs_nav`,
-# below). A package extends it through optional constants in the
-# package-owned
-# `docs/docs_config.jl` (see `templates/docs/docs_config.jl`) instead of
-# editing the generated file, read below with the same isdefined-or-default
-# fallback `make.jl`'s own `_cfg` applies at docs-build time.
+# again would drift, as a survey of every adopter showed: three orphaned
+# AD-backends tutorials, a Benchmarks nav stale since the AD-comparison split
+# (`_benchmarks_nav_gap` above can only warn about it, because the file is
+# write-once), and label drift ("Modules" for "API reference", "Developer" for
+# "Development") nothing could self-heal. It is a MANAGED template like any
+# other: `scaffold`/`update` regenerate it in full on every run (`_docs_nav`,
+# below). A package extends it through optional constants in the package-owned
+# `docs/docs_config.jl` (see `templates/docs/docs_config.jl`) instead of editing
+# the generated file, read below with the same isdefined-or-default fallback
+# `make.jl`'s own `_cfg` applies at docs-build time.
 #
 # Migration safety is the part that must not be got wrong: overwriting a
 # bespoke `pages.jl` would delete real docs navigation -- ten adopters have
@@ -5140,7 +5236,10 @@ function _detect_ad_shards(target_dir::AbstractString)
     for line in eachline(f)
         occursin(r"^\s*shards:", line) || continue
         for m in eachmatch(r"\"([^\"]+)\"\s*:\s*(\d+)", line)
-            shards[String(something(m.captures[1]))] = parse(Int, something(m.captures[2]))
+            shards[String(something(m.captures[1]))] = parse(
+                Int,
+                something(m.captures[2])
+            )
         end
     end
     return isempty(shards) ? nothing : shards
@@ -5166,7 +5265,10 @@ function _ad_resolve_shards(shards, bs; explicit::Bool)
             )
         end
         n isa Integer && n >= 1 || throw(
-            ArgumentError("`ad_shards` count for \"$key\" must be an integer >= 1")
+            ArgumentError(
+                "`ad_shards` count for \"$key\" must be an integer " *
+                    ">= 1"
+            )
         )
         n > 1 && (out[key] = Int(n))
     end
@@ -5178,7 +5280,12 @@ end
 # reusable sets `AD_SHARD=k/n` on each). Empty when there is nothing to shard.
 function _ad_shards_line(resolved::AbstractDict)
     isempty(resolved) && return ""
-    entries = [string("\"", k, "\":", resolved[k]) for k in sort!(collect(keys(resolved)))]
+    entries = [
+        string(
+            "\"", k, "\":",
+            resolved[k]
+        ) for k in sort!(collect(keys(resolved)))
+    ]
     return string("      shards: '{", join(entries, ","), "}'\n")
 end
 
@@ -5282,9 +5389,12 @@ function _render_badges(
     end
     downloads = _downloads_badges(pkg)
     lines = String[
-        "| **Documentation** | **Build Status** | **Code Quality** | " * "**License & DOI** | **Downloads** |",
-        "|:-----------------:|:----------------:|:----------------:|" * ":-----------------:|:-------------:|",
-        "| " * docs * " | " * ci * " | " * quality * " | " * license_doi * " | " * downloads * " |",
+        "| **Documentation** | **Build Status** | **Code Quality** | " *
+            "**License & DOI** | **Downloads** |",
+        "|:-----------------:|:----------------:|:----------------:|" *
+            ":-----------------:|:-------------:|",
+        "| " * docs * " | " * ci * " | " * quality * " | " * license_doi *
+            " | " * downloads * " |",
     ]
     if ad
         # Coverage flags only: per-backend *status* URLs would 404, since only
@@ -6173,9 +6283,9 @@ end
 # --- managed .gitignore block (package additions preserved) -----------------
 #
 # `.gitignore` follows the managed-block pattern of the README badges, so a
-# package's own ignore-rule additions survive a sync. Anything outside the markers
-# is left untouched, including a legacy marker-less file, which is kept as a
-# package-owned tail below the freshly-inserted block.
+# package's own ignore-rule additions survive a sync. Anything outside the
+# markers is left untouched, including a legacy marker-less file, which is kept
+# as a package-owned tail below the freshly-inserted block.
 
 const GITIGNORE_START = "# managed:start"
 const GITIGNORE_END = "# managed:end"
@@ -6252,8 +6362,8 @@ function _apply_gitignore(target_dir::AbstractString, inputs::NamedTuple)
         write(path, new)
         return (:refreshed, true)
     end
-    # No markers yet (a copy without markers, or hand-written): insert the block at the
-    # top and keep what was there as the package-owned tail.
+    # No markers yet (a copy without markers, or hand-written): insert the block
+    # at the top and keep what was there as the package-owned tail.
     new = block * "\n\n" * text
     write(path, new)
     return (:injected, true)
@@ -6274,7 +6384,10 @@ const GIT_BLAME_IGNORE_END = "# managed:end"
 # the bundled template.
 function _render_git_blame_ignore()
     from = joinpath(_templates_dir(), ".git-blame-ignore-revs")
-    isfile(from) || error("missing bundled template .git-blame-ignore-revs at $from")
+    isfile(from) || error(
+        "missing bundled template .git-blame-ignore-revs at " *
+            "$from"
+    )
     return read(from, String)
 end
 
@@ -6838,6 +6951,10 @@ end
 # while it is not in General (see `_kit_pin`). Returns the files changed.
 function _ensure_kit_sources!(target_dir::AbstractString, pin)
     pin === nothing && return String[]
+    # The kit's own environments reach it by path.
+    root = joinpath(target_dir, "Project.toml")
+    isfile(root) && get(Pkg.TOML.parsefile(root), "name", "") == KIT_NAME &&
+        return String[]
     entry = string(
         KIT_NAME, " = {url = \"", pin.url, "\", rev = \"", pin.rev, "\"}"
     )
@@ -6993,7 +7110,8 @@ function _benchmark_options(
         Float64(regression_threshold)
     else
         let d = _detect_bench_setting(
-                target_dir, r"(?m)^  BENCHMARK_REGRESSION_THRESHOLD: '([^'\n]+)'"
+                target_dir,
+                r"(?m)^  BENCHMARK_REGRESSION_THRESHOLD: '([^'\n]+)'"
             )
             d === nothing ? nothing : parse(Float64, d)
         end
@@ -7205,12 +7323,12 @@ function _apply(
     # Read before anything is written, so a malformed opt-out file fails the
     # run cleanly rather than after a partial sync.
     ignore = _read_sync_warnings_ignore(target_dir)
-    # The org-branding opt-in, read once so every branding surface (README section,
-    # docs footer, logo asset) agrees. It must be the value the config holds
-    # when this run *finishes*: `docs/docs_config.jl` is package-owned, and
-    # `force` re-lays it, resetting the flag to the template default. Reading
-    # the destination naively would brand the footer from the old value while
-    # `force` reset the flag underneath.
+    # The org-branding opt-in, read once so every branding surface (README
+    # section, docs footer, logo asset) agrees. It must be the value the config
+    # holds when this run *finishes*: `docs/docs_config.jl` is package-owned,
+    # and `force` re-lays it, resetting the flag to the template default.
+    # Reading the destination naively would brand the footer from the old value
+    # while `force` reset the flag underneath.
     org_branding = (force && !managed_only) ? false :
         _detect_org_branding(target_dir)
     inputs = _apply_inputs(
@@ -8034,7 +8152,8 @@ function scaffold(
         target_dir; managed_only = false, force = force, ad = ad,
         benchmarks = bench, downgrade_compat = dg,
         unregistered_sources = us, inputs = inputs,
-        authorship_labels = al, freshen_reusable_refs = freshen_reusable_refs, ref_source = ref_source
+        authorship_labels = al, freshen_reusable_refs = freshen_reusable_refs,
+        ref_source = ref_source
     )
 end
 
@@ -8189,7 +8308,8 @@ function update(
         target_dir; managed_only = true, force = false, ad = ad,
         benchmarks = bench, downgrade_compat = dg,
         unregistered_sources = us, inputs = inputs,
-        authorship_labels = al, freshen_reusable_refs = freshen_reusable_refs, ref_source = ref_source
+        authorship_labels = al, freshen_reusable_refs = freshen_reusable_refs,
+        ref_source = ref_source
     )
 end
 
@@ -8237,7 +8357,7 @@ function _emit_package_skeleton(
     )
     write(
         joinpath(target_dir, "src", "$package.jl"), """
-        \"\"\"
+        @doc raw\"\"\"
             $package
 
         A fresh EpiAware package. Replace this skeleton with the package's API.
