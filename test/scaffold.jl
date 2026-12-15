@@ -8074,6 +8074,7 @@ end
 
 @testitem "update keeps a package's own entries in test/jet/Project.toml" begin
     using Test
+    using Pkg
     using EpiAwarePackageTools
     using EpiAwarePackageTools: update
 
