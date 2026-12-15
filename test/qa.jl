@@ -2101,4 +2101,20 @@ end
         EpiAwarePackageTools.test_source_style(clean)
         @test failures(() -> EpiAwarePackageTools.test_source_style(dir)) == 1
     end
+
+    # What the kit generates and manages meets its own standard, so a fresh
+    # package passes the check on its first run.
+    for (ad, benchmarks) in ((true, true), (false, false))
+        mktempdir() do dir
+            pkg = joinpath(dir, "Wombat")
+            scaffold_generate(
+                pkg, "Wombat"; authors = ["Ada Lovelace"], ad, benchmarks
+            )
+            hits = _source_style_hits(
+                pkg; dirs = ("src", "ext", "test", "benchmark"),
+                max_width = 80, ignore = String[]
+            )
+            @test isempty(hits)
+        end
+    end
 end

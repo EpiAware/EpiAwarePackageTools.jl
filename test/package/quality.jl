@@ -146,7 +146,8 @@ end
     # files, relative to the package root, to skip, and `max_width` and `dirs`
     # change the column limit and the directories scanned.
     cfg = hasproperty(QA_CONFIG, :style) ? QA_CONFIG.style : (;)
-    EpiAwarePackageTools.test_source_style(joinpath(@__DIR__, "..", ".."); cfg...)
+    root = joinpath(@__DIR__, "..", "..")
+    EpiAwarePackageTools.test_source_style(root; cfg...)
 end
 
 @testitem "Quality: no release-notes file" tags = [:quality] begin
