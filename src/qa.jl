@@ -196,9 +196,12 @@ function _docstring_content(mod::Module, name::Symbol)
         catch
             mod
         end
-        candidates = Tuple{Module, Module, Symbol}[(mod, owner, name), (owner, owner, name)]
+        candidates = Tuple{Module, Module, Symbol}[
+            (mod, owner, name), (owner, owner, name),
+        ]
         if val isa Union{Function, Type}
-            push!(candidates, (parentmodule(val), parentmodule(val), nameof(val)))
+            pm = parentmodule(val)
+            push!(candidates, (pm, pm, nameof(val)))
         end
         found = nothing
         for (meta_mod, bind_mod, bind_name) in candidates
@@ -299,8 +302,9 @@ test_docstring_format(MyPackage; examples_exempt = (:internal_hook, r"^_?plot"))
 
 Symbols without a docstring are skipped here by default (leave existence to
 Aqua's `undocumented_names` check). `require_docstrings = true` makes each such
-symbol a failure instead, for a package that has no undocumented names left. The cross-reference check warns rather than fails,
-matching the original package-level check.
+symbol a failure instead, for a package that has no undocumented names left.
+The cross-reference check warns rather than fails, matching the original
+package-level check.
 
 The documentation standard this check enforces is
 [Package standards](@ref standards).

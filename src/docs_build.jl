@@ -2738,7 +2738,8 @@ function _clean_block_start!(st::_LlmsCleaner, buf::IO, line::String)
         marker = String(something(fence.captures[1]))
         st.in_code_fence = true
         st.code_fence_char = string(marker[1])
-        println(buf, startswith(lstrip(line), "```@example") ? "```julia" : line)
+        is_example = startswith(lstrip(line), "```@example")
+        println(buf, is_example ? "```julia" : line)
         return true
     end
     # VitePress callout containers (`::: tip` .. `:::`, nested as `::::`) become
@@ -2996,7 +2997,9 @@ function build_llms_txt(
     llms_path = joinpath(dest_dir, "llms.txt")
     open(llms_path, "w") do io
         _write_llms_header(io, mod, repo, base_url, pkg_summary)
-        _write_llms_public_api(io, mod, public_names, page_summaries, max_api_summaries)
+        _write_llms_public_api(
+            io, mod, public_names, page_summaries, max_api_summaries
+        )
         _write_llms_sections(io, sections, page_summaries)
     end
     return (llms = llms_path, pages = emitted_pages)
@@ -3009,7 +3012,8 @@ _llms_rel(rel_raw::AbstractString) = lstrip(replace(rel_raw, '\\' => '/'), '/')
 # exists. A built copy wins over the source; the public API page is generated.
 function _llms_page_markdown(mod, rel, rel_parts, src_dir, built_md_dir)
     rel == "lib/public.md" && return _render_public_api_md(mod)
-    built = built_md_dir === nothing ? nothing : joinpath(built_md_dir, rel_parts...)
+    built = built_md_dir === nothing ? nothing :
+        joinpath(built_md_dir, rel_parts...)
     source = joinpath(src_dir, rel_parts...)
     path = if built !== nothing && isfile(built)
         built
@@ -3023,7 +3027,8 @@ end
 
 # The `llms.txt` line describing the page `rel`, given its cleaned Markdown.
 function _llms_page_summary(mod, rel, cleaned)
-    rel == "lib/public.md" && return "Full public API reference for $(nameof(mod)).jl."
+    rel == "lib/public.md" &&
+        return "Full public API reference for $(nameof(mod)).jl."
     rel == "lib/internals.md" &&
         return "Internal implementation documentation for $(nameof(mod)).jl."
     return _first_summary_sentence(cleaned)
@@ -3042,7 +3047,9 @@ function _emit_llms_pages(mod, sections, src_dir, dest_dir, built_md_dir)
         rel_parts = split(rel, '/')
         out_path = joinpath(dest_dir, rel_parts...)
         mkpath(dirname(out_path))
-        cleaned = _llms_page_markdown(mod, rel, rel_parts, src_dir, built_md_dir)
+        cleaned = _llms_page_markdown(
+            mod, rel, rel_parts, src_dir, built_md_dir
+        )
         cleaned === nothing && continue
         write(out_path, cleaned)
         push!(emitted_pages, out_path)
@@ -3067,7 +3074,8 @@ function _write_llms_header(io::IO, mod, repo, base_url, pkg_summary)
         io,
         "Repository: https://github.com/$(repo). " *
             "Load only the individual `.md` pages needed for your task, " *
-            "or query live installed docstrings with `@doc $(nameof(mod)).<symbol>`."
+            "or query live installed docstrings with " *
+            "`@doc $(nameof(mod)).<symbol>`."
     )
     println(io)
     return
@@ -3075,26 +3083,34 @@ end
 
 # The concise public API summary. Per llmstxt.org v2.1, H2 (`##`) headings are
 # reserved strictly for file-list sections, so this preamble uses H3 (`###`).
-function _write_llms_public_api(io::IO, mod, public_names, page_summaries, max_summaries)
+function _write_llms_public_api(
+        io::IO, mod, public_names, page_summaries, max_summaries
+    )
     isempty(public_names) && return
     println(io, "### Public API")
     println(io)
     if haskey(page_summaries, "lib/public.md")
         println(
             io,
-            "Full signatures and docstrings live in [Public API](lib/public.md) " *
-                "or via `@doc $(nameof(mod)).<symbol>`."
+            "Full signatures and docstrings live in " *
+                "[Public API](lib/public.md) or via " *
+                "`@doc $(nameof(mod)).<symbol>`."
         )
         println(io)
     end
     if length(public_names) <= max_summaries
         for sym in public_names
             one_line = _docstring_one_liner(_binding_doc_markdown(mod, sym))
-            println(io, "- `", sym, "`", isempty(one_line) ? "" : ": " * one_line)
+            suffix = isempty(one_line) ? "" : ": " * one_line
+            println(io, "- `", sym, "`", suffix)
         end
     else
-        names_inline = join(("`" * string(sym) * "`" for sym in public_names), ", ")
-        println(io, "Public symbols ($(length(public_names))): ", names_inline, ".")
+        names_inline = join(
+            ("`" * string(sym) * "`" for sym in public_names), ", "
+        )
+        println(
+            io, "Public symbols ($(length(public_names))): ", names_inline, "."
+        )
     end
     println(io)
     return
@@ -3103,14 +3119,17 @@ end
 # One `##` section per nav group, linking only the pages that were written.
 function _write_llms_sections(io::IO, sections, page_summaries)
     for (sec_name, leaves) in sections
-        written = filter(l -> haskey(page_summaries, _llms_rel(last(l))), leaves)
+        written = filter(
+            l -> haskey(page_summaries, _llms_rel(last(l))), leaves
+        )
         isempty(written) && continue
         println(io, "## ", sec_name)
         println(io)
         for (title, rel_raw) in written
             rel = _llms_page_url(rel_raw)
             desc = get(page_summaries, rel, "")
-            println(io, "- [", title, "](", rel, ")", isempty(desc) ? "" : ": " * desc)
+            suffix = isempty(desc) ? "" : ": " * desc
+            println(io, "- [", title, "](", rel, ")", suffix)
         end
         println(io)
     end
@@ -3622,7 +3641,9 @@ function build_docs(
         keep = :patch
     )
 
-    doc_modules, checkdocs, owning_modules = _documented_modules(mod, extra_modules)
+    doc_modules, checkdocs, owning_modules = _documented_modules(
+        mod, extra_modules
+    )
     # `mod` is left out: its docs build runs in its own checkout, which
     # Documenter resolves from git.
     remotes = api_remotes(owning_modules; extra_remotes = extra_remotes)

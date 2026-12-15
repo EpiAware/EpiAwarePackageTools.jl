@@ -201,7 +201,7 @@
     end
 end
 
-@testitem "assert_checkout_under_test fails for a package loaded from elsewhere" begin
+@testitem "assert_checkout_under_test fails for another checkout" begin
     using Test
     using EpiAwarePackageTools.Benchmarks: assert_checkout_under_test
     import EpiAwarePackageTools
@@ -212,7 +212,8 @@ end
         # A different directory naming the same package: not the checkout.
         write(
             joinpath(dir, "Project.toml"),
-            "name = \"EpiAwarePackageTools\"\nuuid = \"7aaea248-0d11-4a0d-a7dc-86da30abb951\"\n"
+            "name = \"EpiAwarePackageTools\"\n" *
+                "uuid = \"7aaea248-0d11-4a0d-a7dc-86da30abb951\"\n"
         )
         err = try
             assert_checkout_under_test(dir)
@@ -225,9 +226,12 @@ end
         # A package that is not loaded at all.
         write(
             joinpath(dir, "Project.toml"),
-            "name = \"NotLoaded\"\nuuid = \"11111111-2222-3333-4444-555555555555\"\n"
+            "name = \"NotLoaded\"\n" *
+                "uuid = \"11111111-2222-3333-4444-555555555555\"\n"
         )
         @test_throws ErrorException assert_checkout_under_test(dir)
-        @test_throws ErrorException assert_checkout_under_test(joinpath(dir, "none"))
+        @test_throws ErrorException assert_checkout_under_test(
+            joinpath(dir, "none")
+        )
     end
 end

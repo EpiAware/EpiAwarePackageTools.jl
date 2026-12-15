@@ -6,7 +6,8 @@
 @testitem "QA helpers" begin
     using Test
     using EpiAwarePackageTools
-    using EpiAwarePackageTools: STANDARD_README_SECTIONS, BANNED_README_WORDS, on_surface_ambiguities, raw_ambiguity_count
+    using EpiAwarePackageTools: STANDARD_README_SECTIONS, BANNED_README_WORDS,
+        on_surface_ambiguities, raw_ambiguity_count
     using Random
 
     # A testset that tallies Fail/Error and never throws. The helpers under test
@@ -275,7 +276,9 @@
             @test check_flags(() -> test_docstring_format(_ExLaterHeading))
             # Dropping the requirement drops the flag too.
             @test !check_flags(
-                () -> test_docstring_format(_ExAtExample; require_examples = false)
+                () -> test_docstring_format(
+                    _ExAtExample; require_examples = false
+                )
             )
         end
 
@@ -292,13 +295,19 @@
             @test !_name_exempt(:g, "f")
             # An exempt symbol skips only the named requirement.
             @test !check_flags(
-                () -> test_docstring_format(_ExAtExample; examples_exempt = (:f,))
+                () -> test_docstring_format(
+                    _ExAtExample; examples_exempt = (:f,)
+                )
             )
             @test !check_flags(
-                () -> test_docstring_format(_ExAtExample; examples_exempt = (r"^f$",))
+                () -> test_docstring_format(
+                    _ExAtExample; examples_exempt = (r"^f$",)
+                )
             )
             @test check_flags(
-                () -> test_docstring_format(_ExAtExample; examples_exempt = (:g,))
+                () -> test_docstring_format(
+                    _ExAtExample; examples_exempt = (:g,)
+                )
             )
             # `run_it` lacks both argument sections and an example; each
             # exemption clears only its own requirement.
@@ -417,7 +426,8 @@
             Core.eval(reexporter, :(export thing))
             doc = EpiAwarePackageTools._docstring_content(reexporter, :thing)
             @test occursin("documented in its owner", doc)
-            # A method the re-exporter documents itself is found in its own meta.
+            # A method the re-exporter documents itself is found in its own
+            # meta.
             Core.eval(
                 reexporter, quote
                     "A method the re-exporter documents."
@@ -438,7 +448,9 @@
             )
             aliaser = Module(:_KitAliaser)
             Core.eval(aliaser, :(const copy_of_original = $(owner.original)))
-            doc = EpiAwarePackageTools._docstring_content(aliaser, :copy_of_original)
+            doc = EpiAwarePackageTools._docstring_content(
+                aliaser, :copy_of_original
+            )
             @test occursin("documented where it is defined", doc)
         end
 
@@ -762,9 +774,8 @@
             # returns early with `nothing` rather than a testset.
             mktempdir() do dir
                 r = Ref{Any}(missing)
-                @test !check_flags(
-                    () -> (r[] = test_readme_sections(joinpath(dir, "no-such-readme.md")))
-                )
+                absent = joinpath(dir, "no-such-readme.md")
+                @test !check_flags(() -> (r[] = test_readme_sections(absent)))
                 @test r[] === nothing
             end
 
@@ -896,8 +907,9 @@
             # A missing README skips rather than erroring.
             mktempdir() do dir
                 r = Ref{Any}(missing)
+                absent = joinpath(dir, "no-such-readme.md")
                 @test !check_flags(
-                    () -> (r[] = test_readme_placeholders(joinpath(dir, "no-such-readme.md")))
+                    () -> (r[] = test_readme_placeholders(absent))
                 )
                 @test r[] === nothing
             end
@@ -1135,9 +1147,8 @@
             # A missing README skips rather than erroring.
             mktempdir() do dir
                 r = Ref{Any}(missing)
-                @test !check_flags(
-                    () -> (r[] = test_readme_prose(joinpath(dir, "no-such-readme.md")))
-                )
+                absent = joinpath(dir, "no-such-readme.md")
+                @test !check_flags(() -> (r[] = test_readme_prose(absent)))
                 @test r[] === nothing
             end
         end
@@ -1297,9 +1308,8 @@
             # A missing README skips rather than erroring.
             mktempdir() do dir
                 r = Ref{Any}(missing)
-                @test !check_flags(
-                    () -> (r[] = test_readme_bullets(joinpath(dir, "no-such-readme.md")))
-                )
+                absent = joinpath(dir, "no-such-readme.md")
+                @test !check_flags(() -> (r[] = test_readme_bullets(absent)))
                 @test r[] === nothing
             end
         end
@@ -1339,7 +1349,11 @@
         @testset "test_formatting skips missing dirs" begin
             res = Ref{Any}(nothing)
             @test !check_flags(
-                () -> (res[] = test_formatting([joinpath(tempdir(), "does-not-exist-xyz")]))
+                () -> (
+                    res[] = test_formatting(
+                        [joinpath(tempdir(), "does-not-exist-xyz")]
+                    )
+                )
             )
             @test res[] isa Test.AbstractTestSet
         end
@@ -1699,7 +1713,8 @@
                     _Conforming, :NoSuchBinding123; require_field_docs = true
                 )
                 EpiAwarePackageTools._check_func_docstring(
-                    _Conforming, :NoSuchBinding123; exported_only_examples = true,
+                    _Conforming, :NoSuchBinding123;
+                    exported_only_examples = true,
                     require_arg_sections = true, require_examples = true
                 )
             end
@@ -1924,12 +1939,15 @@ end # @testitem "QA helpers"
         # A docstring is read whole, as prose.
         write(
             joinpath(dir, "src", "bad.jl"),
-            "\"\"\"\nOpening line.\n\nTracked in issue 12.\n\"\"\"\nf() = 1\ns = \"\"\"x\"\"\"  # fine\n"
+            "\"\"\"\nOpening line.\n\nTracked in issue 12.\n\"\"\"\n" *
+                "f() = 1\ns = \"\"\"x\"\"\"  # fine\n"
         )
         @test only(_comment_history_hits(dir))[2] == 4
         # The check itself fails, naming the file, when a comment has one.
         @test failures(() -> test_comment_history(dir)) == 1
-        @test failures(() -> test_comment_history(dir; ignore = ["src/bad.jl"])) == 0
+        @test failures(
+            () -> test_comment_history(dir; ignore = ["src/bad.jl"])
+        ) == 0
     end
 end
 

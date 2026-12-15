@@ -45,7 +45,7 @@ end
     @test skip(; version = v"1.12.1", experimental = "true") isa String
 end
 
-@testitem "test_jet skips when the JET env cannot be instantiated" setup = [Tally] begin
+@testitem "test_jet skips when the JET env is unbuildable" setup = [Tally] begin
     using Test
     using EpiAwarePackageTools
     mktempdir() do dir
@@ -82,7 +82,8 @@ end
         @test EpiAwarePackageTools._git_ignored(joinpath(dir, "generated.md"))
         @test !EpiAwarePackageTools._git_ignored(joinpath(dir, "tracked.md"))
         # Would fail on the banned words if scanned.
-        @test tally(() -> test_readme_prose(joinpath(dir, "generated.md"))).fails == 0
+        generated = joinpath(dir, "generated.md")
+        @test tally(() -> test_readme_prose(generated)).fails == 0
     end
     # Outside a git repository nothing is treated as ignored.
     mktempdir() do dir

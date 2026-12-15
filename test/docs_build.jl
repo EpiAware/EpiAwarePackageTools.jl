@@ -3777,7 +3777,9 @@ end
         # does, only when absent, so the docstrings are found whatever ran
         # before this item.
         isdefined(Main, :EpiAwarePackageTools) ||
-            Core.eval(Main, :(const EpiAwarePackageTools = $EpiAwarePackageTools))
+            Core.eval(
+            Main, :(const EpiAwarePackageTools = $EpiAwarePackageTools)
+        )
         mktempdir() do raw_dir
             # Resolve macOS `/var` -> `/private/var` symlink so DocumenterVitepress's
             # `relpath(page.build, builddir)` sees a single canonical root.
@@ -3789,7 +3791,9 @@ end
             # The oldest DocumenterVitepress the downgrade job resolves runs
             # `git tag` without catching its failure, which outside a
             # repository aborts the build.
-            run(pipeline(`git init -q $dir`; stdout = devnull, stderr = devnull))
+            run(
+                pipeline(`git init -q $dir`; stdout = devnull, stderr = devnull)
+            )
 
             write(
                 joinpath(src_dir, "index.md"),
@@ -4105,7 +4109,8 @@ end
     jl = Base.julia_cmd()
 
     @testset "_run_tail keeps the last lines and the exit status" begin
-        res = DB._run_tail(`$jl -e 'for i in 1:5; println("line ", i); end'`; n = 3)
+        loop = `$jl -e 'for i in 1:5; println("line ", i); end'`
+        res = DB._run_tail(loop; n = 3)
         @test res.ok
         @test res.tail == ["line 3", "line 4", "line 5"]
         res = DB._run_tail(`$jl -e 'println("before"); exit(3)'`)
@@ -4117,7 +4122,7 @@ end
     end
 
     if !Sys.iswindows()
-        @testset "a signalled tutorial is rerun plainly and its output reported" begin
+        @testset "a signalled tutorial is rerun plainly, output reported" begin
             mktempdir() do dir
                 docs_dir = joinpath(dir, "docs")
                 tutorials_dir = joinpath(docs_dir, "src", "tutorials")
@@ -4128,7 +4133,8 @@ end
                 write(runner, "ccall(:raise, Cint, (Cint,), 9)\n")
                 write(
                     joinpath(tutorials_dir, "crashy.jl"),
-                    "println(\"cell one ok\")\nprintln(\"entering cell two\")\n" *
+                    "println(\"cell one ok\")\n" *
+                        "println(\"entering cell two\")\n" *
                         "ccall(:raise, Cint, (Cint,), 9)\n"
                 )
                 err = try
@@ -4155,7 +4161,10 @@ end
             mkpath(tutorials_dir)
             runner = joinpath(docs_dir, "runner.jl")
             write(runner, "println(\"rendering failed here\"); exit(1)\n")
-            write(joinpath(tutorials_dir, "plain.jl"), "println(\"never printed\")\n")
+            write(
+                joinpath(tutorials_dir, "plain.jl"),
+                "println(\"never printed\")\n"
+            )
             err = try
                 DB._run_heavy_tutorials_serially(
                     jl, runner, docs_dir, tutorials_dir, ["plain.jl"],

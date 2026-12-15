@@ -223,7 +223,8 @@ It changes four things for you:
 
 - With `ad = true` the root `[workspace]` lists only `test`, so the docs environment resolves on its own.
 - `ad.yaml` gains an `ad-enzyme-reverse` job on Julia 1.12. Update any required status check on `ad / Enzyme reverse`.
-- `TestItemRunner` and `EpiAwarePackageTools` bounds in `test/`, `test/ad`, `docs/` and `benchmark/` are raised to `1.3` and `0.6`. The `0.6` bound resolves once 0.6.0 is registered.
+- `TestItemRunner` and `EpiAwarePackageTools` bounds in `test/`, `test/ad`, `docs/` and `benchmark/` are raised to `1.3` and `0.6`.
+  The `0.6` bound resolves once 0.6.0 is registered.
 - The seeded test matrix is `["1.12", "1", "pre"]`.
 
 Do these yourself: set `julia = "1.12"` in `Project.toml` and drop `lts` from `julia_versions`.

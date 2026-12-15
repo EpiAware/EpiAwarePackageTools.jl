@@ -400,13 +400,46 @@ function check_broken(
             false
         end
         if strict && ok
-            @error "A declared-broken AD entry now passes; remove it from the registry" backend = label scenario = scen.name
+            @error(
+                "A declared-broken AD entry now passes; remove it from " *
+                    "the registry",
+                backend = label, scenario = scen.name
+            )
             @test !ok
         else
             ok ? (@test ok) : (@test_broken ok)
         end
     end
     return nothing
+end
+
+# The registry bookkeeping check behind `test_working_backend`, or a warning
+# when the transition switch turns the requirement off.
+function _check_broken_reasons(reg, require_reasons::Bool)
+    if require_reasons
+        test_ad_broken_reasons(reg; check_names = false)
+    else
+        @warn(
+            "AD broken entries are not required to state a cause " *
+                "(require_reasons = false); this is a one-release " *
+                "transition switch"
+        )
+    end
+    return nothing
+end
+
+# This shard's scenarios for backend `name`, split into the ones expected to
+# pass and the ones the registry declares broken. Declared skips are dropped.
+# The shard is dealt from the full list so every shard sees the same order.
+function _split_shard_scenarios(reg, name::AbstractString, all_scenarios)
+    global_broken = _entry_names(_global_broken(reg))
+    per_backend = _entry_names(get(_per_backend_broken(reg), name, String[]))
+    skip = _entry_names(get(_per_backend_skip(reg), name, String[]))
+    k, n = _ad_shard()
+    shard_scens = _shard_items(all_scenarios, k, n)
+    runnable = filter(s -> !(s.name in skip), shard_scens)
+    is_broken(s) = s.name in global_broken || s.name in per_backend
+    return filter(!is_broken, runnable), filter(is_broken, runnable)
 end
 
 """
@@ -457,24 +490,8 @@ function test_working_backend(
     # The bookkeeping checks are about the registry, not the shard, so one
     # shard runs them and each registry and backend reports once.
     first_shard = _ad_shard()[1] == 1
-    if require_reasons
-        first_shard && test_ad_broken_reasons(reg; check_names = false)
-    elseif first_shard
-        @warn "AD broken entries are not required to state a cause (require_reasons = false); this is a one-release transition switch"
-    end
-    global_broken = _entry_names(_global_broken(reg))
-    per_backend = _entry_names(get(_per_backend_broken(reg), name, String[]))
-    skip = _entry_names(get(_per_backend_skip(reg), name, String[]))
-    # Shard over the full scenario list so every shard sees the same order.
-    k, n = _ad_shard()
-    shard_scens = _shard_items(all_scenarios, k, n)
-    runnable = filter(s -> !(s.name in skip), shard_scens)
-    ok = filter(
-        s -> !(s.name in global_broken) && !(s.name in per_backend), runnable
-    )
-    broken_scens = filter(
-        s -> s.name in global_broken || s.name in per_backend, runnable
-    )
+    first_shard && _check_broken_reasons(reg, require_reasons)
+    ok, broken_scens = _split_shard_scenarios(reg, name, all_scenarios)
     Base.invokelatest(
         DIT.test_differentiation,
         [backend], ok;
@@ -527,11 +544,15 @@ function ad_open_failures(reg, name::Union{Nothing, AbstractString} = nothing)
     for e in entries
         b = String(e.name)
         for (n, r) in sort!(collect(global_reasons); by = first)
-            push!(out, (; backend = b, scenario = n, kind = :broken, reason = r))
+            push!(
+                out, (; backend = b, scenario = n, kind = :broken, reason = r)
+            )
         end
         per = _entry_reasons(get(_per_backend_broken(reg), b, String[]))
         for (n, r) in sort!(collect(per); by = first)
-            push!(out, (; backend = b, scenario = n, kind = :broken, reason = r))
+            push!(
+                out, (; backend = b, scenario = n, kind = :broken, reason = r)
+            )
         end
         skip = _entry_reasons(get(_per_backend_skip(reg), b, String[]))
         for (n, r) in sort!(collect(skip); by = first)
@@ -543,7 +564,10 @@ function ad_open_failures(reg, name::Union{Nothing, AbstractString} = nothing)
             for (n, r) in sort!(collect(ref_skips); by = first)
                 push!(
                     out,
-                    (; backend = b, scenario = n, kind = :reference_skip, reason = r)
+                    (;
+                        backend = b, scenario = n, kind = :reference_skip,
+                        reason = r,
+                    )
                 )
             end
         end
@@ -562,20 +586,23 @@ too (read from `ad.yaml` at or above `start`), so the pin cannot hide anything.
 Does nothing when the backend has none. Returns the number of open failures.
 """
 function report_ad_open_failures(
-        reg, name::AbstractString; io::IO = stderr, start::AbstractString = pwd()
+        reg, name::AbstractString; io::IO = stderr,
+        start::AbstractString = pwd()
     )
     fails = collect(ad_open_failures(reg, name))
     # A backend held on an older Julia by the workflow is a gap that must show.
-    pin = occursin(r"(?i)enzyme.*reverse", name) ? _workflow_enzyme_pin(start) : nothing
+    is_enzyme_reverse = occursin(r"(?i)enzyme.*reverse", name)
+    pin = is_enzyme_reverse ? _workflow_enzyme_pin(start) : nothing
     if pin !== nothing
         push!(
             fails,
             (;
                 backend = String(name), scenario = "(all scenarios)",
                 kind = :julia_pin,
-                reason = "$name is not run on the newest Julia: pinned to $pin in " *
-                    "ad.yaml. Set `ad_enzyme_reverse_julia = false` once the " *
-                    "package marks what Enzyme should not trace as inactive.",
+                reason = "$name is not run on the newest Julia: pinned to " *
+                    "$pin in ad.yaml. Set `ad_enzyme_reverse_julia = false` " *
+                    "once the package marks what Enzyme should not trace " *
+                    "as inactive.",
             )
         )
     end
@@ -588,7 +615,9 @@ function report_ad_open_failures(
     summary = get(ENV, "GITHUB_STEP_SUMMARY", "")
     if !isempty(summary)
         open(summary, "a") do sio
-            println(sio, "### AD open failures: ", name, " (", length(fails), ")")
+            println(
+                sio, "### AD open failures: ", name, " (", length(fails), ")"
+            )
             println(sio)
             println(sio, "| Scenario | Kind | Cause |")
             println(sio, "|:---|:---|:---|")
@@ -606,15 +635,15 @@ function report_ad_open_failures(
 end
 
 # The Julia the managed `ad.yaml` pins its Enzyme reverse job to, read from the
-# nearest `.github/workflows/ad.yaml` at or above `start`; `nothing` when there is
-# none, or the package runs Enzyme reverse unpinned.
+# nearest `.github/workflows/ad.yaml` at or above `start`; `nothing` when there
+# is none, or the package runs Enzyme reverse unpinned.
 function _workflow_enzyme_pin(start::AbstractString)
     dir = abspath(start)
     while true
         f = joinpath(dir, ".github", "workflows", "ad.yaml")
         if isfile(f)
             text = read(f, String)
-            m = match(r"(?s)\n  ad-enzyme-reverse:\n.*?julia-version: *['\"]?([^'\"\s]+)['\"]?", text)
+            m = match(_ENZYME_PIN_RE, text)
             return m === nothing ? nothing : String(something(m.captures[1]))
         end
         parent = dirname(dir)
@@ -662,7 +691,8 @@ function test_ad_broken_reasons(
         if check_names
             scens = Set(
                 String(s.name) for s in _scenarios(
-                        reg; with_reference = false, scenario_kwargs = scenario_kwargs
+                        reg; with_reference = false,
+                        scenario_kwargs = scenario_kwargs
                     )
             )
             # A registry whose backend list depends on what is loaded may
@@ -695,7 +725,9 @@ function _fd_gradient(scen)
     )
     ADTypes = _require_pkg("47edcb42-4c32-4615-8424-f2b9edc5f35b", "ADTypes")
     FD = try
-        _require_pkg("26cc04aa-876d-5657-8c51-4c34ba976000", "FiniteDifferences")
+        _require_pkg(
+            "26cc04aa-876d-5657-8c51-4c34ba976000", "FiniteDifferences"
+        )
     catch
         error(
             "The reference check needs FiniteDifferences in the test/ad ",
@@ -750,13 +782,17 @@ function test_reference_gradients(
                 fd = try
                     Base.invokelatest(_fd_gradient, s)
                 catch err
-                    @error "Finite differences failed for a scenario" scenario = s.name exception = err
+                    @error(
+                        "Finite differences failed for a scenario",
+                        scenario = s.name, exception = err
+                    )
                     nothing
                 end
                 @test fd !== nothing
                 if fd !== nothing
                     # Single precision cannot hold `1e-4` against differences.
-                    tol = eltype(s.x) <: Union{Float16, Float32} ? max(rtol, 1.0e-2) : rtol
+                    single = eltype(s.x) <: Union{Float16, Float32}
+                    tol = single ? max(rtol, 1.0e-2) : rtol
                     # A scenario with noisy finite differences has its own
                     # tolerance, with the reason in the registry.
                     own = get(tolerances, String(s.name), (;))
