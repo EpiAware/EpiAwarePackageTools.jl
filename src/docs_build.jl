@@ -2643,118 +2643,129 @@ end
 # fenced code blocks and inline code spans intact.
 function _clean_markdown_for_llms(text::AbstractString)::String
     buf = IOBuffer()
-    all_lines = split(replace(String(text), "\r\n" => "\n", "\r" => "\n"), '\n')
-    start_idx = 1
-    if length(all_lines) >= 2 && strip(all_lines[1]) == "---"
-        close_idx = findnext(l -> strip(l) == "---", all_lines, 2)
-        if close_idx !== nothing
-            start_idx = close_idx + 1
-        end
-    end
-
-    in_badges = false
-    in_comment = false
-    in_skip_fence = false
-    in_html_block = false
-    in_code_fence = false
-    container_depth = 0
-    code_fence_char = ""
-    for idx in start_idx:length(all_lines)
-        line = String(all_lines[idx])
-        if !in_code_fence && !in_skip_fence && !in_html_block
-            if occursin("<!-- badges:start -->", line)
-                in_badges = true
-                continue
-            elseif occursin("<!-- badges:end -->", line)
-                in_badges = false
-                continue
-            end
-            in_badges && continue
-        end
-
-        if in_html_block
-            if occursin(r"</(?:script|style)\s*>"i, line)
-                in_html_block = false
-            end
-            continue
-        end
-
-        if in_skip_fence
-            if startswith(lstrip(line), "```")
-                in_skip_fence = false
-            end
-            continue
-        end
-
-        if in_code_fence
-            println(buf, line)
-            s = lstrip(line)
-            if !isempty(code_fence_char) && startswith(s, code_fence_char^3)
-                in_code_fence = false
-                code_fence_char = ""
-            end
-            continue
-        end
-
-        if in_comment
-            rest, in_comment = _strip_line_comments(line, true)
-            rest = _strip_html_tags_outside_code_spans(rest)
-            isempty(strip(rest)) || println(buf, rstrip(rest))
-            continue
-        end
-
-        if _is_documenter_skip_fence(line)
-            in_skip_fence = true
-            continue
-        end
-
-        # Strip VitePress `<script setup>` / `<style>` blocks emitted into
-        # `.documenter/` staged Markdown.
-        if occursin(r"^\s*<(?:script|style)\b"i, line)
-            if !occursin(r"</(?:script|style)\s*>"i, line)
-                in_html_block = true
-            end
-            continue
-        end
-
-        m_fence = match(r"^\s*(`{3,}|~{3,})", line)
-        if m_fence !== nothing
-            marker = String(something(m_fence.captures[1]))
-            in_code_fence = true
-            code_fence_char = string(marker[1])
-            if startswith(lstrip(line), "```@example")
-                println(buf, "```julia")
-            else
-                println(buf, line)
-            end
-            continue
-        end
-
-        # Convert VitePress callout containers (`::: tip` .. `:::`), including
-        # nested containers (`:::: tip` / `::: details`), into standard Markdown
-        # blockquotes tracked by depth so nesting never inverts state.
-        if occursin(r"^\s*:{3,}\s+\S", line)
-            container_depth += 1
-            continue
-        elseif occursin(r"^\s*:{3,}\s*$", line)
-            container_depth = max(0, container_depth - 1)
-            continue
-        end
-
-        # Strip HTML comments and HTML/Vue tags outside inline code spans.
-        line, in_comment = _strip_line_comments_outside_code_spans(line, false)
-        line = _strip_html_tags_outside_code_spans(line)
-        # Strip DocumenterVitepress `{#anchor}` heading suffixes.
-        line = replace(line, r"^(#+\s+.*?)\s*\{#[^}]+\}\s*$" => s"\1")
-        out_line = rstrip(line)
-        if container_depth > 0
-            println(buf, isempty(out_line) ? ">" : "> " * out_line)
-        else
-            println(buf, out_line)
-        end
+    lines = split(replace(String(text), "\r\n" => "\n", "\r" => "\n"), '\n')
+    state = _LlmsCleaner()
+    for idx in _after_frontmatter(lines):length(lines)
+        _clean_line!(state, buf, String(lines[idx]))
     end
     cleaned = replace(String(take!(buf)), r"\n{3,}" => "\n\n")
     return strip(cleaned) * "\n"
+end
+
+# Where the content starts: after a leading YAML frontmatter block, if any.
+function _after_frontmatter(lines::AbstractVector{<:AbstractString})
+    length(lines) >= 2 && strip(lines[1]) == "---" || return 1
+    close_idx = findnext(l -> strip(l) == "---", lines, 2)
+    return close_idx === nothing ? 1 : close_idx + 1
+end
+
+# What the line-by-line cleaner is inside of: a badge block, an HTML comment, a
+# skipped Documenter fence, a `<script>`/`<style>` block, a code fence (with its
+# fence character), and how many `:::` containers are open.
+mutable struct _LlmsCleaner
+    in_badges::Bool
+    in_comment::Bool
+    in_skip_fence::Bool
+    in_html_block::Bool
+    in_code_fence::Bool
+    code_fence_char::String
+    container_depth::Int
+end
+
+_LlmsCleaner() = _LlmsCleaner(false, false, false, false, false, "", 0)
+
+# Clean one line into `buf`, in the order the states take precedence.
+function _clean_line!(st::_LlmsCleaner, buf::IO, line::String)
+    _clean_in_state!(st, buf, line) && return
+    _clean_block_start!(st, buf, line) && return
+    return _clean_prose!(st, buf, line)
+end
+
+# A line inside a badge block, `<script>`/`<style>` block, skipped fence, code
+# fence or multi-line comment. Returns `true` when the line was handled.
+function _clean_in_state!(st::_LlmsCleaner, buf::IO, line::String)
+    if !st.in_code_fence && !st.in_skip_fence && !st.in_html_block
+        if occursin("<!-- badges:start -->", line)
+            st.in_badges = true
+            return true
+        elseif occursin("<!-- badges:end -->", line)
+            st.in_badges = false
+            return true
+        end
+        st.in_badges && return true
+    end
+    if st.in_html_block
+        occursin(r"</(?:script|style)\s*>"i, line) && (st.in_html_block = false)
+        return true
+    end
+    if st.in_skip_fence
+        startswith(lstrip(line), "```") && (st.in_skip_fence = false)
+        return true
+    end
+    if st.in_code_fence
+        println(buf, line)
+        fence = st.code_fence_char
+        if !isempty(fence) && startswith(lstrip(line), fence^3)
+            st.in_code_fence = false
+            st.code_fence_char = ""
+        end
+        return true
+    end
+    if st.in_comment
+        rest, st.in_comment = _strip_line_comments(line, true)
+        rest = _strip_html_tags_outside_code_spans(rest)
+        isempty(strip(rest)) || println(buf, rstrip(rest))
+        return true
+    end
+    return false
+end
+
+# A line that opens a skipped fence, a `<script>`/`<style>` block, a code fence
+# or a `:::` container (or closes one). Returns `true` when handled.
+function _clean_block_start!(st::_LlmsCleaner, buf::IO, line::String)
+    if _is_documenter_skip_fence(line)
+        st.in_skip_fence = true
+        return true
+    end
+    # VitePress `<script setup>` / `<style>` blocks emitted into `.documenter/`
+    # staged Markdown.
+    if occursin(r"^\s*<(?:script|style)\b"i, line)
+        occursin(r"</(?:script|style)\s*>"i, line) || (st.in_html_block = true)
+        return true
+    end
+    fence = match(r"^\s*(`{3,}|~{3,})", line)
+    if fence !== nothing
+        marker = String(something(fence.captures[1]))
+        st.in_code_fence = true
+        st.code_fence_char = string(marker[1])
+        println(buf, startswith(lstrip(line), "```@example") ? "```julia" : line)
+        return true
+    end
+    # VitePress callout containers (`::: tip` .. `:::`, nested as `::::`) become
+    # blockquotes tracked by depth, so nesting never inverts state.
+    if occursin(r"^\s*:{3,}\s+\S", line)
+        st.container_depth += 1
+        return true
+    elseif occursin(r"^\s*:{3,}\s*$", line)
+        st.container_depth = max(0, st.container_depth - 1)
+        return true
+    end
+    return false
+end
+
+# An ordinary prose line: comments, HTML/Vue tags outside code spans and
+# `{#anchor}` heading suffixes removed, quoted when inside a container.
+function _clean_prose!(st::_LlmsCleaner, buf::IO, line::String)
+    line, st.in_comment = _strip_line_comments_outside_code_spans(line, false)
+    line = _strip_html_tags_outside_code_spans(line)
+    line = replace(line, r"^(#+\s+.*?)\s*\{#[^}]+\}\s*$" => s"\1")
+    out_line = rstrip(line)
+    if st.container_depth > 0
+        println(buf, isempty(out_line) ? ">" : "> " * out_line)
+    else
+        println(buf, out_line)
+    end
+    return
 end
 
 # Extract the opening sentence of the first prose paragraph in cleaned Markdown.
@@ -2970,51 +2981,9 @@ function build_llms_txt(
     mkpath(dest_dir)
     base_url = _llms_base_url(deploy_url, repo, base)
     sections = _collect_llms_sections(pages)
-
-    # Emit cleaned per-page Markdown files into `dest_dir` and capture each
-    # page's opening summary sentence for `llms.txt`.
-    page_summaries = Dict{String, String}()
-    emitted_pages = String[]
-    seen = Set{String}()
-
-    for (_, leaves) in sections
-        for (_, rel_raw) in leaves
-            rel = lstrip(replace(rel_raw, '\\' => '/'), '/')
-            rel in seen && continue
-            push!(seen, rel)
-            rel_parts = split(rel, '/')
-            out_path = joinpath(dest_dir, rel_parts...)
-            mkpath(dirname(out_path))
-
-            cleaned = if rel == "lib/public.md"
-                _render_public_api_md(mod)
-            else
-                cand_built = built_md_dir === nothing ? nothing :
-                    joinpath(built_md_dir, rel_parts...)
-                cand_src = joinpath(src_dir, rel_parts...)
-                src_path = if cand_built !== nothing && isfile(cand_built)
-                    cand_built
-                elseif isfile(cand_src)
-                    cand_src
-                else
-                    nothing
-                end
-                src_path === nothing && continue
-                _clean_markdown_for_llms(read(src_path, String))
-            end
-
-            write(out_path, cleaned)
-            push!(emitted_pages, out_path)
-            summary = if rel == "lib/public.md"
-                "Full public API reference for $(nameof(mod)).jl."
-            elseif rel == "lib/internals.md"
-                "Internal implementation documentation for $(nameof(mod)).jl."
-            else
-                _first_summary_sentence(cleaned)
-            end
-            page_summaries[rel] = summary
-        end
-    end
+    page_summaries, emitted_pages = _emit_llms_pages(
+        mod, sections, src_dir, dest_dir, built_md_dir
+    )
 
     # Package one-sentence blockquote summary: prefer `index.md`, fall back to
     # the module docstring.
@@ -3026,81 +2995,126 @@ function build_llms_txt(
     public_names, _ = api_bindings(mod)
     llms_path = joinpath(dest_dir, "llms.txt")
     open(llms_path, "w") do io
-        println(io, "# $(nameof(mod)).jl")
-        println(io)
-        if !isempty(pkg_summary)
-            println(io, "> ", pkg_summary)
-            println(io)
-        end
-        if !isempty(base_url)
-            println(io, "Base URL: ", base_url)
-            println(io)
-        end
-        println(
-            io,
-            "Repository: https://github.com/$(repo). " *
-                "Load only the individual `.md` pages needed for your task, " *
-                "or query live installed docstrings with `@doc $(nameof(mod)).<symbol>`."
-        )
-        println(io)
-
-        # Per llmstxt.org v2.1, H2 (`##`) headings are reserved strictly for
-        # file-list sections; preamble notes such as the concise public API
-        # summary use H3 (`###`) before the first `##` section.
-        if !isempty(public_names)
-            println(io, "### Public API")
-            println(io)
-            if haskey(page_summaries, "lib/public.md")
-                println(
-                    io,
-                    "Full signatures and docstrings live in [Public API](lib/public.md) " *
-                        "or via `@doc $(nameof(mod)).<symbol>`."
-                )
-                println(io)
-            end
-            if length(public_names) <= max_api_summaries
-                for sym in public_names
-                    one_line = _docstring_one_liner(_binding_doc_markdown(mod, sym))
-                    if isempty(one_line)
-                        println(io, "- `", sym, "`")
-                    else
-                        println(io, "- `", sym, "`: ", one_line)
-                    end
-                end
-            else
-                names_inline = join(("`" * string(sym) * "`" for sym in public_names), ", ")
-                println(
-                    io,
-                    "Public symbols ($(length(public_names))): ",
-                    names_inline,
-                    "."
-                )
-            end
-            println(io)
-        end
-
-        for (sec_name, leaves) in sections
-            # Emit links only for pages that were actually written.
-            valid_leaves = filter(leaves) do (_, rel_raw)
-                rel = lstrip(replace(rel_raw, '\\' => '/'), '/')
-                haskey(page_summaries, rel)
-            end
-            isempty(valid_leaves) && continue
-            println(io, "## ", sec_name)
-            println(io)
-            for (title, rel_raw) in valid_leaves
-                rel = _llms_page_url(rel_raw)
-                desc = get(page_summaries, rel, "")
-                if isempty(desc)
-                    println(io, "- [", title, "](", rel, ")")
-                else
-                    println(io, "- [", title, "](", rel, "): ", desc)
-                end
-            end
-            println(io)
-        end
+        _write_llms_header(io, mod, repo, base_url, pkg_summary)
+        _write_llms_public_api(io, mod, public_names, page_summaries, max_api_summaries)
+        _write_llms_sections(io, sections, page_summaries)
     end
     return (llms = llms_path, pages = emitted_pages)
+end
+
+# The page path with its separators normalised and no leading `/`.
+_llms_rel(rel_raw::AbstractString) = lstrip(replace(rel_raw, '\\' => '/'), '/')
+
+# The cleaned Markdown of the page at `rel_parts`, or `nothing` when no source
+# exists. A built copy wins over the source; the public API page is generated.
+function _llms_page_markdown(mod, rel, rel_parts, src_dir, built_md_dir)
+    rel == "lib/public.md" && return _render_public_api_md(mod)
+    built = built_md_dir === nothing ? nothing : joinpath(built_md_dir, rel_parts...)
+    source = joinpath(src_dir, rel_parts...)
+    path = if built !== nothing && isfile(built)
+        built
+    elseif isfile(source)
+        source
+    else
+        return nothing
+    end
+    return _clean_markdown_for_llms(read(path, String))
+end
+
+# The `llms.txt` line describing the page `rel`, given its cleaned Markdown.
+function _llms_page_summary(mod, rel, cleaned)
+    rel == "lib/public.md" && return "Full public API reference for $(nameof(mod)).jl."
+    rel == "lib/internals.md" &&
+        return "Internal implementation documentation for $(nameof(mod)).jl."
+    return _first_summary_sentence(cleaned)
+end
+
+# Emit the cleaned per-page Markdown files into `dest_dir`, and return each
+# page's opening summary sentence for `llms.txt` with the paths written.
+function _emit_llms_pages(mod, sections, src_dir, dest_dir, built_md_dir)
+    page_summaries = Dict{String, String}()
+    emitted_pages = String[]
+    seen = Set{String}()
+    for (_, leaves) in sections, (_, rel_raw) in leaves
+        rel = _llms_rel(rel_raw)
+        rel in seen && continue
+        push!(seen, rel)
+        rel_parts = split(rel, '/')
+        out_path = joinpath(dest_dir, rel_parts...)
+        mkpath(dirname(out_path))
+        cleaned = _llms_page_markdown(mod, rel, rel_parts, src_dir, built_md_dir)
+        cleaned === nothing && continue
+        write(out_path, cleaned)
+        push!(emitted_pages, out_path)
+        page_summaries[rel] = _llms_page_summary(mod, rel, cleaned)
+    end
+    return page_summaries, emitted_pages
+end
+
+# The title, summary and repository lines that open `llms.txt`.
+function _write_llms_header(io::IO, mod, repo, base_url, pkg_summary)
+    println(io, "# $(nameof(mod)).jl")
+    println(io)
+    if !isempty(pkg_summary)
+        println(io, "> ", pkg_summary)
+        println(io)
+    end
+    if !isempty(base_url)
+        println(io, "Base URL: ", base_url)
+        println(io)
+    end
+    println(
+        io,
+        "Repository: https://github.com/$(repo). " *
+            "Load only the individual `.md` pages needed for your task, " *
+            "or query live installed docstrings with `@doc $(nameof(mod)).<symbol>`."
+    )
+    println(io)
+    return
+end
+
+# The concise public API summary. Per llmstxt.org v2.1, H2 (`##`) headings are
+# reserved strictly for file-list sections, so this preamble uses H3 (`###`).
+function _write_llms_public_api(io::IO, mod, public_names, page_summaries, max_summaries)
+    isempty(public_names) && return
+    println(io, "### Public API")
+    println(io)
+    if haskey(page_summaries, "lib/public.md")
+        println(
+            io,
+            "Full signatures and docstrings live in [Public API](lib/public.md) " *
+                "or via `@doc $(nameof(mod)).<symbol>`."
+        )
+        println(io)
+    end
+    if length(public_names) <= max_summaries
+        for sym in public_names
+            one_line = _docstring_one_liner(_binding_doc_markdown(mod, sym))
+            println(io, "- `", sym, "`", isempty(one_line) ? "" : ": " * one_line)
+        end
+    else
+        names_inline = join(("`" * string(sym) * "`" for sym in public_names), ", ")
+        println(io, "Public symbols ($(length(public_names))): ", names_inline, ".")
+    end
+    println(io)
+    return
+end
+
+# One `##` section per nav group, linking only the pages that were written.
+function _write_llms_sections(io::IO, sections, page_summaries)
+    for (sec_name, leaves) in sections
+        written = filter(l -> haskey(page_summaries, _llms_rel(last(l))), leaves)
+        isempty(written) && continue
+        println(io, "## ", sec_name)
+        println(io)
+        for (title, rel_raw) in written
+            rel = _llms_page_url(rel_raw)
+            desc = get(page_summaries, rel, "")
+            println(io, "- [", title, "](", rel, ")", isempty(desc) ? "" : ": " * desc)
+        end
+        println(io)
+    end
+    return
 end
 
 # Write `llms.txt`, `.nojekyll`, and per-page clean Markdown into every built
@@ -3573,35 +3587,11 @@ function build_docs(
     end
 
     # --- generated pages ---------------------------------------------------
-    build_index(;
-        readme = joinpath(project_root, "README.md"),
-        dest = joinpath(src_dir, "index.md"), repo = repo,
-        execute = readme_execute, rewrites = index_rewrites,
-        strip_sections = index_strip_sections
+    benchmark_linkcheck = _build_generated_pages(
+        mod, project_root, repo, src_dir, benchmarks_dir;
+        readme_execute, index_rewrites, index_strip_sections, benchmark_page,
+        history_suites, history_commits, history_regression_threshold
     )
-    build_release_notes(;
-        repo = repo,
-        header_file = joinpath(docs_dir, "release_notes_header.jl"),
-        dest = joinpath(src_dir, "release-notes.md")
-    )
-    build_references_page(;
-        bib = joinpath(src_dir, "refs.bib"),
-        dest = joinpath(src_dir, "reference", "references.md")
-    )
-    benchmark_linkcheck = Regex[]
-    if benchmark_page
-        benchmark_linkcheck = build_benchmark_page(;
-            dest = joinpath(benchmarks_dir, "over-time.md"), repo = repo,
-            package = string(mod),
-            prose_file = joinpath(docs_dir, "benchmarks.md"),
-            notes_file = joinpath(docs_dir, "benchmarks_notes.md"),
-            project_root = project_root, history_suites = history_suites,
-            history_commits = history_commits,
-            history_regression_threshold = history_regression_threshold
-        )
-    else
-        println("BENCHMARK_PAGE = false; skipping benchmark history page")
-    end
     # Judged on the built page existing, not on `benchmark_page` alone, so a
     # Benchmarks nav leaf left dangling by either package-owned file
     # (`pages.jl` naming a page `docs_config.jl` never registers, or vice
@@ -3623,18 +3613,7 @@ function build_docs(
         Expr(:using, Expr(:., nameof(mod))); recursive = true
     )
 
-    bib_path = joinpath(src_dir, "refs.bib")
-    plugins = if isfile(bib_path)
-        DocumenterCitations = _citations()
-        [
-            Base.invokelatest(
-                DocumenterCitations.CitationBibliography, bib_path;
-                style = :numeric
-            ),
-        ]
-    else
-        Documenter.Plugin[]
-    end
+    plugins = _citation_plugins(Documenter, joinpath(src_dir, "refs.bib"))
 
     format = Base.invokelatest(
         DocumenterVitepress.MarkdownVitepress;
@@ -3643,24 +3622,7 @@ function build_docs(
         keep = :patch
     )
 
-    # The modules Documenter's `@docs` resolver searches: `mod` leads, then
-    # the owners of its re-exported docstrings so those entries resolve
-    # instead of raising "no docs found".
-    owning_modules = union(Set{Module}(extra_modules), api_owning_modules(mod))
-    delete!(owning_modules, mod)
-    doc_modules = Module[mod]
-    append!(doc_modules, collect(owning_modules))
-    # Documenter's missing-docstring check runs off this same `modules` list
-    # and cannot be scoped separately: `checkdocs_ignored_modules` does not
-    # exclude a top-level owner, and there is no allowlist keyword. So
-    # widening for re-export resolution disables the check, keeping a package
-    # off the hook for its dependencies' hygiene; `build_api_pages` already
-    # renders every docstring `mod` owns. With no re-exports the
-    # default `:all` check over `mod` alone is kept.
-    checkdocs = length(doc_modules) > 1 ? :none : :all
-    # Loaded extension modules join the resolution set, after the
-    # check is decided so an extension does not by itself switch it off.
-    append!(doc_modules, setdiff(_extension_modules(mod), doc_modules))
+    doc_modules, checkdocs, owning_modules = _documented_modules(mod, extra_modules)
     # `mod` is left out: its docs build runs in its own checkout, which
     # Documenter resolves from git.
     remotes = api_remotes(owning_modules; extra_remotes = extra_remotes)
@@ -3706,6 +3668,78 @@ function build_docs(
         println("Skipping deploydocs (deploy=false or DOCS_SKIP_DEPLOY=true)")
     end
     return
+end
+
+# The generated pages every docs build writes: the index from the README, the
+# release notes, the references page, and the benchmark history page unless it
+# is turned off. Returns the link-check ignores the benchmark page adds.
+function _build_generated_pages(
+        mod, project_root, repo, src_dir, benchmarks_dir;
+        readme_execute, index_rewrites, index_strip_sections, benchmark_page,
+        history_suites, history_commits, history_regression_threshold
+    )
+    docs_dir = joinpath(project_root, "docs")
+    build_index(;
+        readme = joinpath(project_root, "README.md"),
+        dest = joinpath(src_dir, "index.md"), repo = repo,
+        execute = readme_execute, rewrites = index_rewrites,
+        strip_sections = index_strip_sections
+    )
+    build_release_notes(;
+        repo = repo,
+        header_file = joinpath(docs_dir, "release_notes_header.jl"),
+        dest = joinpath(src_dir, "release-notes.md")
+    )
+    build_references_page(;
+        bib = joinpath(src_dir, "refs.bib"),
+        dest = joinpath(src_dir, "reference", "references.md")
+    )
+    if !benchmark_page
+        println("BENCHMARK_PAGE = false; skipping benchmark history page")
+        return Regex[]
+    end
+    return build_benchmark_page(;
+        dest = joinpath(benchmarks_dir, "over-time.md"), repo = repo,
+        package = string(mod),
+        prose_file = joinpath(docs_dir, "benchmarks.md"),
+        notes_file = joinpath(docs_dir, "benchmarks_notes.md"),
+        project_root = project_root, history_suites = history_suites,
+        history_commits = history_commits,
+        history_regression_threshold = history_regression_threshold
+    )
+end
+
+# The citation plugin when the docs carry a `refs.bib`, else none.
+function _citation_plugins(Documenter, bib_path::AbstractString)
+    isfile(bib_path) || return Documenter.Plugin[]
+    DocumenterCitations = _citations()
+    return [
+        Base.invokelatest(
+            DocumenterCitations.CitationBibliography, bib_path; style = :numeric
+        ),
+    ]
+end
+
+# The modules Documenter's `@docs` resolver searches: `mod` leads, then the
+# owners of its re-exported docstrings so those entries resolve instead of
+# raising "no docs found". Returns them, the `checkdocs` setting and the owners.
+#
+# Documenter's missing-docstring check runs off this same `modules` list and
+# cannot be scoped separately: `checkdocs_ignored_modules` does not exclude a
+# top-level owner, and there is no allowlist keyword. So widening for re-export
+# resolution disables the check, keeping a package off the hook for its
+# dependencies' hygiene; `build_api_pages` already renders every docstring `mod`
+# owns. With no re-exports the default `:all` check over `mod` alone is kept.
+# Loaded extension modules join the resolution set after the check is decided,
+# so an extension does not by itself switch it off.
+function _documented_modules(mod::Module, extra_modules)
+    owning_modules = union(Set{Module}(extra_modules), api_owning_modules(mod))
+    delete!(owning_modules, mod)
+    doc_modules = Module[mod]
+    append!(doc_modules, collect(owning_modules))
+    checkdocs = length(doc_modules) > 1 ? :none : :all
+    append!(doc_modules, setdiff(_extension_modules(mod), doc_modules))
+    return doc_modules, checkdocs, owning_modules
 end
 
 # Whether the environment asks for a build with no deploy: the
