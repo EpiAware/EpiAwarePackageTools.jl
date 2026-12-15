@@ -587,6 +587,17 @@ function _stale_prose_gap(target_dir::AbstractString)
     )
 end
 
+# The extra sentence when a flagged comment is the detect-secrets pragma, which
+# the managed pre-commit hook makes unnecessary on a `[sources]` commit pin.
+function _pragma_hint(lines, hit_lines)
+    any(i -> occursin("pragma: allowlist secret", lines[i]), hit_lines) ||
+        return ""
+    return string(
+        " A `# pragma: allowlist secret` on a `[sources]` `rev` is not ",
+        "needed: the managed pre-commit hook skips `rev = \"<40 hex>\"` lines."
+    )
+end
+
 # Flag a comment in the package-owned Project.toml, returning one warning
 # naming every hit line or `nothing` when the file is clean. Pkg silently
 # drops any comment the next time it rewrites the file (Pkg.add,
@@ -609,7 +620,8 @@ function _project_toml_comment_gap(target_dir::AbstractString)
         join(hit_lines, ", "),
         ": Pkg silently drops it the next time something rewrites the file ",
         "(Pkg.add, Pkg.compat!, a dependency bump), so anything worth ",
-        "keeping belongs in a commit message or the docs instead."
+        "keeping belongs in a commit message or the docs instead.",
+        _pragma_hint(readlines(path), hit_lines)
     )
 end
 
@@ -889,6 +901,89 @@ function _kit_series()
         )
     )
     return string(v.major, ".", v.minor)
+end
+
+# The running kit's version, from the loaded package or, when its source is
+# `include`d, from its own Project.toml.
+function _kit_version()
+    return something(
+        pkgversion(@__MODULE__),
+        VersionNumber(
+            Pkg.TOML.parsefile(
+                joinpath(dirname(@__DIR__), "Project.toml")
+            )["version"]
+        )
+    )
+end
+
+# The repository an unreleased kit is pinned to by git `[sources]`.
+const KIT_URL = "https://github.com/EpiAware/EpiAwarePackageTools.jl"
+
+# Whether a registry reachable from the depot lists this kit version. A lookup
+# that fails counts as registered, so the pin only appears on clear evidence.
+function _kit_registered()
+    uuid = Base.UUID(KIT_UUID)
+    version = _kit_version()
+    try
+        for reg in Pkg.Registry.reachable_registries()
+            haskey(reg.pkgs, uuid) || continue
+            entry = reg.pkgs[uuid]
+            info = if hasmethod(
+                    Pkg.Registry.registry_info, Tuple{typeof(reg), typeof(entry)}
+                )
+                Pkg.Registry.registry_info(reg, entry)
+            else
+                Pkg.Registry.registry_info(entry)
+            end
+            haskey(info.version_info, version) && return true
+        end
+        return false
+    catch
+        return true
+    end
+end
+
+# The commit of the kit checkout the running code was loaded from, or `nothing`
+# when it is not a git checkout.
+function _kit_checkout_rev()
+    root = dirname(@__DIR__)
+    ispath(joinpath(root, ".git")) || return nothing
+    rev = try
+        readchomp(`git -C $root rev-parse HEAD`)
+    catch
+        ""
+    end
+    return occursin(r"^[0-9a-f]{40}$", rev) ? rev : nothing
+end
+
+# What the managed environments and workflows pin the kit to: `nothing` once
+# this version is in General (they then bound it in `[compat]` and install the
+# release), or the `(; url, rev)` of the checkout running `update` while it is
+# not, so that an unreleased kit resolves the way its templates need.
+const _KIT_PIN_OVERRIDE = Ref{Any}(:detect)
+
+function _kit_pin()
+    _KIT_PIN_OVERRIDE[] === :detect || return _KIT_PIN_OVERRIDE[]
+    _kit_registered() && return nothing
+    rev = _kit_checkout_rev()
+    return rev === nothing ? nothing : (; url = KIT_URL, rev = rev)
+end
+
+# Run `f` with the kit pin fixed to `pin` (`nothing` for a registered kit).
+function _with_kit_pin(f, pin)
+    old = _KIT_PIN_OVERRIDE[]
+    _KIT_PIN_OVERRIDE[] = pin
+    try
+        return f()
+    finally
+        _KIT_PIN_OVERRIDE[] = old
+    end
+end
+
+# The `Pkg.PackageSpec` arguments that select the kit in a managed workflow.
+function _kit_spec(pin)
+    pin === nothing && return string("version = \"", _kit_series(), "\"")
+    return string("url = \"", pin.url, "\", rev = \"", pin.rev, "\"")
 end
 
 # The `[compat]` bound a managed environment carries on the kit: the release
@@ -1600,7 +1695,7 @@ function scaffold_inputs(
         AD_ENV_COMPAT_SECTION = _ad_compat_section(ad_bs, ad_test_extra),
         ADFIXTURES_COMPAT_SECTION = _ad_compat_section(ad_bs),
         PUSH_BRANCHES = _push_branches_flow(push_branch_list),
-        KIT_SERIES = _kit_series(),
+        KIT_SPEC = _kit_spec(_kit_pin()),
         RUNIC_VERSION = _RUNIC_VERSION,
         RUNIC_PRE_COMMIT_REV = _RUNIC_PRE_COMMIT_REV,
         # The `tests.yml` caller's Julia matrix, the reusable's own default.
@@ -5819,13 +5914,34 @@ const _FD_PKG = (
 # Add `FiniteDifferences` to an existing `test/ad/Project.toml` that lacks it,
 # so a package seeded before the reference check used it gets the dependency on
 # its next sync. Returns the relative paths rewritten.
-# `text` with `entry` added on the line after the `[section]` header. A comment
-# on the header line stays where it is.
-function _add_after_header(
+# `text` with `entry` added to the `[section]` table, ahead of the first key
+# that sorts after it (the order Pkg keeps), or at the end of the table. A
+# comment on the header line stays where it is.
+function _add_sorted(
         text::AbstractString, section::AbstractString, entry::AbstractString
     )
-    header = Regex("(?m)^\\[" * section * "\\][ \\t]*(?:#[^\\r\\n]*)?\\r?\\n")
-    return replace(text, header => h -> h * entry; count = 1)
+    nl = occursin("\r\n", text) ? "\r\n" : "\n"
+    lines = split(text, nl)
+    header = Regex("^\\[" * section * "\\][ \\t]*(?:#.*)?\$")
+    start = findfirst(l -> occursin(header, l), lines)
+    start === nothing && return text
+    stop = something(
+        findnext(l -> startswith(l, "["), lines, start + 1), length(lines) + 1
+    )
+    name = first(split(entry, " ="))
+    at = start
+    for i in (start + 1):(stop - 1)
+        key = match(r"^([A-Za-z0-9_.-]+)[ \t]*=", lines[i])
+        key === nothing && continue
+        _captured(key, 1) > name && return _insert_line(lines, i - 1, entry, nl)
+        at = i
+    end
+    return _insert_line(lines, at, entry, nl)
+end
+
+# `lines` joined by `nl` with `entry` inserted after line `at`.
+function _insert_line(lines, at::Int, entry::AbstractString, nl::AbstractString)
+    return join(vcat(lines[1:at], [rstrip(entry)], lines[(at + 1):end]), nl)
 end
 
 function _ensure_ad_env_deps!(target_dir::AbstractString)
@@ -5843,10 +5959,10 @@ function _ensure_ad_env_deps!(target_dir::AbstractString)
     haskey(parsed["deps"], name) && return String[]
     nl = occursin("\r\n", text) ? "\r\n" : "\n"  # the file's own line ending
     dep_line = string(name, " = \"", uuid, "\"", nl)
-    text = _add_after_header(text, "deps", dep_line)
+    text = _add_sorted(text, "deps", dep_line)
     compat = string(name, " = \"", bound, "\"", nl)
     text = if haskey(parsed, "compat")
-        _add_after_header(text, "compat", compat)
+        _add_sorted(text, "compat", compat)
     else
         string(rstrip(text), nl, nl, "[compat]", nl, compat)
     end
@@ -6699,6 +6815,50 @@ function _detect_unregistered_sources(target_dir::AbstractString)
     return false
 end
 
+# `text` with the kit's `[sources]` entry set to `entry`: the existing line
+# replaced, or the entry added to the table, or a new table after the rest.
+function _with_kit_source(text::AbstractString, entry::AbstractString)
+    nl = occursin("\r\n", text) ? "\r\n" : "\n"
+    lines = split(text, nl)
+    start = findfirst(l -> startswith(l, "[sources]"), lines)
+    start === nothing &&
+        return string(rstrip(text), nl, nl, "[sources]", nl, entry, nl)
+    stop = something(
+        findnext(l -> startswith(l, "["), lines, start + 1), length(lines) + 1
+    )
+    at = findnext(l -> startswith(l, KIT_NAME * " ="), lines, start + 1)
+    if at !== nothing && at < stop
+        lines[at] = entry
+        return join(lines, nl)
+    end
+    return _add_sorted(text, "sources", entry)
+end
+
+# Pin the kit by git `[sources]` in each managed environment that depends on it,
+# while it is not in General (see `_kit_pin`). Returns the files changed.
+function _ensure_kit_sources!(target_dir::AbstractString, pin)
+    pin === nothing && return String[]
+    entry = string(
+        KIT_NAME, " = {url = \"", pin.url, "\", rev = \"", pin.rev, "\"}"
+    )
+    changed = String[]
+    for rel in _SOURCES_ENVS
+        rel == "Project.toml" && continue
+        path = _dest_path(target_dir, rel)
+        isfile(path) || continue
+        text = read(path, String)
+        parsed = Pkg.TOML.tryparse(text)
+        parsed isa AbstractDict || continue
+        deps = get(parsed, "deps", Dict{String, Any}())
+        haskey(deps, KIT_NAME) || continue
+        new = _with_kit_source(text, entry)
+        new == text && continue
+        write(path, new)
+        push!(changed, rel)
+    end
+    return changed
+end
+
 @doc raw"""
     _kit_git_pin_gap(target_dir)
 
@@ -6706,7 +6866,9 @@ The warning for a package still pinning EpiAwarePackageTools by git
 `[sources]`, or `nothing` when none does.
 
 The kit is registered in General, so a managed environment depends on the
-released version through `[compat]`. A leftover git pin resolves an unreleased
+released version through `[compat]`. Until a version is registered, the
+managed environments pin it by git instead (see `_kit_pin`), and nothing is
+reported. A leftover git pin resolves an unreleased
 `main` instead, drags the environment onto the Julia 1.11 floor `[sources]`
 needs, and blocks the package's own registration — a registrable repo cannot
 reference an unreleased GitHub package from any TOML.
@@ -6718,6 +6880,7 @@ an ownership marker, which `update` will not rewrite — hence a warning rather
 than a silent fix.
 """
 function _kit_git_pin_gap(target_dir::AbstractString)
+    _kit_pin() === nothing || return nothing
     pinned = String[
         rel for rel in _SOURCES_ENVS
             if KIT_NAME in _git_source_names(_dest_path(target_dir, rel))
@@ -7112,6 +7275,7 @@ function _apply(
     # every sync so an adopter that seeded a looser bound is brought up to it.
     for rel in vcat(
             _raise_env_floors!(target_dir), _ensure_ad_env_deps!(target_dir),
+            _ensure_kit_sources!(target_dir, _kit_pin()),
             _raise_workflow_julia_versions!(target_dir)
         )
         rel in updated || rel in created || push!(updated, rel)
