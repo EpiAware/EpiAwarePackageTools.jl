@@ -110,13 +110,11 @@ end
 function _manifest_entries(file::AbstractString)
     toml = Pkg.TOML.parsefile(file)
     pkgs = haskey(toml, "manifest_format") ? get(toml, "deps", Dict()) : toml
-    out = Dict{
-        String,
-        @NamedTuple{
-            uuid::Base.UUID, version::VersionNumber, deps::Vector{String},
-            tracked::Bool,
-        },
-    }()
+    Entry = @NamedTuple{
+        uuid::Base.UUID, version::VersionNumber, deps::Vector{String},
+        tracked::Bool,
+    }
+    out = Dict{String, Entry}()
     for (name, entries) in pkgs
         entries isa AbstractVector || continue
         for e in entries
