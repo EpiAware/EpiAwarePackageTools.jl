@@ -3447,13 +3447,16 @@
                 # STANDARD_README_SECTIONS requires).
                 @test findfirst("## Contributing", txt)[1] <
                     findfirst("## How to cite", txt)[1]
-                # How to cite points at CITATION.cff via its GitHub URL (a bare
-                # relative `CITATION.cff` link fails Documenter linkcheck); CoC
-                # at the org COC.
+                # How to cite names CITATION.cff and links the repository page,
+                # not the file: a link to the file on `main` is a 404 until the
+                # file is released, and a bare relative link fails Documenter
+                # linkcheck. CoC at the org COC.
+                @test occursin("`CITATION.cff` in the repository root", txt)
                 @test occursin(
-                    "[`CITATION.cff`](https://github.com/EpiAware/Fresh.jl" *
-                        "/blob/main/CITATION.cff)", txt
+                    "[repository page](https://github.com/EpiAware/Fresh.jl)",
+                    txt
                 )
+                @test !occursin("blob/main/CITATION.cff", txt)
                 @test occursin("CODE_OF_CONDUCT.md", txt)
                 # Parameterised, no hardcoded owner/repo.
                 @test occursin("EpiAware/Fresh.jl", txt)
