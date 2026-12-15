@@ -5236,6 +5236,69 @@
             end
         end
 
+        @testset "update mirrors root git pins into docs when it is out of the workspace" begin
+            sibling = "22222222-2222-2222-2222-222222222222"
+            pin = "Sibling = {url = \"https://example.org/Sibling.jl\", " *
+                "rev = \"abc123\"}"
+            root_pins = string(
+                "\n[deps]\nSibling = \"", sibling, "\"\n",
+                "Local = \"33333333-3333-3333-3333-333333333333\"\n",
+                "\n[sources]\n", pin, "\n",
+                "Local = {path = \"../Local\"}\n",
+                "\n[compat]\nSibling = \"0.3\"\n"
+            )
+            mktempdir() do dir
+                _fake_pkg(dir; name = "Wombat")
+                scaffold(dir; ad = true)
+                path = joinpath(dir, "Project.toml")
+                write(path, read(path, String) * root_pins)
+                res = update(dir; ad = true)
+                @test "docs/Project.toml" in res.updated
+                docs = Pkg.TOML.parsefile(joinpath(dir, "docs", "Project.toml"))
+                @test docs["deps"]["Sibling"] == sibling
+                @test docs["sources"]["Sibling"] ==
+                    Dict("url" => "https://example.org/Sibling.jl", "rev" => "abc123")
+                @test docs["compat"]["Sibling"] == "0.3"
+                # A path pin is not copied, and the package keeps its own.
+                @test !haskey(docs["sources"], "Local")
+                @test !haskey(docs["deps"], "Local")
+                @test docs["sources"]["Wombat"] == Dict("path" => "..")
+                # A second sync changes nothing.
+                before = read(joinpath(dir, "docs", "Project.toml"), String)
+                @test !("docs/Project.toml" in update(dir; ad = true).updated)
+                after = read(joinpath(dir, "docs", "Project.toml"), String)
+                @test after == before
+            end
+            # Docs inside the workspace reads the root pins: nothing is copied.
+            mktempdir() do dir
+                _fake_pkg(dir; name = "Wombat")
+                scaffold(dir; ad = false)
+                path = joinpath(dir, "Project.toml")
+                write(path, read(path, String) * root_pins)
+                update(dir; ad = false)
+                docs = Pkg.TOML.parsefile(joinpath(dir, "docs", "Project.toml"))
+                @test !haskey(docs["sources"], "Sibling")
+            end
+            # An entry the package already holds in docs is kept as written.
+            mktempdir() do dir
+                _fake_pkg(dir; name = "Wombat")
+                scaffold(dir; ad = true)
+                path = joinpath(dir, "Project.toml")
+                write(path, read(path, String) * root_pins)
+                docs_path = joinpath(dir, "docs", "Project.toml")
+                mine = "Sibling = {url = \"https://example.org/Fork.jl\"}"
+                header = "[sources]\n"
+                text = replace(
+                    read(docs_path, String), header => header * mine * "\n"
+                )
+                write(docs_path, text)
+                update(dir; ad = true)
+                docs = Pkg.TOML.parsefile(docs_path)
+                @test docs["sources"]["Sibling"] ==
+                    Dict("url" => "https://example.org/Fork.jl")
+            end
+        end
+
         @testset "ad = true keeps docs out of the workspace (#639)" begin
             # Spacing the kit did not write still migrates.
             mktempdir() do dir
