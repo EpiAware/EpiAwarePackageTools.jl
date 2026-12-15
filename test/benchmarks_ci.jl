@@ -84,7 +84,8 @@ end
         mktempdir() do dir
             scaffold(fake_pkg(dir); benchmarks = true)
             pr = rd(dir, "benchmark.yaml")
-            @test occursin("BENCHMARK_JULIA_VERSION: '1.12'", pr)
+            @test !occursin("BENCHMARK_JULIA_VERSION", pr)
+            @test occursin("version: '1'", pr)
             @test occursin("JULIA_NUM_THREADS: '1'", pr)
             @test occursin("BENCHMARK_ROUNDS: 2", pr)
             @test occursin("min_merge", pr)
@@ -93,7 +94,7 @@ end
             @test occursin("fromJSON", pr)
             @test occursin("benchmark-comparison", pr)
             hist = rd(dir, "benchmark-history.yaml")
-            @test occursin("BENCHMARK_JULIA_VERSION: '1.12'", hist)
+            @test !occursin("BENCHMARK_JULIA_VERSION", hist)
             @test occursin("JULIA_NUM_THREADS: '1'", hist)
             @test occursin("BENCHMARK_HISTORY_TAGS: 5", hist)
             before = pr
@@ -102,16 +103,12 @@ end
         end
     end
 
-    @testset "version and threads are settable and recovered" begin
+    @testset "threads are settable and recovered" begin
         mktempdir() do dir
             fake_pkg(dir)
-            scaffold(
-                dir; benchmarks = true, benchmark_julia_version = "1.11",
-                benchmark_threads = 4
-            )
+            scaffold(dir; benchmarks = true, benchmark_threads = 4)
             for name in ("benchmark.yaml", "benchmark-history.yaml")
                 txt = rd(dir, name)
-                @test occursin("BENCHMARK_JULIA_VERSION: '1.11'", txt)
                 @test occursin("JULIA_NUM_THREADS: '4'", txt)
             end
             before = rd(dir, "benchmark.yaml")
@@ -122,9 +119,6 @@ end
             fake_pkg(dir)
             @test_throws Exception scaffold(
                 dir; benchmarks = true, benchmark_threads = 0
-            )
-            @test_throws Exception scaffold(
-                dir; benchmarks = true, benchmark_julia_version = "1'; rm"
             )
         end
     end

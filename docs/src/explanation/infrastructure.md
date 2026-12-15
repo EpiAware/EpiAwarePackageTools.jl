@@ -216,10 +216,6 @@ The downgrade job's `julia_version` is raised the same way.
 A package that declares `julia = "1.13"` therefore moves its test matrix and downgrade job to 1.13 with `update`, and a new scaffold seeds `["1.13", "1", "pre"]`.
 Raise `[compat] julia` to `"1.12"` and drop `lts` from `julia_versions` when you move to the floor.
 
-The docs build runs on the current release unless you set `docs_julia_version`, for example `update("."; docs_julia_version = "1.12")`.
-It is written as `julia_version` in the `document.yaml` caller and kept by later syncs.
-Use it when the docs cannot build on the current release, such as a tutorial that runs a backend that crashes there.
-
 ## Upgrading to 0.6
 
 Run `update(".")` and commit the result.
@@ -230,7 +226,8 @@ It changes four things for you:
 - `TestItemRunner` and `EpiAwarePackageTools` bounds in `test/`, `test/ad`, `docs/` and `benchmark/` are raised to `1.3` and `0.6`. The `0.6` bound resolves once 0.6.0 is registered.
 - The seeded test matrix is `["1.12", "1", "pre"]`.
 
-Do these yourself: set `julia = "1.12"` in `Project.toml`, drop `lts` from `julia_versions`, and set `benchmark_julia_version = "1.12"` if your benchmarks load Enzyme.
+Do these yourself: set `julia = "1.12"` in `Project.toml` and drop `lts` from `julia_versions`.
+The docs and benchmark builds run on the current release, so a backend that crashes there is fixed in the package with a rule, not by pinning the Julia version.
 
 ## Unregistered `[sources]` pins and the older Julia floor
 

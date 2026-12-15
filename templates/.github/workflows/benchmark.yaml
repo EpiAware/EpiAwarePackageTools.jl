@@ -50,11 +50,10 @@ permissions:
   pull-requests: write
   issues: write
 
-# The Julia version and thread count the benchmarks run on. Set them with the
-# `benchmark_julia_version` and `benchmark_threads` scaffold options. One
-# version is enough for timings, so there is no version matrix.
+# The thread count the benchmarks run on, set with the `benchmark_threads`
+# scaffold option. One Julia version (the current release) is enough for
+# timings, so there is no version matrix.
 env:
-  BENCHMARK_JULIA_VERSION: '{{BENCHMARK_JULIA_VERSION}}'
   JULIA_NUM_THREADS: '{{BENCHMARK_THREADS}}'
   # Rounds of base and pull request, set with `benchmark_rounds`.
   BENCHMARK_ROUNDS: {{BENCHMARK_ROUNDS}}
@@ -79,7 +78,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
       - uses: julia-actions/setup-julia@v3
         with:
-          version: ${{ env.BENCHMARK_JULIA_VERSION }}
+          version: '1'
       - uses: julia-actions/cache@v3
       # The benchmark environment installs the package as a dependency
       # (`Pkg.develop` + `Pkg.instantiate` below), and Pkg honours only the
@@ -172,7 +171,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
       - uses: julia-actions/setup-julia@v3
         with:
-          version: ${{ env.BENCHMARK_JULIA_VERSION }}
+          version: '1'
       - uses: julia-actions/cache@v3
       # The benchmark environment installs the package as a dependency
       # (`Pkg.develop` + `Pkg.instantiate` below), and Pkg honours only the
@@ -278,7 +277,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
       - uses: julia-actions/setup-julia@v3
         with:
-          version: ${{ env.BENCHMARK_JULIA_VERSION }}
+          version: '1'
       - uses: actions/download-artifact@v8
         with:
           pattern: bench-*
