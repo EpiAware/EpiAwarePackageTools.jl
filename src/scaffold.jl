@@ -1610,6 +1610,7 @@ function scaffold_inputs(
         AD_BACKEND_ENTRIES = _ad_backend_entries(ad_bs),
         AD_SCENARIO_TESTITEMS = _ad_scenario_testitems(ad_bs),
         AD_BACKEND_TAGS = join((b.tag for b in ad_bs), _AD_BACKEND_KEYS_SEP),
+        AD_FIRST_BACKEND_TAG = _ad_first_backend_tag(ad_bs),
         CODEOWNERS_LINE = owner.codeowners_line,
         DEPENDABOT_REVIEWERS = owner.dependabot_reviewers,
         ASSIGNEE_DEFAULT = owner.assignee_default,
@@ -3032,12 +3033,7 @@ const _AD_ENV_COMPAT = Dict(
 # The `[compat]` section of a seeded AD environment: the shared AD bounds, the
 # selected backends' bounds and `extra`, sorted by name. Carries its own
 # leading blank line and no trailing newline.
-function _ad_compat_section(
-        bs, extra::Dict{String, String} = Dict{
-            String,
-            String,
-        }()
-    )
+function _ad_compat_section(bs, extra::AbstractDict = Dict{String, String}())
     bounds = merge(_AD_ENV_COMPAT, extra)
     for pkg in _ad_backend_pkg_list(bs)
         haskey(_AD_PKG_COMPAT, pkg) && (bounds[pkg] = _AD_PKG_COMPAT[pkg])
@@ -3174,6 +3170,12 @@ function _ad_scenario_testitems(bs = _ad_default_backends())
         )
     end
     return join(blocks, "\n\n")
+end
+
+# The tag of the first selected backend, whose job runs the checks that belong
+# to no one backend (such as the extension load check).
+function _ad_first_backend_tag(bs)
+    return isempty(bs) ? "forwarddiff" : String(first(bs).tag)
 end
 
 # The per-backend coverage-flag markdown table (header, separator, badge
@@ -3658,7 +3660,9 @@ end
 # comment cannot do this job: Documenter parses with the `Markdown` stdlib,
 # which has no HTML-block handling, so a fence inside `<!-- -->` is still live
 # (Documenter's `Markdown` quirk).
-function _render_extension_page(page::ExtensionPage, package::AbstractString)
+function _render_extension_page(
+        page::ExtensionPage, package::AbstractString; live::Bool = false
+    )
     return string(
         "# [", page.title, " extension](@id extension-", page.slug, ")\n",
         "\n",
@@ -3672,16 +3676,48 @@ function _render_extension_page(page::ExtensionPage, package::AbstractString)
         "\n",
         "## Public API\n",
         "\n",
+        _public_api_block(page, package, live)
+    )
+end
+
+# The `@autodocs` block of an extension page. Live when the docs environment
+# holds the extension's triggers, so the extension exists when the page is
+# built; otherwise inert, with the steps to switch it on.
+function _public_api_block(
+        page::ExtensionPage, package::AbstractString, live::Bool
+    )
+    block = string(
+        "```@autodocs\n",
+        "Modules = [Base.get_extension(", package, ", :", page.name, ")]\n",
+        "```\n"
+    )
+    live && return string(
+        "The extension's docstrings render here.\n\n", block
+    )
+    return string(
         "Add ", page.title, " to `docs/Project.toml`, then replace this ",
         "block with the\n",
         "one inside it, and the extension's docstrings render here.\n",
         "\n",
-        "````markdown\n",
-        "```@autodocs\n",
-        "Modules = [Base.get_extension(", package, ", :", page.name, ")]\n",
-        "```\n",
-        "````\n"
+        "````markdown\n", block, "````\n"
     )
+end
+
+# The extensions whose trigger packages are all dependencies of the docs
+# environment, so a live `@autodocs` over them finds the extension module.
+function _extensions_in_docs(target_dir::AbstractString)
+    docs = _dest_path(target_dir, "docs/Project.toml")
+    proj = joinpath(target_dir, "Project.toml")
+    (isfile(docs) && isfile(proj)) || return Set{String}()
+    deps = try
+        get(Pkg.TOML.parsefile(docs), "deps", Dict{String, Any}())
+    catch
+        return Set{String}()
+    end
+    exts = get(Pkg.TOML.parsefile(proj), "extensions", Dict{String, Any}())
+    triggers(t) = t isa AbstractVector ? string.(t) : [string(t)]
+    in_docs(t) = all(x -> haskey(deps, x), triggers(t))
+    return Set(String(name) for (name, t) in exts if in_docs(t))
 end
 
 # Whether the package opted into one `docs/src/extensions.md` page rather than
@@ -3693,7 +3729,8 @@ _extensions_single_page(cfg) =
 # The single-page shape: one page, a section per extension, seeded with the
 # same inert `@autodocs` fence as the per-extension pages.
 function _render_extensions_page(
-        pages::Vector{ExtensionPage}, package::AbstractString
+        pages::Vector{ExtensionPage}, package::AbstractString;
+        live::Set{String} = Set{String}()
     )
     io = IOBuffer()
     print(
@@ -3706,15 +3743,8 @@ function _render_extensions_page(
             io, "\n## ", page.title, "\n\n",
             "`", page.name, "` is loaded when ", page.title,
             " is available.\n\n",
-            "Describe what this extension adds. To render its docstrings, ",
-            "add ", page.title, " to `docs/Project.toml` and replace this ",
-            "block with the one inside it.\n\n",
-            "````markdown\n",
-            "```@autodocs\n",
-            "Modules = [Base.get_extension(", package, ", :", page.name,
-            ")]\n",
-            "```\n",
-            "````\n"
+            "Describe what this extension adds.\n\n",
+            _public_api_block(page, package, page.name in live)
         )
     end
     return String(take!(io))
@@ -3741,11 +3771,17 @@ function _apply_extension_pages(
         else
             mkpath(dirname(dest))
             _make_writable(dest)
-            write(dest, _render_extensions_page(pages, String(pkg)))
+            write(
+                dest,
+                _render_extensions_page(
+                    pages, String(pkg); live = _extensions_in_docs(target_dir)
+                )
+            )
             push!(created, dest)
         end
         return (created, preserved)
     end
+    live = _extensions_in_docs(target_dir)
     for page in _package_extensions(target_dir)
         dest = _dest_path(
             target_dir,
@@ -3757,7 +3793,10 @@ function _apply_extension_pages(
         end
         mkpath(dirname(dest))
         _make_writable(dest)
-        write(dest, _render_extension_page(page, String(pkg)))
+        write(
+            dest,
+            _render_extension_page(page, String(pkg); live = page.name in live)
+        )
         push!(created, dest)
     end
     return (created, preserved)
@@ -3904,9 +3943,8 @@ function _ad_benchmarks_config_gap(target_dir::AbstractString, ad::Bool)
                 "\"ad-comparison.md\" => \"# [AD backend comparison](@id ",
                 "ad-comparison)\\n\\n## [Choosing a backend](@id ",
                 "ad-backends)\" to BENCHMARK_STUBS (a docs_config.jl that ",
-                "predates the AD comparison page has neither const yet -- " *
-                    "add " *
-                    "both)."
+                "predates the AD comparison page has neither const yet -- ",
+                "add both)."
             )
         )
     end
@@ -5373,8 +5411,8 @@ function _org_branding_section(pkg::AbstractString)
     return string(
         "## Part of the EpiAware ecosystem\n\n",
         pkg, " is part of [EpiAware](", _ORG_SITE, "), a set of composable ",
-        "tools for infectious disease modelling. See the [other packages](",
-        _ORG_GITHUB, ") in the ecosystem.\n"
+        "tools for infectious disease modelling.\n",
+        "See the [other packages](", _ORG_GITHUB, ") in the ecosystem.\n"
     )
 end
 
@@ -5488,21 +5526,22 @@ function _render_standard_sections(
     return string(
         branding,
         "## Contributing\n\n",
-        "We welcome contributions and new contributors! Please open an issue ",
-        "or pull request on [GitHub](https://github.com/", repo, "). This ",
-        "package follows [ColPrac](https://github.com/SciML/ColPrac) and is ",
-        "formatted with [Runic](https://github.com/fredrikekre/Runic.jl).\n\n",
+        "We welcome contributions and new contributors!\n",
+        "Please open an issue or pull request on ",
+        "[GitHub](https://github.com/", repo, ").\n",
+        "This package follows [ColPrac](https://github.com/SciML/ColPrac) and ",
+        "is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).\n\n",
         "## How to cite\n\n",
-        "If you use ", pkg, " in your work, please cite it. Citation metadata ",
-        "lives in `CITATION.cff` in the repository root, which GitHub renders ",
-        "as a \"Cite this repository\" button on the [repository page]",
-        "(https://github.com/", repo, ").\n",
+        "If you use ", pkg, " in your work, please cite it.\n",
+        "Citation metadata lives in `CITATION.cff` in the repository root, ",
+        "which GitHub renders as a \"Cite this repository\" button on the ",
+        "[repository page](https://github.com/", repo, ").\n",
         doi_line,
         "\n",
         "## Code of conduct\n\n",
         "Please note that the ", pkg, " project is released with a ",
-        "[Contributor Code of Conduct](", _coc_url(), "). By contributing, ",
-        "you agree to abide by its terms.\n"
+        "[Contributor Code of Conduct](", _coc_url(), ").\n",
+        "By contributing, you agree to abide by its terms.\n"
     )
 end
 
@@ -5714,82 +5753,24 @@ const _FD_PKG = (
     "FiniteDifferences", "26cc04aa-876d-5657-8c51-4c34ba976000", "0.12",
 )
 
+# The `name` table of a parsed Project.toml, created when it is missing.
+_table!(project::AbstractDict, name::AbstractString) =
+    get!(project, name, Dict{String, Any}())
+
 # Add `FiniteDifferences` to an existing `test/ad/Project.toml` that lacks it,
 # so a package seeded before the reference check used it gets the dependency on
 # its next sync. Returns the relative paths rewritten.
-# `text` with `entry` added to the `[section]` table, ahead of the first key
-# that sorts after it (the order Pkg keeps), or at the end of the table. A
-# comment on the header line stays where it is.
-function _add_sorted(
-        text::AbstractString, section::AbstractString, entry::AbstractString
-    )
-    nl = occursin("\r\n", text) ? "\r\n" : "\n"
-    lines = split(text, nl)
-    header = Regex("^\\[" * section * "\\][ \\t]*(?:#.*)?\$")
-    start = findfirst(l -> occursin(header, l), lines)
-    start === nothing && return text
-    stop = something(
-        findnext(l -> startswith(l, "["), lines, start + 1), length(lines) + 1
-    )
-    name = first(split(entry, " ="))
-    at = start
-    for i in (start + 1):(stop - 1)
-        key = match(r"^([A-Za-z0-9_.-]+)[ \t]*=", lines[i])
-        key === nothing && continue
-        _captured(key, 1) > name && return _insert_line(lines, i - 1, entry, nl)
-        at = i
-    end
-    return _insert_line(lines, at, entry, nl)
-end
-
-# `lines` joined by `nl` with `entry` inserted after line `at`.
-function _insert_line(lines, at::Int, entry::AbstractString, nl::AbstractString)
-    return join(vcat(lines[1:at], [rstrip(entry)], lines[(at + 1):end]), nl)
-end
-
 function _ensure_ad_env_deps!(target_dir::AbstractString)
     rel = "test/ad/Project.toml"
-    path = _dest_path(target_dir, rel)
-    isfile(path) || return String[]
-    text = read(path, String)
-    parsed = try
-        Pkg.TOML.parse(text)
-    catch
-        return String[]
-    end
-    haskey(parsed, "deps") || return String[]
     name, uuid, bound = _FD_PKG
-    haskey(parsed["deps"], name) && return String[]
-    nl = occursin("\r\n", text) ? "\r\n" : "\n"  # the file's own line ending
-    dep_line = string(name, " = \"", uuid, "\"", nl)
-    text = _add_sorted(text, "deps", dep_line)
-    compat = string(name, " = \"", bound, "\"", nl)
-    text = if haskey(parsed, "compat")
-        _add_sorted(text, "compat", compat)
-    else
-        string(rstrip(text), nl, nl, "[compat]", nl, compat)
+    edited = _edit_project!(_dest_path(target_dir, rel)) do project
+        deps = get(project, "deps", nothing)
+        (deps isa AbstractDict && !haskey(deps, name)) || return nothing
+        deps[name] = uuid
+        _table!(project, "compat")[name] = bound
+        return nothing
     end
-    write(path, text)
-    return [rel]
-end
-
-# The `[sources]` line for `name`, written the way Pkg does: the keys of a git
-# pin in a fixed order.
-function _source_line(name::AbstractString, spec::AbstractDict)
-    keys_in_order = ("url", "rev", "subdir")
-    fields = [
-        string(k, " = \"", spec[k], "\"") for k in keys_in_order
-            if haskey(spec, k)
-    ]
-    return string(name, " = {", join(fields, ", "), "}")
-end
-
-# Add `line` to `[section]` of `text`, opening the table when it is missing.
-function _add_to_table(text::AbstractString, section::AbstractString, line)
-    nl = occursin("\r\n", text) ? "\r\n" : "\n"
-    occursin(Regex("(?m)^\\[" * section * "\\]"), text) &&
-        return _add_sorted(text, section, line)
-    return string(rstrip(text), nl, nl, "[", section, "]", nl, line)
+    return edited ? [rel] : String[]
 end
 
 # When the docs environment is not in the root workspace (`ad = true` lists
@@ -5801,41 +5782,76 @@ end
 # rewritten.
 function _mirror_docs_sources!(target_dir::AbstractString)
     rel = "docs/Project.toml"
-    docs = _dest_path(target_dir, rel)
     root = joinpath(target_dir, "Project.toml")
-    (isfile(docs) && isfile(root)) || return String[]
+    isfile(root) || return String[]
     "docs" in _workspace_projects(root) && return String[]
     root_toml = Pkg.TOML.tryparse(read(root, String))
-    docs_text = read(docs, String)
-    docs_toml = Pkg.TOML.tryparse(docs_text)
     root_toml isa AbstractDict || return String[]
-    docs_toml isa AbstractDict || return String[]
-    sources = get(root_toml, "sources", Dict{String, Any}())
-    deps = get(root_toml, "deps", Dict{String, Any}())
-    compat = get(root_toml, "compat", Dict{String, Any}())
-    docs_deps = get(docs_toml, "deps", Dict{String, Any}())
-    docs_sources = get(docs_toml, "sources", Dict{String, Any}())
-    docs_compat = get(docs_toml, "compat", Dict{String, Any}())
-    text = docs_text
-    for name in sort!(collect(keys(sources)))
-        spec = sources[name]
-        spec isa AbstractDict && haskey(spec, "url") || continue
-        (name == KIT_NAME || haskey(docs_sources, name)) && continue
-        haskey(deps, name) || continue
-        if !haskey(docs_deps, name)
-            dep = string(name, " = \"", deps[name], "\"")
-            text = _add_to_table(text, "deps", dep)
+    root_sources = get(root_toml, "sources", Dict{String, Any}())
+    root_deps = get(root_toml, "deps", Dict{String, Any}())
+    root_compat = get(root_toml, "compat", Dict{String, Any}())
+    edited = _edit_project!(_dest_path(target_dir, rel)) do docs
+        for name in sort!(collect(keys(root_sources)))
+            spec = root_sources[name]
+            spec isa AbstractDict && haskey(spec, "url") || continue
+            name == KIT_NAME && continue
+            haskey(get(docs, "sources", Dict{String, Any}()), name) && continue
+            haskey(root_deps, name) || continue
+            get!(_table!(docs, "deps"), name, root_deps[name])
+            _table!(docs, "sources")[name] = copy(spec)
+            haskey(root_compat, name) || continue
+            get!(_table!(docs, "compat"), name, root_compat[name])
         end
-        text = _add_to_table(text, "sources", _source_line(name, spec))
-        if haskey(compat, name) && !haskey(docs_compat, name)
-            text = _add_to_table(
-                text, "compat", string(name, " = \"", compat[name], "\"")
-            )
-        end
+        return nothing
     end
-    text == docs_text && return String[]
-    write(docs, text)
-    return [rel]
+    return edited ? [rel] : String[]
+end
+
+# The weak dependencies that trigger a package extension, as `name => uuid`,
+# with the `[compat]` bound the package gives each (or `nothing`).
+function _extension_trigger_deps(target_dir::AbstractString)
+    proj = joinpath(target_dir, "Project.toml")
+    isfile(proj) || return Pair{String, Tuple{String, Any}}[]
+    parsed = try
+        Pkg.TOML.parsefile(proj)
+    catch
+        return Pair{String, Tuple{String, Any}}[]
+    end
+    weak = get(parsed, "weakdeps", Dict{String, Any}())
+    compat = get(parsed, "compat", Dict{String, Any}())
+    triggers = Set{String}()
+    for t in values(get(parsed, "extensions", Dict{String, Any}()))
+        union!(triggers, t isa AbstractVector ? string.(t) : [string(t)])
+    end
+    return [
+        t => (String(weak[t]), get(compat, t, nothing))
+            for t in sort!(collect(triggers)) if haskey(weak, t)
+    ]
+end
+
+# Add each extension's trigger packages to `docs/Project.toml`, so the seeded
+# extension pages can render the extension's docstrings: an extension only
+# exists once its triggers are loaded, and the docs build loads whatever its
+# environment has. The bound is the package's own. A package that does not want
+# the triggers in its docs sets `EXTENSION_TRIGGERS_IN_DOCS = false` in
+# `docs/docs_config.jl`. Returns the files changed.
+function _ensure_docs_extension_deps!(target_dir::AbstractString)
+    rel = "docs/Project.toml"
+    cfg = _read_docs_config(target_dir)
+    _docs_cfg(cfg, :EXTENSION_TRIGGERS_IN_DOCS, true) === true ||
+        return String[]
+    triggers = _extension_trigger_deps(target_dir)
+    edited = _edit_project!(_dest_path(target_dir, rel)) do docs
+        deps = get(docs, "deps", nothing)
+        deps isa AbstractDict || return nothing
+        for (name, (uuid, bound)) in triggers
+            haskey(deps, name) && continue
+            deps[name] = uuid
+            bound === nothing || (_table!(docs, "compat")[name] = string(bound))
+        end
+        return nothing
+    end
+    return edited ? [rel] : String[]
 end
 
 # Raise each known floor in the target's test environments, returning the
@@ -5843,60 +5859,33 @@ end
 function _raise_env_floors!(target_dir::AbstractString)
     changed = String[]
     for rel in _FLOOR_ENVS
-        path = _dest_path(target_dir, rel)
-        isfile(path) || continue
-        text = read(path, String)
-        for (name, floor) in _env_floors()
-            rx = Regex("(?m)^(" * name * "[ \\t]*=[ \\t]*\")([^\"]*)(\")")
-            # The `[deps]` line of the same name holds a UUID, which
-            # `_compat_lowest` cannot read, so only `[compat]` is rewritten.
-            text = replace(
-                text, rx => function (m)
-                    mm = match(rx, m)
-                    bound = String(something(mm.captures[2]))
-                    lowest = _compat_lowest(bound)
-                    (lowest === nothing || lowest >= floor) && return String(m)
-                    # Keep any range that starts at or above the floor, so a
-                    # newer major the package admits is not dropped.
-                    kept = [
-                        strip(r) for r in split(bound, ',')
-                            if something(_compat_lowest(r), v"0") >= floor
-                    ]
-                    raised = join(
-                        vcat(string(floor.major, ".", floor.minor), kept), ", "
-                    )
-                    return string(mm.captures[1], raised, mm.captures[3])
-                end
-            )
+        edited = _edit_project!(_dest_path(target_dir, rel)) do project
+            compat = get(project, "compat", nothing)
+            compat isa AbstractDict || return nothing
+            for (name, floor) in _env_floors()
+                bound = get(compat, name, nothing)
+                bound isa AbstractString || continue
+                lowest = _compat_lowest(bound)
+                (lowest === nothing || lowest >= floor) && continue
+                # Keep any range that starts at or above the floor, so a newer
+                # major the package admits is not dropped.
+                kept = [
+                    strip(r) for r in split(bound, ',')
+                        if something(_compat_lowest(r), v"0") >= floor
+                ]
+                compat[name] = join(
+                    vcat(string(floor.major, ".", floor.minor), kept), ", "
+                )
+            end
+            return nothing
         end
-        text == read(path, String) && continue
-        write(path, text)
-        push!(changed, rel)
+        edited && push!(changed, rel)
     end
     return changed
 end
 
-# The explicit Julia versions a package's `test.yaml` names that sit below the
-# lowest Julia its `[compat] julia` admits. Such a leg cannot resolve, so it
-# is stale rather than a choice: a package that moves its floor up (1.12 to
-# 1.13, say) would otherwise keep testing and downgrading on the old one until
-# someone edits the workflow by hand. The `julia_versions` matrix and the
-# downgrade job's `julia_version` are raised to the declared floor and any
-# `lts` leg is dropped once lts (1.10) is below it; every other entry, such as
-# `"1"` or `"pre"`, is the package's own and stays.
-function _raise_workflow_julia_versions!(target_dir::AbstractString)
-    return _raise_workflow_file_versions!(
-        target_dir, ".github/workflows/test.yaml"
-    )
-end
-
 # Group `i` of a regex match that is known to have taken part in it.
 _captured(m::RegexMatch, i::Integer) = String(something(m.captures[i]))
-
-# A matrix line (`julia_versions: '["1.12", "1"]'`) and a single-version line
-# (`julia_version: '1.12'`) of a workflow caller.
-const _MATRIX_LINE = r"(?m)^[ \t]*julia_versions:[ \t]*'\[[^\]\n]*\]'"
-const _VERSION_LINE = r"(?m)^[ \t]*julia_version:[ \t]*'\d+\.\d+'"
 
 # The version a workflow entry names as `X.Y`, or `nothing` for any other entry
 # (`"1"`, `"lts"`, `"pre"`, `"1.12.7"`).
@@ -5910,52 +5899,44 @@ end
 
 _minor_text(v::VersionNumber) = string(v.major, ".", v.minor)
 
-# `entries` with each `X.Y` below `lowest` raised to it, `lts` dropped once it
-# is out of range and repeats removed. Never empty.
-function _raised_entries(entries, lowest::VersionNumber)
+# The value of a `julia_versions` matrix (`["1.12", "1"]`) or a single
+# `julia_version` (`1.12`) with each `X.Y` below `lowest` raised to it. A matrix
+# also drops `lts` once lts (1.10) is out of range and any repeat. Every other
+# entry, such as `"1"` or `"pre"`, is the package's own and stays.
+function _raised_value(value::AbstractString, lowest::VersionNumber)
+    matrix = startswith(value, "[")
+    entries = String[m.match for m in eachmatch(r"[\w.]+", value)]
     raised = String[]
     for entry in entries
-        entry == "lts" && lowest > v"1.10" && continue
+        matrix && entry == "lts" && lowest > v"1.10" && continue
         v = _minor_version(entry)
-        text = v !== nothing && v < lowest ? _minor_text(lowest) : entry
-        text in raised || push!(raised, text)
+        entry = v !== nothing && v < lowest ? _minor_text(lowest) : entry
+        entry in raised || push!(raised, entry)
     end
-    return isempty(raised) ? [_minor_text(lowest)] : raised
+    isempty(raised) && push!(raised, _minor_text(lowest))
+    raised == entries && return String(value)
+    matrix || return only(raised)
+    return string("[", join(("\"" * e * "\"" for e in raised), ", "), "]")
 end
 
-# A matrix line with its entries raised. A line the kit cannot rebuild from its
-# quoted entries (an unquoted token) or that needs no change is left as written.
-function _raise_matrix_line(line::AbstractString, lowest::VersionNumber)
-    m = match(
-        r"^([ \t]*julia_versions:[ \t]*')\[([^\]\n]*)\]'$", line
-    )::RegexMatch
-    body = _captured(m, 2)
-    entries = [_captured(x, 1) for x in eachmatch(r"\"([^\"]*)\"", body)]
-    length(split(body, ',')) == length(entries) || return String(line)
-    raised = _raised_entries(entries, lowest)
-    raised == entries && return String(line)
-    quoted = join(("\"" * e * "\"" for e in raised), ", ")
-    return string(_captured(m, 1), "[", quoted, "]'")
-end
-
-# A single-version line, raised to `lowest` when it sits below it.
-function _raise_version_line(line::AbstractString, lowest::VersionNumber)
-    m = match(r"^(.*')(\d+\.\d+)'$", line)::RegexMatch
-    v = _minor_version(_captured(m, 2))
-    v < lowest || return String(line)
-    return string(_captured(m, 1), _minor_text(lowest), "'")
-end
-
-function _raise_workflow_file_versions!(
-        target_dir::AbstractString, rel::AbstractString
-    )
+# The explicit Julia versions a package's `test.yaml` names that sit below the
+# lowest Julia its `[compat] julia` admits. Such a leg cannot resolve, so it
+# is stale rather than a choice: a package that moves its floor up (1.12 to
+# 1.13, say) would otherwise keep testing and downgrading on the old one until
+# someone edits the workflow by hand.
+function _raise_workflow_julia_versions!(target_dir::AbstractString)
+    rel = ".github/workflows/test.yaml"
     path = _dest_path(target_dir, rel)
     lowest = _target_julia_compat_lowest(target_dir)
     (isfile(path) && lowest !== nothing) || return String[]
+    line = r"(?m)^([ \t]*julia_versions?:[ \t]*')([^'\n]*)'"
     old = read(path, String)
-    new = replace(old, _MATRIX_LINE => line -> _raise_matrix_line(line, lowest))
     new = replace(
-        new, _VERSION_LINE => line -> _raise_version_line(line, lowest)
+        old, line => function (text)
+            m = match(line, text)::RegexMatch
+            value = _raised_value(_captured(m, 2), lowest)
+            return _captured(m, 1) * value * "'"
+        end
     )
     new == old && return String[]
     write(path, new)
@@ -7026,11 +7007,17 @@ function _apply(
     # the managed "How to cite" section links to it on every sync, so an
     # adopter predating citation seeding would otherwise carry a dangling link.
     citation_action = _apply_citation_cff(target_dir, inputs)
-    # The per-extension docs pages are package-owned and write-once. Unlike
-    # CITATION.cff, `update` does not seed them, only `scaffold` does; the docs
-    # build's `_strip_extensions_nav` drops a nav entry until its page exists.
-    ext_created, ext_preserved = managed_only ? (String[], String[]) :
-        _apply_extension_pages(target_dir, inputs; force = force)
+    # The per-extension docs pages are package-owned and write-once, and
+    # `update` seeds a missing one like `scaffold` does, since the managed nav
+    # lists every declared extension. Their triggers go into the docs
+    # environment first, so a seeded page can render the extension's docs.
+    docs_deps = _ensure_docs_extension_deps!(target_dir)
+    for rel in docs_deps
+        rel in updated || rel in created || push!(updated, rel)
+    end
+    ext_created, ext_preserved = _apply_extension_pages(
+        target_dir, inputs; force = force && !managed_only
+    )
     _push_gap!(warnings, _extension_pages_unlinked(target_dir))
     # LICENSE is package-owned and write-once: `update` never touches it, so a
     # deliberate licence stands.
@@ -7902,8 +7889,8 @@ regenerated, exactly as under [`scaffold`](@ref).
 
 Returns the same named tuple as [`scaffold`](@ref). `license` is always
 `:skipped` here, `citation` is `:created` or `:preserved`, and
-`extension_pages` is always empty: those pages are package-owned and only
-`scaffold` seeds them. `pages` can still be `:created` here: a
+`extension_pages` lists the package-owned extension pages it seeded, which it
+never rewrites, and the ones already there. `pages` can still be `:created` here: a
 missing `docs/pages.jl` (e.g. deleted by hand) is written fresh rather than
 left absent, self-healing rather than requiring a full `scaffold` re-run.
 

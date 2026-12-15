@@ -988,3 +988,90 @@ function run_selected(
 
     return results
 end
+
+# --- package extensions load ------------------------------------------------
+
+# The `(name, triggers)` of each extension in a parsed Project.toml.
+function _extension_triggers(project::AbstractDict)
+    exts = get(project, "extensions", Dict{String, Any}())
+    return [
+        String(name) => String.(t isa AbstractString ? [t] : t)
+            for (name, t) in sort!(collect(exts); by = first)
+    ]
+end
+
+# The extensions of the package at `root` whose trigger packages are all weak
+# dependencies of it and dependencies of the environment at `env`, as `(name,
+# triggers)`, and the `name => uuid` of its weak dependencies.
+function _loadable_extensions(root::AbstractString, env::AbstractString)
+    project = Pkg.TOML.parsefile(joinpath(root, "Project.toml"))
+    weak = get(project, "weakdeps", Dict{String, Any}())
+    env_deps = get(
+        Pkg.TOML.parsefile(joinpath(env, "Project.toml")), "deps",
+        Dict{String, Any}()
+    )
+    loadable = [
+        (name, triggers) for (name, triggers) in _extension_triggers(project)
+            if all(t -> haskey(weak, t) && haskey(env_deps, t), triggers)
+    ]
+    return loadable, weak
+end
+
+# What loading extension `ext` of `mod` throws, or `""` when it loads. The
+# warning Julia logs when the triggers load names the extension but not why.
+function _extension_error(mod::Module, ext::AbstractString)
+    parent = something(Base.PkgId(mod).uuid)
+    id = Base.PkgId(Base.uuid5(parent, String(ext)), String(ext))
+    try
+        Base.require(id)
+        return ""
+    catch err
+        return sprint(showerror, err)
+    end
+end
+
+@doc raw"""
+    test_extensions_load(mod; root = pkgdir(mod),
+        env = joinpath(root, "test", "ad"))
+
+Assert every package extension that the environment at `env` can trigger loads.
+
+When an extension fails to precompile or load, Julia logs a warning and the
+package carries on without it, so tests of what the package computes can pass
+on its generic path while the extension's own methods are gone. This loads the
+trigger packages of each extension and asserts `Base.get_extension` returns a
+module, naming the extension and the error loading it threw when it does not.
+
+An extension is checked when every one of its triggers is a dependency of the
+environment at `env`; any other is not checked and produces no test, skipped or
+otherwise. The managed `test/ad/setup.jl` runs this once, in the first backend's
+job.
+
+```julia
+EpiAwarePackageTools.test_extensions_load(MyPackage)
+```
+"""
+function test_extensions_load(
+        mod::Module; root::Union{Nothing, AbstractString} = nothing,
+        env::Union{Nothing, AbstractString} = nothing
+    )
+    package_root = something(root, pkgdir(mod), "")
+    isempty(package_root) && error("$(nameof(mod)) is not a loaded package")
+    ad_env = something(env, joinpath(package_root, "test", "ad"))
+    loadable, weak = _loadable_extensions(package_root, ad_env)
+    return @testset "Extensions load: $(nameof(mod))" begin
+        for (ext, triggers) in loadable
+            @testset "$ext" begin
+                for t in triggers
+                    Base.require(Base.PkgId(Base.UUID(weak[t]), t))
+                end
+                loaded = Base.get_extension(mod, Symbol(ext))
+                if !(loaded isa Module)
+                    @error "Extension did not load" extension = ext error =
+                        _extension_error(mod, ext)
+                end
+                @test loaded isa Module
+            end
+        end
+    end
+end

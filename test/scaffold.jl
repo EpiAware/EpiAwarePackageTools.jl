@@ -571,6 +571,13 @@
                 @test occursin("REPLACE_ME_DOCUMENTER_VITEPRESS", cfg)
                 @test occursin("github.com/EpiAware/Wombat.jl", cfg)
                 @test !occursin("{{", cfg)
+                # Every sidebar group starts folded: the groups
+                # DocumenterVitepress writes open are closed once the sidebar
+                # is in place, and the markers are still filled first.
+                @test occursin("collapsed: true", cfg)
+                @test occursin("foldSidebar(config.themeConfig!.sidebar)", cfg)
+                marker = "sidebar: 'REPLACE_ME_DOCUMENTER_VITEPRESS'"
+                @test occursin(marker, cfg)
                 # The node deps pin vitepress + DocumenterVitepress plugins.
                 pj = read(_dest(dir, "docs/package.json"), String)
                 @test occursin("vitepress", pj)
@@ -6079,6 +6086,20 @@ end
         end
     end
 
+    @testset "workflow versions below the compat floor are raised" begin
+        using EpiAwarePackageTools: _raised_value
+        low = v"1.13"
+        @test _raised_value("[\"1.12\", \"1\", \"pre\"]", low) ==
+            "[\"1.13\", \"1\", \"pre\"]"
+        # `lts` goes once 1.10 is out of range, and repeats collapse.
+        @test _raised_value("[\"1.11\", \"1.12\", \"lts\"]", low) ==
+            "[\"1.13\"]"
+        @test _raised_value("1.12", low) == "1.13"
+        # A single entry that is not `X.Y` is the package's own.
+        @test _raised_value("1", low) == "1"
+        @test _raised_value("[\"1.13\", \"1\"]", low) == "[\"1.13\", \"1\"]"
+    end
+
     @testset "the downgrade caller is pinned above the floor" begin
         mktempdir() do dir
             _fake_pkg(dir)
@@ -7124,6 +7145,7 @@ end
 @testitem "extensions get a docs nav group and seeded pages (#319)" begin
     using Test
     using Markdown
+    import Pkg
     using EpiAwarePackageTools
     using EpiAwarePackageTools: _package_extensions, _extensions_nav_entries,
         _extension_stem, _extension_slug
@@ -7188,27 +7210,18 @@ end
         page = read(plots_md, String)
         @test occursin("(@id extension-plots)", page)
         @test occursin("WombatPlotsExt", page)
-        # The seeded page must contain no LIVE Documenter block. An extension
-        # module exists only once its weakdeps load, so a live `@autodocs`
-        # over `Base.get_extension` evaluates to `nothing` and kills the build
-        # with a `MethodError` that `warnonly = [:autodocs_block]` does not
-        # catch — for every freshly-scaffolded package. Asserted against the
-        # parsed page, not the source text: Documenter parses with the
-        # `Markdown` stdlib, which has no CommonMark HTML-block handling, so
-        # an `@autodocs` fence wrapped in `<!-- -->` is still live to it (the
-        # parser quirk behind #301/#304). The outer ````markdown fence is what
-        # makes it inert.
+        # The extension's triggers are in the docs environment, so the seeded
+        # `@autodocs` is live: the extension module exists once the build
+        # loads them. Asserted against the parsed page, not the source text:
+        # Documenter parses with the `Markdown` stdlib, which has no
+        # CommonMark HTML-block handling (the parser quirk behind #301/#304).
+        docs_deps = Pkg.TOML.parsefile(_dest(dir, "docs/Project.toml"))["deps"]
+        @test haskey(docs_deps, "Plots")
+        @test haskey(docs_deps, "DataFrames")
         parsed = Markdown.parse(page)
         blocks = [el for el in parsed.content if el isa Markdown.Code]
-        @test !isempty(blocks)
-        @test !any(b -> startswith(b.language, "@"), blocks)
-        @test any(
-            b -> b.language == "markdown" &&
-                occursin("```@autodocs", b.code), blocks
-        )
-        # The public-API block ships commented out: an extension module only
-        # exists once its weakdeps load, so a live `@autodocs` over
-        # `Base.get_extension` would red every freshly-scaffolded docs build.
+        @test any(b -> b.language == "@autodocs", blocks)
+        @test !any(b -> b.language == "markdown", blocks)
         @test occursin(
             "Modules = [Base.get_extension(Wombat, " *
                 ":WombatPlotsExt)]", page
@@ -7317,6 +7330,8 @@ end
 
 @testitem "extension slugs and the manifest hold up at the edges (#319)" begin
     using Test
+    using Markdown
+    import Pkg
     using EpiAwarePackageTools
     using EpiAwarePackageTools: _package_extensions
     _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
@@ -7445,7 +7460,7 @@ end
         end
     end
 
-    @testset "update stays silent when there is no page to be unreachable" begin
+    @testset "update seeds a missing extension page and the docs triggers" begin
         mktempdir() do dir
             write(
                 joinpath(dir, "Project.toml"),
@@ -7455,11 +7470,9 @@ end
             )
             scaffold(dir)
             # A package that adopted the kit before it seeded extension pages,
-            # then declared an extension: `update` seeds no page, so there is
-            # no file to be unreachable. Warning here would claim a page is
-            # "built but unreachable" when none was ever written, and the nav
-            # entry it asks for would be stripped at build time anyway — on
-            # every routine sync of the packages this feature targets.
+            # then declared an extension: `update` seeds the page, adds the
+            # trigger to the docs environment (with the package's own bound),
+            # and the managed nav already links it, so nothing is unreachable.
             proj = joinpath(dir, "Project.toml")
             write(
                 proj,
@@ -7467,14 +7480,65 @@ end
                     "\n[weakdeps]\n" *
                     "Plots = \"91a5bcdd-55d7-5caf-9e0b-520d859cae80\"\n" *
                     "\n[extensions]\n" *
-                    "WombatPlotsExt = \"Plots\"\n"
+                    "WombatPlotsExt = \"Plots\"\n" *
+                    "\n[compat]\n" *
+                    "Plots = \"1\"\n"
             )
             res = EpiAwarePackageTools.update(dir)
-            @test !isfile(_dest(dir, "docs/src/extensions/plots.md"))
+            plots_md = _dest(dir, "docs/src/extensions/plots.md")
+            @test isfile(plots_md)
+            @test occursin("```@autodocs", read(plots_md, String))
             @test !any(w -> occursin("extensions/", w), res.warnings)
-            # `update` seeds no package-owned pages, and says so.
-            @test isempty(res.extension_pages.created)
-            @test isempty(res.extension_pages.preserved)
+            @test res.extension_pages.created == [plots_md]
+            docs = Pkg.TOML.parsefile(_dest(dir, "docs/Project.toml"))
+            @test haskey(docs["deps"], "Plots")
+            @test docs["compat"]["Plots"] == "1"
+            # A further update changes nothing, and never rewrites the page.
+            write(plots_md, "# Authored\n")
+            res2 = EpiAwarePackageTools.update(dir)
+            @test read(plots_md, String) == "# Authored\n"
+            @test res2.extension_pages.created == String[]
+            @test res2.extension_pages.preserved == [plots_md]
+        end
+    end
+
+    @testset "a package can keep the triggers out of its docs environment" begin
+        mktempdir() do dir
+            write(
+                joinpath(dir, "Project.toml"),
+                "name = \"Wombat\"\n" *
+                    "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                    "authors = [\"Ada Lovelace\"]\n" *
+                    "\n[weakdeps]\n" *
+                    "Plots = \"91a5bcdd-55d7-5caf-9e0b-520d859cae80\"\n" *
+                    "\n[extensions]\n" *
+                    "WombatPlotsExt = \"Plots\"\n"
+            )
+            scaffold(dir)
+            cfg = _dest(dir, "docs/docs_config.jl")
+            write(
+                cfg,
+                read(cfg, String) *
+                    "\nconst EXTENSION_TRIGGERS_IN_DOCS = false\n"
+            )
+            rm(_dest(dir, "docs/src/extensions/plots.md"))
+            docs_toml = _dest(dir, "docs/Project.toml")
+            write(
+                docs_toml,
+                replace(
+                    read(docs_toml, String),
+                    r"(?m)^Plots = .*\n" => ""
+                )
+            )
+            EpiAwarePackageTools.update(dir)
+            docs = Pkg.TOML.parsefile(docs_toml)
+            @test !haskey(docs["deps"], "Plots")
+            # Without the trigger the seeded block is inert, as before.
+            page = read(_dest(dir, "docs/src/extensions/plots.md"), String)
+            content = Markdown.parse(page).content
+            blocks = [el for el in content if el isa Markdown.Code]
+            @test !any(b -> startswith(b.language, "@"), blocks)
+            @test any(b -> b.language == "markdown", blocks)
         end
     end
 end
@@ -8117,6 +8181,7 @@ end
 
 @testitem "test environment floors are raised on a sync (#640)" begin
     using Test
+    import Pkg
     using EpiAwarePackageTools
     using EpiAwarePackageTools: update, _compat_lowest
 
@@ -8146,7 +8211,8 @@ end
         res = update(dir)
         @test "test/Project.toml" in replace.(res.updated, "\\" => "/") ||
             any(endswith("test/Project.toml"), res.updated)
-        @test read(path, String) == seeded
+        # Written back with Pkg's layout, so compared as data.
+        @test Pkg.TOML.parsefile(path) == Pkg.TOML.parse(seeded)
         # The kit bound is raised to the series that syncs the file, in each
         # environment that carries one.
         kit = EpiAwarePackageTools.KIT_COMPAT
@@ -8932,7 +8998,8 @@ end
         @test count("FiniteDifferences = \"0.12\"", synced) == 1
         update(dir)
         @test read(env, String) == synced
-        # A CRLF file with a commented header and no `[compat]` stays valid.
+        # A CRLF file with a commented header and no `[compat]` is read and
+        # written back valid.
         crlf = "[deps] # tools\r\n" *
             "Test = \"8dfed614-e22c-5e08-85e1-65c5234f0b40\"\r\n"
         write(env, crlf)
@@ -8941,7 +9008,6 @@ end
         parsed = Pkg.TOML.parsefile(env)
         @test haskey(parsed["deps"], "FiniteDifferences")
         @test parsed["compat"]["FiniteDifferences"] == "0.12"
-        @test !occursin(r"[^\r]\n", read(env, String))
         # A name only in `[weakdeps]` still gets a `[deps]` entry.
         write(
             env,
@@ -8988,8 +9054,8 @@ end
         @test read(wf, String) == synced
     end
 
-    # Lists the kit cannot rebuild faithfully stay as written, and an emptied
-    # list falls back to the floor.
+    # A list that needs no change stays as written, whatever its spacing, and
+    # an emptied list falls back to the floor.
     mktempdir() do dir
         write(joinpath(dir, "Project.toml"), proj("1.13"))
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
@@ -9003,7 +9069,7 @@ end
         end
         write(wf, with_versions("[1.12, \"1\"]"))
         update(dir)
-        @test occursin("julia_versions: '[1.12, \"1\"]'", read(wf, String))
+        @test occursin("julia_versions: '[\"1.13\", \"1\"]'", read(wf, String))
         write(wf, with_versions("[\"1.13\",\"1\"]"))
         update(dir)
         @test occursin("julia_versions: '[\"1.13\",\"1\"]'", read(wf, String))
@@ -9038,7 +9104,7 @@ end
         return dir
     end
     using EpiAwarePackageTools
-    using EpiAwarePackageTools: _add_sorted, _kit_spec
+    using EpiAwarePackageTools: _kit_spec
     using EpiAwarePackageTools: _ensure_kit_sources!, _with_kit_pin, _kit_pin
     using EpiAwarePackageTools: KIT_URL, KIT_UUID, KIT_NAME, _kit_registered
     using Pkg
@@ -9049,21 +9115,6 @@ end
     @testset "the workflow spec selects a release or a commit" begin
         @test occursin("version = \"", _kit_spec(nothing))
         @test _kit_spec(pin) == "url = \"$KIT_URL\", rev = \"$rev\""
-    end
-
-    @testset "an entry goes in sorted position, in either line ending" begin
-        text = "[deps]\nAdTypes = \"1\"\nTest = \"2\"\n\n[compat]\nx = \"1\"\n"
-        out = _add_sorted(text, "deps", "FiniteDifferences = \"3\"\n")
-        @test out ==
-            "[deps]\nAdTypes = \"1\"\nFiniteDifferences = \"3\"\n" *
-            "Test = \"2\"\n\n[compat]\nx = \"1\"\n"
-        last = _add_sorted(text, "deps", "Zed = \"3\"\n")
-        @test occursin("Test = \"2\"\nZed = \"3\"\n\n[compat]", last)
-        crlf = replace(text, "\n" => "\r\n")
-        out = _add_sorted(crlf, "deps", "FiniteDifferences = \"3\"\r\n")
-        @test !occursin(r"[^\r]\n", out)
-        @test occursin("AdTypes = \"1\"\r\nFiniteDifferences = \"3\"\r\n", out)
-        @test _add_sorted(text, "nope", "a = 1\n") == text
     end
 
     @testset "only environments that depend on the kit are pinned" begin
@@ -9173,6 +9224,19 @@ end
             write(joinpath(dir, "Project.toml"), "name = \"W\" # note\n")
             gap = EpiAwarePackageTools._project_toml_comment_gap(dir)
             @test !occursin("not needed", gap)
+        end
+    end
+end
+
+@testitem "the managed README sections put one sentence on each line" begin
+    using EpiAwarePackageTools: _render_standard_sections
+    for branding in (false, true)
+        text = _render_standard_sections(
+            "Wombat", "Org/Wombat.jl"; doi = "10.5281/zenodo.1",
+            org_branding = branding
+        )
+        for line in split(text, '\n')
+            @test !occursin(r"[a-z)`\]][.!?] [A-Z\[`]", line)
         end
     end
 end
