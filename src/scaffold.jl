@@ -691,47 +691,26 @@ const _RUNIC_PRE_COMMIT_REV = "v2.2.0"
 
 # --- the Julia floor -------------------------------------------
 #
-# `[sources]` is a Pkg 1.11 feature. On 1.10 it is silently ignored rather than
-# an error, so Pkg resolves whatever a registry carries instead of the pin, and
-# a job there exercises something other than what it claims to.
-#
-# The kit is registered in General, so a managed environment depends on it
-# through an ordinary `[compat]` bound and nothing in the standard needs 1.11.
-# Raising a package's user-facing `[compat] julia` on that basis would be for a
-# reason internal to the kit's own release process, so the floor is not enforced
-# by default.
-#
-# It still binds a package with an unregistered `[sources]` pin of its own — an
-# ecosystem sibling awaiting registration — which is what the
-# `unregistered_sources` flag on `scaffold`/`update` selects.
-const _JULIA_FLOOR = v"1.11"
-
-# The ecosystem's Julia floor, decided for every EpiAware package: 1.12, the
-# first release whose code loading reads `[workspace]`, which the managed
-# `test` and `docs` layout relies on. A package declaring it needs no `lts`
-# leg (lts is 1.10) and no per-version workarounds below it.
-const _ECOSYSTEM_JULIA_FLOOR = v"1.12"
+# The ecosystem floor is 1.12, the first release whose code loading reads
+# `[workspace]`, which the managed `test` and `docs` layout relies on. It also
+# reads `[sources]`, so a git pin is honoured everywhere the standard runs.
+const _JULIA_FLOOR = v"1.12"
 
 # Compat for a newly generated package. Only `scaffold_generate` seeds a
-# Project.toml, so this cannot rewrite an adopter's own compat;
-# `_julia_compat_below_floor` warns about that instead, and only under
-# `unregistered_sources`.
+# Project.toml, so this cannot rewrite an adopter's own compat.
 const _JULIA_COMPAT = "1.12"
 
-# The `julia_versions` matrix for the `tests.yml` caller at the ecosystem floor:
-# the floor itself (so it is tested), the current release and the pre-release.
-# No `lts` leg, since lts (1.10) is
-# below what the package declares, so it could not resolve.
+# The `julia_versions` matrix for the `tests.yml` caller: the floor (so it is
+# tested), the current release and the pre-release. No `lts` leg, since lts
+# (1.10) is below the floor.
 #
 # Seeded rather than managed (`_WITH_SEED_DEFAULT_KEYS`): which versions to
 # test is the package's call, so an adopter naming its own matrix
 # keeps it across a resync.
-const _JULIA_TEST_VERSIONS = "'[\"1.12\", \"1\", \"pre\"]'"
-
-# The matrix for a package that still declares a Julia below the ecosystem
-# floor (an adopter not yet moved, with `[compat] julia` reaching 1.10): lts
-# stays, so what it declares is what it tests.
-const _JULIA_TEST_VERSIONS_BELOW_FLOOR = "'[\"1.12\", \"1\", \"lts\", \"pre\"]'"
+_julia_matrix(floor::VersionNumber) = string(
+    "'[\"", floor.major, ".", floor.minor, "\", \"1\", \"pre\"]'"
+)
+const _JULIA_TEST_VERSIONS = _julia_matrix(_JULIA_FLOOR)
 
 # The lowest Julia a target's root `[compat] julia` admits, or `nothing` when
 # it declares none (a package yet to be generated holds the floor).
@@ -743,21 +722,11 @@ function _target_julia_compat_lowest(target_dir::AbstractString)
     return _compat_lowest(String(something(m.captures[1])))
 end
 
-# The seeded matrix for a target: the floor matrix, unless its own compat
-# admits lts (1.10) and no `[sources]` pin forbids that leg.
-function _julia_test_versions(
-        unregistered_sources::Bool, target_dir::AbstractString
-    )
-    unregistered_sources && return _JULIA_TEST_VERSIONS
+# The seeded matrix for a target: its floor is the lowest Julia its own compat
+# admits, or the ecosystem floor when that is lower.
+function _julia_test_versions(target_dir::AbstractString)
     lowest = _target_julia_compat_lowest(target_dir)
-    lowest === nothing && return _JULIA_TEST_VERSIONS
-    lowest <= v"1.10" && return _JULIA_TEST_VERSIONS_BELOW_FLOOR
-    # A package whose `julia` compat sits above the ecosystem floor tests that
-    # version as its floor leg.
-    lowest > _ECOSYSTEM_JULIA_FLOOR && return string(
-        "'[\"", lowest.major, ".", lowest.minor, "\", \"1\", \"pre\"]'"
-    )
-    return _JULIA_TEST_VERSIONS
+    return _julia_matrix(max(something(lowest, _JULIA_FLOOR), _JULIA_FLOOR))
 end
 
 # The `julia_version` for the `downgrade.yml` caller, overriding its own
@@ -772,51 +741,6 @@ end
 # this job low would only make CI red on a conflict unrelated to the package
 # under test, so it stays on the current release.
 const _JULIA_DOWNGRADE_VERSION = "'1'"
-
-# The Julia versions a `test.yaml` caller names that sit below the floor: an
-# `lts` entry or an explicit `1.10`/older. A package may pick its own matrix
-#, but under `unregistered_sources` such a leg silently ignores the pins
-# the package depends on, so it is never left unremarked.
-function _julia_versions_below_floor(content::AbstractString)
-    below = String[]
-    for m in eachmatch(
-            r"(?m)^[ \t]*julia_versions?:[ \t]*(\S.*?)[ \t]*$",
-            content
-        )
-        # Drop a trailing inline comment first: a note explaining which leg was
-        # dropped would otherwise be read as the value.
-        value = replace(String(something(m.captures[1])), r"\s+#.*$" => "")
-        occursin("lts", value) && push!(below, "lts")
-        for v in eachmatch(r"(\d+\.\d+)", value)
-            text = String(something(v.captures[1]))
-            # Reported as the workflow names it ("1.10"), not normalised, so
-            # the warning names the leg the maintainer has to delete.
-            VersionNumber(text) < _JULIA_FLOOR && push!(below, text)
-        end
-    end
-    return unique(below)
-end
-
-# Whether a package's `[compat] julia` admits a version below the floor. `Pkg`
-# is unavailable for a full semver parse here, so read the lowest bound each
-# comma-separated range names: `"1.10, 1.11"` → 1.10 (below), `"1"` → 1.0
-# (below). `nothing` when there is no julia compat at all.
-function _julia_compat_below_floor(compat::AbstractString)
-    lowest = nothing
-    for range in split(compat, ',')
-        m = match(r"(\d+)(?:\.(\d+))?", range)
-        m === nothing && continue
-        major = parse(Int, something(m.captures[1]))
-        minor = m.captures[2] === nothing ? 0 : parse(
-                Int,
-                something(m.captures[2])
-            )
-        v = VersionNumber(major, minor)
-        (lowest === nothing || v < lowest) && (lowest = v)
-    end
-    lowest === nothing && return nothing
-    return lowest < _JULIA_FLOOR ? lowest : nothing
-end
 
 # The reusable-workflow ref a first scaffold commits: one commit of
 # `<org>/.github` for every managed caller. It is the repo head when the seed
@@ -2212,11 +2136,8 @@ end
 # Inputs the template *seeds* rather than manages: the kit supplies a default
 # and a destination naming the key keeps its own value. Every other
 # template-rendered key is managed and wins on merge. The Julia matrix
-# differs in kind: which versions to test is a package's call, and
-# the kit's stake is only that an `unregistered_sources` package does not test
-# below the floor its pins need. So it seeds `_julia_test_versions` and
-# `_julia_versions_below_floor` warns when such a package's override reaches
-# back below the floor.
+# differs in kind: which versions to test is a package's call, so the kit seeds
+# `_julia_test_versions` and keeps whatever matrix the package names.
 #
 # Scoped to the reusable that renders the key, not global by name: another
 # caller rendering a same-named key stays fully managed, since a bare-name
@@ -5838,22 +5759,16 @@ const _FLOOR_ENVS = (
     "benchmark/Project.toml",
 )
 
-# The lowest version a `[compat]` bound admits, read the way
-# `_julia_compat_below_floor` reads one: the lowest of its comma-separated
-# ranges, `"1"` meaning 1.0. `nothing` for a bound this cannot read.
+# The lowest version a `[compat]` bound admits, `"1"` meaning 1.0, or `nothing`
+# for a bound Pkg cannot read.
 function _compat_lowest(bound::AbstractString)
-    lowest = nothing
-    for range in split(bound, ',')
-        m = match(r"^\s*[\^~=]?\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?\s*$", range)
-        m === nothing && return nothing
-        v = VersionNumber(
-            parse(Int, something(m.captures[1])),
-            _captured_int(m, 2),
-            _captured_int(m, 3)
-        )
-        (lowest === nothing || v < lowest) && (lowest = v)
+    spec = try
+        Pkg.Types.semver_spec(String(bound))
+    catch
+        return nothing
     end
-    return lowest
+    isempty(spec.ranges) && return nothing
+    return minimum(VersionNumber(r.lower.t...) for r in spec.ranges)
 end
 
 # The finite-difference package the AD reference check loads from the
@@ -6041,11 +5956,6 @@ end
 # Group `i` of a regex match that is known to have taken part in it.
 _captured(m::RegexMatch, i::Integer) = String(something(m.captures[i]))
 
-# The integer a capture group holds, `0` when the group did not take part.
-function _captured_int(m::RegexMatch, i::Integer)
-    return m.captures[i] === nothing ? 0 : parse(Int, something(m.captures[i]))
-end
-
 # A matrix line (`julia_versions: '["1.12", "1"]'`) and a single-version line
 # (`julia_version: '1.12'`) of a workflow caller.
 const _MATRIX_LINE = r"(?m)^[ \t]*julia_versions:[ \t]*'\[[^\]\n]*\]'"
@@ -6125,66 +6035,6 @@ const _DOWNGRADE_SKIPPED_WARNING = string(
     "The job returns once the pins are replaced by registered ",
     "releases."
 )
-
-# A package's `[compat] julia` is package-owned, and the managed standard no
-# longer needs 1.11 of its own accord, so this fires only for a package that
-# declared `unregistered_sources`, where the pins it depends on really are
-# ignored below the floor. Better said here than discovered as an LTS job
-# quietly resolving a registry instead of the pin.
-function _compat_floor_warnings(target_dir::AbstractString)
-    proj_path = joinpath(target_dir, "Project.toml")
-    isfile(proj_path) || return String[]
-    m = match(r"(?m)^julia\s*=\s*\"([^\"]*)\"", read(proj_path, String))
-    m === nothing && return String[]
-    below = _julia_compat_below_floor(_captured(m, 1))
-    below === nothing && return String[]
-    return [
-        string(
-            "Project.toml claims julia = \"", _captured(m, 1),
-            "\", which admits ", below,
-            ", but this package declares unregistered_sources and ",
-            "so needs ", _JULIA_FLOOR, ": `[sources]` is silently ",
-            "ignored before 1.11, so those pins resolve from a ",
-            "registry instead. Set julia = \"", _JULIA_COMPAT, "\"."
-        ),
-    ]
-end
-
-# A package may pick its own Julia matrix and the kit does not overwrite it, but
-# under `unregistered_sources` a leg below the floor ignores the pins the
-# package depends on. Scanned across every managed caller, not just `test.yaml`,
-# so a future workflow naming its own version stays covered too.
-function _workflow_leg_warnings(target_dir::AbstractString)
-    wf_dir = joinpath(target_dir, ".github", "workflows")
-    isdir(wf_dir) || return String[]
-    warnings = String[]
-    for f in sort(readdir(wf_dir))
-        endswith(f, ".yaml") || endswith(f, ".yml") || continue
-        legs = _julia_versions_below_floor(read(joinpath(wf_dir, f), String))
-        isempty(legs) && continue
-        push!(
-            warnings,
-            string(
-                ".github/workflows/", f, " tests Julia ",
-                join(legs, ", "), ", below the ", _JULIA_FLOOR,
-                " this package's unregistered `[sources]` pins need: ",
-                "`[sources]` is ignored there, so that leg resolves them ",
-                "from a registry and tests something stale while ",
-                "appearing to test this one. Drop it."
-            )
-        )
-    end
-    return warnings
-end
-
-function _unregistered_sources_warnings(
-        target_dir::AbstractString, downgrade_compat::Bool
-    )
-    warnings = downgrade_compat ? [_DOWNGRADE_SKIPPED_WARNING] : String[]
-    append!(warnings, _compat_floor_warnings(target_dir))
-    append!(warnings, _workflow_leg_warnings(target_dir))
-    return warnings
-end
 
 # --- managed .gitignore block (package additions preserved) -----------------
 #
@@ -7413,11 +7263,9 @@ function _push_package_gaps!(
         inputs::NamedTuple; ad::Bool, benchmarks::Bool,
         downgrade_compat::Bool, unregistered_sources::Bool
     )
-    # Pins that the downgrade job and any Julia leg below the floor cannot
-    # honour.
-    unregistered_sources && append!(
-        warnings, _unregistered_sources_warnings(target_dir, downgrade_compat)
-    )
+    # The downgrade job cannot honour a pin.
+    unregistered_sources && downgrade_compat &&
+        push!(warnings, _DOWNGRADE_SKIPPED_WARNING)
     # A leftover git `[sources]` pin on the kit itself, now that the kit is
     # registered. The managed jet env is already fixed, so anything left is
     # package-owned and only the package can drop it.
@@ -7466,11 +7314,9 @@ function _apply_inputs(
             BENCHMARK_PAGE = string(benchmarks),
             DOWNGRADE_COMPAT = string(downgrade_compat),
             UNREGISTERED_SOURCES = string(unregistered_sources),
-            # `scaffold_inputs` seeds the full matrix; only here is it known
-            # whether this package's `[sources]` pins hold it above lts.
-            JULIA_TEST_VERSIONS = _julia_test_versions(
-                unregistered_sources, target_dir
-            ),
+            # `scaffold_inputs` seeds the floor matrix; only here is the
+            # package's own compat known.
+            JULIA_TEST_VERSIONS = _julia_test_versions(target_dir),
             # The minimum-version resolve ignores `[sources]`, so it cannot
             # resolve a dependency only available at a pinned commit.
             DOWNGRADE_COMPAT_JOB = _downgrade_compat_job(
@@ -7924,19 +7770,12 @@ The `julia_versions` inputs are separately preserved as a package-owned
 `with:` override (see `_preserve_caller_with_inputs`).
 
 `unregistered_sources` declares that the package pins a dependency of its own
-by git `[sources]` — an ecosystem sibling awaiting registration — and so is
-held to the Julia $(_JULIA_FLOOR) floor, because `[sources]` is silently
-ignored before then. It defaults to `nothing`, detecting the state from the
-committed environments (any `[sources]` entry with a `url`, other than one on
-the kit itself), so a resync preserves an adopter's position rather than
-resetting it. On (or detected), a generated package is seeded at
-`julia = "$(_JULIA_COMPAT)"` and a `[compat]`/CI matrix reaching below
-the floor is warned about; off, neither happens and the package is free to
-support $(_JULIA_COMPAT). The kit itself no longer needs the floor: it is
-registered, so managed environments bound it in `[compat]`. The
-`tests.yml` matrix drops its `lts` leg either way — the managed test
-environment depends on the kit, whose own compat starts at $(_JULIA_FLOOR), so
-that leg cannot resolve regardless of what the package declares.
+by git `[sources]` — an ecosystem sibling awaiting registration. It defaults to
+`nothing`, detecting the state from the committed environments (any `[sources]`
+entry with a `url`, other than one on the kit itself), so a resync preserves an
+adopter's position rather than resetting it. On, the `downgrade-compat` job is
+not written: the minimum-version resolve ignores `[sources]`, so it cannot
+resolve a dependency only available at a pinned commit.
 
 `authorship_labels` controls the issue forms
 (`.github/ISSUE_TEMPLATE/`), the pull request template and the managed
@@ -8111,8 +7950,7 @@ org with `org = "<owner>"` and every later sync keeps that owner.
 and environments so a resync preserves an adopter's opt-in rather than
 stripping it, or reintroducing a job the package deliberately removed.
 Pass `true`/`false` to force any of them. See [`scaffold`](@ref) for what
-`unregistered_sources` holds to the Julia $(_JULIA_FLOOR) floor and why the
-standard itself no longer does.
+`unregistered_sources` changes.
 
 A package whose environments still pin EpiAwarePackageTools by git `[sources]`
 is warned: the kit is registered, so a managed environment depends on the
@@ -8322,9 +8160,8 @@ source module, so it works from an empty or non-existent directory.
     suite + docs page. A fresh package has no benchmark workflows to detect, so
     this defaults to `false` (opt-out); pass `benchmarks = true` to enable.
   - `unregistered_sources` — forwarded to [`scaffold`](@ref). The new
-    `Project.toml` is seeded with `julia = "$(_JULIA_COMPAT)"` either way,
-    since `[sources]` is silently ignored below $(_JULIA_FLOOR). A fresh
-    package has no environments to detect a pin from, so this defaults to
+    `Project.toml` is seeded with `julia = "$(_JULIA_COMPAT)"` either way. A
+    fresh package has no environments to detect a pin from, so this defaults to
     `false` rather than `nothing`.
 
 Remaining keyword arguments (`org`, `repo`, `reviewer`, `year`, `license`, ...)
