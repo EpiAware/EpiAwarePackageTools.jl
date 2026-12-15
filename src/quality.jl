@@ -1602,29 +1602,34 @@ function _comment_history_hits(
         ignore::AbstractVector = String[]
     )
     hits = Tuple{String, Int, String}[]
-    for dir in dirs
-        base = joinpath(root, dir)
-        isdir(base) || continue
-        for (path, _, files) in walkdir(base), f in files
-            endswith(f, ".jl") || continue
-            rel = replace(relpath(joinpath(path, f), root), '\\' => '/')
-            rel in ignore && continue
-            in_docstring = false
-            for (n, line) in enumerate(eachline(joinpath(path, f)))
-                fences = count("\"\"\"", line)
-                text = if in_docstring || isodd(fences)
-                    line
-                else
-                    _comment_text(line)
-                end
-                isodd(fences) && (in_docstring = !in_docstring)
-                text === nothing && continue
-                any(rx -> occursin(rx, text), _HISTORY_REFERENCE) &&
-                    push!(hits, (rel, n, strip(text)))
-            end
+    for (rel, file) in _jl_files(root, dirs, ignore)
+        lines = readlines(file)
+        in_string, _ = _triple_string_lines(lines)
+        for (n, line) in enumerate(lines)
+            text = in_string[n] ? line : _comment_text(line)
+            text === nothing && continue
+            any(rx -> occursin(rx, text), _HISTORY_REFERENCE) &&
+                push!(hits, (rel, n, strip(text)))
         end
     end
     return hits
+end
+
+# The `(relative path, path)` of each `.jl` file under `dirs` of `root` that is
+# not in `ignore`, shared by the source scanners.
+function _jl_files(root::AbstractString, dirs, ignore::AbstractVector)
+    files = Tuple{String, String}[]
+    for dir in dirs
+        base = joinpath(root, dir)
+        isdir(base) || continue
+        for (path, _, names) in walkdir(base), f in names
+            endswith(f, ".jl") || continue
+            file = joinpath(path, f)
+            rel = replace(relpath(file, root), '\\' => '/')
+            rel in ignore || push!(files, (rel, file))
+        end
+    end
+    return files
 end
 
 # --- source style: line width, trailing whitespace, docstring form -----------
@@ -1740,16 +1745,64 @@ function _source_style_hits(
         root::AbstractString; dirs, max_width::Integer, ignore::AbstractVector
     )
     hits = Tuple{String, Int, Symbol}[]
-    for dir in dirs
-        base = joinpath(root, dir)
-        isdir(base) || continue
-        for (path, _, files) in walkdir(base), f in files
-            endswith(f, ".jl") || continue
-            rel = replace(relpath(joinpath(path, f), root), '\\' => '/')
-            rel in ignore && continue
-            lines = readlines(joinpath(path, f))
-            for (n, rule) in _style_problems(lines, max_width)
-                push!(hits, (rel, n, rule))
+    for (rel, file) in _jl_files(root, dirs, ignore)
+        for (n, rule) in _style_problems(readlines(file), max_width)
+            push!(hits, (rel, n, rule))
+        end
+    end
+    return hits
+end
+
+# A `[sources]` path that only works on one machine: rooted, a drive letter, a
+# UNC share or the home directory.
+const _ABSOLUTE_PATH = r"^(?:/|\\|[A-Za-z]:|~)"
+
+@doc raw"""
+    test_source_paths(root)
+
+Assert no `Project.toml` under `root` has a `[sources]` entry with an absolute
+`path`.
+
+A `Pkg.develop` or `Pkg.resolve` run in a sandbox can rewrite a relative
+`path = ".."` to the absolute path of the checkout, and a commit of that file
+breaks every other clone. A path that starts with `/`, `~`, a drive letter or a
+UNC share is flagged. Hidden directories and `node_modules` are skipped.
+
+```julia
+EpiAwarePackageTools.test_source_paths(pkgdir(MyPackage))
+```
+"""
+function test_source_paths(root::AbstractString)
+    return @testset "Source paths: $(basename(abspath(root)))" begin
+        hits = _source_path_hits(root)
+        for (file, name, path) in hits
+            @error "Absolute [sources] path" file name path
+        end
+        @test isempty(hits)
+    end
+end
+
+# The `(file, name, path)` of every `[sources]` entry with an absolute `path`
+# in the `Project.toml` files under `root`.
+function _source_path_hits(root::AbstractString)
+    hits = Tuple{String, String, String}[]
+    for (dir, subdirs, files) in walkdir(root)
+        filter!(d -> !startswith(d, ".") && d != "node_modules", subdirs)
+        for f in files
+            f in ("Project.toml", "JuliaProject.toml") || continue
+            file = joinpath(dir, f)
+            parsed = Pkg.TOML.tryparse(read(file, String))
+            parsed isa AbstractDict || continue
+            sources = get(parsed, "sources", nothing)
+            sources isa AbstractDict || continue
+            rel = replace(relpath(file, root), '\\' => '/')
+            for name in sort!(collect(keys(sources)))
+                spec = sources[name]
+                spec isa AbstractDict || continue
+                path = get(spec, "path", nothing)
+                path isa AbstractString || continue
+                occursin(_ABSOLUTE_PATH, path) &&
+                    push!(hits, (rel, String(name), String(path)))
             end
         end
     end
@@ -1786,11 +1839,15 @@ function test_no_news_file(root::AbstractString)
     end
 end
 
+# Whether a file name is a release-notes file: `NEWS.md`, `release-notes.md`,
+# `CHANGELOG` and the like, in any case or extension.
+function _is_news_file(name::AbstractString)
+    stem = uppercase(replace(first(splitext(name)), '-' => '_'))
+    return stem in _NEWS_FILES
+end
+
 # The release-notes files at the top of `root`.
 function _news_files(root::AbstractString)
-    return String[
-        f for f in readdir(root)
-            if isfile(joinpath(root, f)) &&
-            uppercase(first(splitext(f))) in _NEWS_FILES
-    ]
+    names = filter(f -> isfile(joinpath(root, f)), readdir(root))
+    return String[f for f in names if _is_news_file(f)]
 end
