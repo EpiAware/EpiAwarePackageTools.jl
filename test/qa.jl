@@ -456,6 +456,19 @@
             @test occursin("documented where it is defined", doc)
         end
 
+        @testset "_docstring_content reads a Union alias" begin
+            # `parentmodule` throws on a `Union`, which dropped the doc.
+            mod = Module(:_KitUnionAlias)
+            Core.eval(
+                mod, quote
+                    "A shape that is documented on a Union alias."
+                    const ModelShape = Union{Int, Tuple{Int, Int}}
+                end
+            )
+            doc = EpiAwarePackageTools._docstring_content(mod, :ModelShape)
+            @test occursin("documented on a Union alias", doc)
+        end
+
         @testset "_docstring_content joins interpolated fragments" begin
             # A plain interpolation splits the text vector into several string
             # fragments; all must survive (taking only the last drops the prose
