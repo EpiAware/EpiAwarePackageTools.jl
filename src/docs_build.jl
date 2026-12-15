@@ -2232,20 +2232,6 @@ function _describe_exit(res)
     return "exit code $(res.exitcode)"
 end
 
-# The command that runs a tutorial's script as plain Julia, with no Literate.
-# Literate buffers each cell's stdout and stderr, so a crash inside a cell takes
-# its output, and Julia's own crash report, with it; a plain run leaves both on
-# the terminal.
-function _plain_tutorial_command(
-        jl, docs_dir, tutorials_dir, file,
-        env::Union{Nothing, String}, threads::AbstractString
-    )
-    project = env === nothing ? docs_dir : env
-    opts = `--threads=$(threads) --project=$(project)`
-    input = _tutorial_path(tutorials_dir, file)
-    return `$jl $opts -e "include(ARGS[1])" $input`
-end
-
 # The error text for a tutorial that failed: what ended it and the last lines of
 # its output.
 function _tutorial_failure_message(file, res)
@@ -2259,10 +2245,6 @@ end
 # existed. The first failure stops the build, named by the tutorial that
 # caused it rather than by the julia command line it was buried in, and
 # carrying the last lines of its output.
-#
-# A tutorial killed by a signal (a segfault inside a compiler) loses its own
-# output to Literate's buffering, so it is run once more as plain Julia and the
-# error carries that run's tail instead.
 function _run_heavy_tutorials_serially(
         jl, runner, docs_dir, tutorials_dir, heavy, env_map, threads
     )
@@ -2275,17 +2257,6 @@ function _run_heavy_tutorials_serially(
         )
         res = _run_tail(cmd)
         res.ok && continue
-        if res.signal != 0
-            println(
-                "  $file was $(_describe_exit(res)); running it once more " *
-                    "without Literate to capture its output..."
-            )
-            plain = _plain_tutorial_command(
-                jl, docs_dir, tutorials_dir, file, env, threads
-            )
-            again = _run_tail(plain)
-            isempty(again.tail) || (res = again)
-        end
         error(_tutorial_failure_message(file, res))
     end
     return
