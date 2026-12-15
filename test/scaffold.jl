@@ -1331,7 +1331,7 @@
                 @test occursin("using Wombat", cfg)
                 @test !occursin("{{PACKAGE}}", cfg)
                 jet = read(_dest(dir, "test/jet/runtests.jl"), String)
-                @test occursin("JET.test_package(Wombat", jet)
+                @test occursin(r"JET\.test_package\(\s*Wombat", jet)
             end
         end
 
