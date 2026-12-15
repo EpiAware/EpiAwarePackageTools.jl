@@ -28,7 +28,7 @@ function _reference(f, θ, contexts)
     )
 end
 
-"""
+@doc raw"""
     scenarios(; with_reference = false, category = :marginal)
 
 The AD gradient scenarios. Each is a `DIT.Scenario{:gradient, :out}` whose
@@ -54,7 +54,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     return out
 end
 
-"""
+@doc raw"""
     backends()
 
 The AD backends to test, as `(; name, backend)` named tuples. Seeded to match
@@ -68,7 +68,7 @@ function backends()
     ]
 end
 
-"""
+@doc raw"""
 Scenarios broken on every backend, as `name => reason`.
 
 Every entry states its cause, and a scenario that starts passing fails the
@@ -76,19 +76,19 @@ suite until it is removed from here.
 """
 broken_scenario_names() = Dict{String, String}()
 
-"""
+@doc raw"""
 Per-backend broken scenarios, as `backend => Dict(scenario => reason)`, for
 example `Dict("Enzyme reverse" => Dict("AR" => "needs runtime activity"))`.
 """
 backend_broken_scenarios() = Dict{String, Dict{String, String}}()
 
-"""
+@doc raw"""
 Per-backend scenarios too unstable to run at all, in the same shape, with the
 reason each cannot run.
 """
 backend_skip_scenarios() = Dict{String, Dict{String, String}}()
 
-"""
+@doc raw"""
 Scenarios whose ForwardDiff reference is not cross-checked against finite
 differences (non-smooth ones), as `name => reason`.
 """

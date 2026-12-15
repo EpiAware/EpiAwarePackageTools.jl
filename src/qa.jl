@@ -468,8 +468,9 @@ function _check_func_docstring(
 end
 
 # True when the qualified reference `Mod.name` resolves, as Documenter would:
-# the first component is `mod` itself or a module bound in `mod`, each further component but the last is a module, and the last is a
-# binding of that module. An unqualified name is not resolved here.
+# the first component is `mod` itself or a module bound in `mod`, each further
+# component but the last is a module, and the last is a binding of that module.
+# An unqualified name is not resolved here.
 function _crossref_resolves(mod::Module, ref::AbstractString)
     parts = split(ref, '.')
     length(parts) >= 2 || return false

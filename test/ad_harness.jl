@@ -546,7 +546,12 @@
             @test_throws ArgumentError shard(Dict("AD_SHARD" => "4/3"))
             @test_throws ArgumentError shard(Dict("AD_SHARD" => "x"))
             items = collect(1:10)
-            parts = [EpiAwarePackageTools._shard_items(items, k, 3) for k in 1:3]
+            parts = [
+                EpiAwarePackageTools._shard_items(
+                    items, k,
+                    3
+                ) for k in 1:3
+            ]
             @test sort(vcat(parts...)) == items
             @test isempty(intersect(parts[1], parts[2]))
             @test EpiAwarePackageTools._shard_items(items, 1, 1) == items

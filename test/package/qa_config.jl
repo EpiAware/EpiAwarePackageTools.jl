@@ -32,9 +32,10 @@ const QA_CONFIG = (
 
     # Extra docstring-format options. The kit's exported helpers are
     # reference-style API docs whose examples need external fixtures (a target
-    # package, an AD registry, a temp dir) to run, so the sectioned `# Arguments`
-    # / `# Keyword Arguments` and runnable `@example` requirements are relaxed
-    # here; field docs, signatures, and cross-references are still enforced.
+    # package, an AD registry, a temp dir) to run, so the sectioned
+    # `# Arguments` / `# Keyword Arguments` and runnable `@example`
+    # requirements are relaxed here; field docs, signatures, and
+    # cross-references are still enforced.
     docstring = (; require_arg_sections = false, require_examples = false),
 
     # README section-structure check. `path` is the package root (its
