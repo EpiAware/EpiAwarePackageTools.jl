@@ -6052,10 +6052,7 @@ end
     using Test
     using EpiAwarePackageTools
     using EpiAwarePackageTools: _JULIA_FLOOR, _JULIA_COMPAT,
-        _JULIA_TEST_VERSIONS,
-        _JULIA_TEST_VERSIONS_BELOW_FLOOR, _ECOSYSTEM_JULIA_FLOOR,
-        _julia_test_versions,
-        _julia_compat_below_floor, _julia_versions_below_floor, update
+        _JULIA_TEST_VERSIONS, _julia_test_versions, update
 
     function _fake_pkg(dir; name = "Wombat", julia = nothing)
         compat = julia === nothing ? "" : "\n[compat]\njulia = \"$(julia)\"\n"
@@ -6070,33 +6067,25 @@ end
     _p(dir, rel) = joinpath(dir, split(rel, '/')...)
 
     @testset "the floors" begin
-        # `[sources]` is a Pkg 1.11 feature, silently ignored on 1.10. That is
-        # the reason for the `unregistered_sources` floor, so pin it.
-        @test _JULIA_FLOOR == v"1.11"
         # The ecosystem floor is 1.12, where `[workspace]` loading starts.
-        @test _ECOSYSTEM_JULIA_FLOOR == v"1.12"
+        @test _JULIA_FLOOR == v"1.12"
         @test _JULIA_COMPAT == "1.12"
-        # No lts leg at the floor; lts stays for a package declaring lower.
+        # No lts leg, whatever the package declares.
         @test _JULIA_TEST_VERSIONS == "'[\"1.12\", \"1\", \"pre\"]'"
-        @test _JULIA_TEST_VERSIONS_BELOW_FLOOR ==
-            "'[\"1.12\", \"1\", \"lts\", \"pre\"]'"
         mktempdir() do dir
-            @test _julia_test_versions(false, dir) == _JULIA_TEST_VERSIONS
-            @test _julia_test_versions(true, dir) == _JULIA_TEST_VERSIONS
+            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
             _fake_pkg(dir; julia = "1.10, 1.11, 1.12")
-            @test _julia_test_versions(false, dir) ==
-                _JULIA_TEST_VERSIONS_BELOW_FLOOR
-            # A pinned `[sources]` dependency still rules lts out.
-            @test _julia_test_versions(true, dir) == _JULIA_TEST_VERSIONS
+            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
             _fake_pkg(dir; julia = "1.12")
-            @test _julia_test_versions(false, dir) == _JULIA_TEST_VERSIONS
-            # Compat that excludes lts gets no lts leg either.
-            _fake_pkg(dir; julia = "1.11, 1.12")
-            @test _julia_test_versions(false, dir) == _JULIA_TEST_VERSIONS
+            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
+            # A package declaring more than the floor tests that version.
+            _fake_pkg(dir; julia = "1.13")
+            @test _julia_test_versions(dir) ==
+                "'[\"1.13\", \"1\", \"pre\"]'"
         end
     end
 
-    @testset "the test caller drops lts at the floor and keeps it below" begin
+    @testset "the test caller is seeded at the floor, without lts" begin
         function vline(dir)
             wf = read(_p(dir, ".github/workflows/test.yaml"), String)
             # Asserted against the `julia_versions:` line itself, not the whole
@@ -6106,34 +6095,13 @@ end
                 filter(l -> occursin("julia_versions:", l), split(wf, '\n'))
             )
         end
-        mktempdir() do dir
-            _fake_pkg(dir)
-            scaffold(dir)
-            @test occursin("[\"1.12\", \"1\", \"pre\"]", vline(dir))
-            @test !occursin("lts", vline(dir))
-        end
-        mktempdir() do dir
-            _fake_pkg(dir; julia = "1.10, 1.11, 1.12")
-            scaffold(dir)
-            @test occursin("[\"1.12\", \"1\", \"lts\", \"pre\"]", vline(dir))
-            # A package that named its own matrix keeps it on a resync.
-            update(dir)
-            @test occursin("[\"1.12\", \"1\", \"lts\", \"pre\"]", vline(dir))
-        end
-    end
-
-    @testset "a package holding to the floor is seeded without lts" begin
-        mktempdir() do dir
-            _fake_pkg(dir)
-            scaffold(dir; unregistered_sources = true)
-            wf = read(_p(dir, ".github/workflows/test.yaml"), String)
-            lines = split(wf, '\n')
-            vline = only(filter(l -> occursin("julia_versions:", l), lines))
-            # Its git `[sources]` pins are silently ignored on 1.10, so the leg
-            # would resolve a registry instead. Seeding it would contradict the
-            # warning `_julia_versions_below_floor` raises for exactly that leg.
-            @test occursin("[\"1.12\", \"1\", \"pre\"]", vline)
-            @test !occursin("lts", vline)
+        for julia in (nothing, "1.10, 1.11, 1.12")
+            mktempdir() do dir
+                _fake_pkg(dir; julia)
+                scaffold(dir)
+                @test occursin("[\"1.12\", \"1\", \"pre\"]", vline(dir))
+                @test !occursin("lts", vline(dir))
+            end
         end
     end
 
@@ -6212,42 +6180,6 @@ end
         end
     end
 
-    @testset "claiming 1.10 is only warned about under the opt-out" begin
-        # The default: the standard needs nothing above 1.10, so a package
-        # claiming it is claiming support the standard can deliver (#410).
-        mktempdir() do dir
-            _fake_pkg(dir; julia = "1.10, 1.11, 1.12")
-            res = scaffold(dir)
-            @test !any(w -> occursin("#246", w), res.warnings)
-        end
-        # With unregistered `[sources]` pins of its own, 1.10 really is broken.
-        mktempdir() do dir
-            _fake_pkg(dir; julia = "1.10, 1.11, 1.12")
-            res = scaffold(dir; unregistered_sources = true)
-            @test any(
-                w -> occursin("1.11", w) && occursin("sources", w),
-                res.warnings
-            )
-            # The kit does not rewrite the package-owned compat itself.
-            @test occursin(
-                "julia = \"1.10, 1.11, 1.12\"",
-                read(joinpath(dir, "Project.toml"), String)
-            )
-        end
-        # A package already at the floor is not nagged.
-        mktempdir() do dir
-            _fake_pkg(dir; julia = "1.11, 1.12")
-            res = scaffold(dir; unregistered_sources = true)
-            @test !any(w -> occursin("#246", w), res.warnings)
-        end
-        # Nor is one with no julia compat at all (nothing claimed).
-        mktempdir() do dir
-            _fake_pkg(dir)
-            res = scaffold(dir; unregistered_sources = true)
-            @test !any(w -> occursin("#246", w), res.warnings)
-        end
-    end
-
     @testset "the seeded matrix is a default, not a diktat (#73/#117)" begin
         mktempdir() do dir
             _fake_pkg(dir)
@@ -6282,37 +6214,6 @@ end
         end
     end
 
-    @testset "an override that reaches below the floor is warned" begin
-        mktempdir() do dir
-            _fake_pkg(dir)
-            scaffold(dir)
-            caller = _p(dir, ".github/workflows/test.yaml")
-            # Putting the lts leg back is allowed — the kit does not fight the
-            # package — but under `unregistered_sources` it silently tests
-            # something stale, so it must be said.
-            write(
-                caller,
-                replace(
-                    read(caller, String),
-                    r"(?m)^      julia_versions: .*$" => "      " *
-                        "julia_versions: '[\"1\", \"lts\", \"pre\"]'"
-                )
-            )
-            res = update(dir; unregistered_sources = true)
-            @test occursin(
-                "julia_versions: '[\"1\", \"lts\", \"pre\"]'",
-                read(caller, String)
-            )
-            @test any(
-                w -> occursin("lts", w) && occursin("stale", w),
-                res.warnings
-            )
-            # Without the opt-out the kit says nothing: an lts leg is the
-            # package's own call once nothing managed is git-pinned (#410).
-            @test !any(w -> occursin("#246", w), update(dir).warnings)
-        end
-    end
-
     @testset "seed-defaults are scoped to their caller, not the key name" begin
         using EpiAwarePackageTools: _merge_with_blocks
         # Two different reusable callers can render a same-named key
@@ -6334,75 +6235,6 @@ end
         other = _merge_with_blocks(seed, existing, "some-other-reusable.yml")
         @test occursin("julia_version: '1'", other)
         @test !occursin("julia_version: '1.10'", other)
-    end
-
-    @testset "the floor scan reads every workflow, not just test.yaml" begin
-        mktempdir() do dir
-            _fake_pkg(dir)
-            scaffold(dir)
-            # The scan runs after the managed files are re-applied, so a MANAGED
-            # below-floor value is already gone by then — the kit fixed it, and
-            # there is nothing to warn about (asserted above). The scan exists
-            # for the values the kit does not overwrite: the seed-default keys,
-            # and anything in a workflow the package owns outright.
-            own = _p(dir, ".github/workflows/nightly.yaml")
-            write(
-                own,
-                "jobs:\n  x:\n    with:\n      julia_version: '1.10'\n"
-            )
-            res = update(dir; unregistered_sources = true)
-            @test any(
-                w -> occursin("nightly.yaml", w) && occursin("1.10", w),
-                res.warnings
-            )
-        end
-    end
-
-    @testset "an inline comment is not read as a version" begin
-        # A note explaining which leg was dropped must not warn about a leg that
-        # is not there.
-        @test _julia_versions_below_floor(
-            "      julia_versions: '[\"1\", \"pre\"]'  # was [\"1\",\"lts\"]\n"
-        ) ==
-            String[]
-    end
-
-    @testset "_julia_versions_below_floor names the offending legs" begin
-        @test _julia_versions_below_floor(
-            "      julia_versions: '[\"1\", \"pre\"]'\n"
-        ) == String[]
-        @test _julia_versions_below_floor(
-            "      julia_versions: '[\"1\", \"lts\", \"pre\"]'\n"
-        ) == ["lts"]
-        @test _julia_versions_below_floor(
-            "      julia_versions: '[\"1.10\", \"1\"]'\n"
-        ) == ["1.10"]
-        @test _julia_versions_below_floor(
-            "      julia_versions: '[\"1.11\", \"1.12\"]'\n"
-        ) == String[]
-        # The downgrade caller's singular key is read too.
-        @test _julia_versions_below_floor(
-            "      julia_version: '1.10'\n"
-        ) == ["1.10"]
-        @test _julia_versions_below_floor(
-            "      julia_version: '1.11'\n"
-        ) == String[]
-    end
-
-    @testset "_julia_compat_below_floor reads the lowest bound named" begin
-        @test _julia_compat_below_floor("1.10, 1.11, 1.12") == v"1.10"
-        @test _julia_compat_below_floor("1.10") == v"1.10"
-        # A bare "1" admits 1.0, far below the floor.
-        @test _julia_compat_below_floor("1") == v"1.0"
-        @test _julia_compat_below_floor("1.9, 1.12") == v"1.9"
-        # At or above the floor: nothing to warn about.
-        @test _julia_compat_below_floor("1.11, 1.12") === nothing
-        @test _julia_compat_below_floor("1.11") === nothing
-        @test _julia_compat_below_floor("1.12") === nothing
-        # Order within the entry does not matter: the lowest bound wins.
-        @test _julia_compat_below_floor("1.12, 1.10") == v"1.10"
-        # No version named at all.
-        @test _julia_compat_below_floor("") === nothing
     end
 end
 
@@ -6516,22 +6348,12 @@ end
             scaffold(dir)
             @test !_detect_unregistered_sources(dir)
             # An ecosystem sibling awaiting registration, pinned by the package
-            # itself. `[sources]` is honoured only from 1.11, so the floor is
-            # real for this package and a resync must not reset it.
+            # itself: a resync must not reset the detection.
             _git_pin!(_p(dir, "Project.toml"), "Sibling")
             @test _detect_unregistered_sources(dir)
-            write(
-                _p(dir, ".github/workflows/nightly.yaml"),
-                "jobs:\n  x:\n    with:\n      julia_version: '1.10'\n"
-            )
-            res = update(dir)
-            @test any(
-                w -> occursin("nightly.yaml", w) && occursin("1.10", w),
-                res.warnings
-            )
             # An explicit `false` still wins over the detection.
             @test !any(
-                w -> occursin("nightly.yaml", w),
+                w -> occursin("downgrade-compat", w),
                 update(dir; unregistered_sources = false).warnings
             )
         end
@@ -8327,7 +8149,8 @@ end
     @test _compat_lowest("1") == v"1"
     @test _compat_lowest("1.1, 1.2") == v"1.1"
     @test _compat_lowest("^1.2.3") == v"1.2.3"
-    @test _compat_lowest("1, < 0.0.1") === nothing
+    # An upper-bound range reads as the lowest version it admits.
+    @test _compat_lowest("1, < 0.0.1") == v"0"
     @test _compat_lowest("f8b46487-2199") === nothing
 
     mktempdir() do dir
