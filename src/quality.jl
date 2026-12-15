@@ -1717,8 +1717,21 @@ function test_source_style(
         for (file, line, rule) in hits
             @error "Source style" file line rule
         end
-        @test isempty(hits)
+        isempty(hits) || @error _style_summary(hits)
+        @test length(hits) == 0
     end
+end
+
+# One line giving the total and the count in each file, so a long list of
+# problems is not read as the first few.
+function _style_summary(hits)
+    counts = Dict{String, Int}()
+    for (file, _, _) in hits
+        counts[file] = get(counts, file, 0) + 1
+    end
+    per_file = join(("$f: $n" for (f, n) in sort!(collect(counts))), "; ")
+    files = length(counts)
+    return "$(length(hits)) source style problems in $files files ($per_file)"
 end
 
 # The `(file, line, rule)` of every style problem in the `.jl` files under
