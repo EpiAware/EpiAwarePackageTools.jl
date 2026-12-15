@@ -8103,11 +8103,8 @@ end
         @test occursin(
             "Other = \"11111111-1111-1111-1111-111111111111\"", after
         )
-        @test occursin(
-            "Other = {url = \"https://github.com/Org/Other.jl\", " *
-                "rev = \"dev\"}",
-            after
-        )
+        @test Pkg.TOML.parse(after)["sources"]["Other"] ==
+            Dict("url" => "https://github.com/Org/Other.jl", "rev" => "dev")
         @test occursin("Other = \"0.1\"", after)
         # Managed entries stay where the kit renders them, and a second sync
         # changes nothing.
