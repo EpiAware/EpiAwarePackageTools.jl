@@ -4,7 +4,7 @@ name: pre-commit
 on:
   pull_request:
   push:
-    branches: {{PUSH_BRANCHES}}
+    branches: [main, dev]
   merge_group:
 
 concurrency:
