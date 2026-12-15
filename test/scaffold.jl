@@ -3447,13 +3447,16 @@
                 # STANDARD_README_SECTIONS requires).
                 @test findfirst("## Contributing", txt)[1] <
                     findfirst("## How to cite", txt)[1]
-                # How to cite points at CITATION.cff via its GitHub URL (a bare
-                # relative `CITATION.cff` link fails Documenter linkcheck); CoC
-                # at the org COC.
+                # How to cite names CITATION.cff and links the repository page,
+                # not the file: a link to the file on `main` is a 404 until the
+                # file is released, and a bare relative link fails Documenter
+                # linkcheck. CoC at the org COC.
+                @test occursin("`CITATION.cff` in the repository root", txt)
                 @test occursin(
-                    "[`CITATION.cff`](https://github.com/EpiAware/Fresh.jl" *
-                        "/blob/main/CITATION.cff)", txt
+                    "[repository page](https://github.com/EpiAware/Fresh.jl)",
+                    txt
                 )
+                @test !occursin("blob/main/CITATION.cff", txt)
                 @test occursin("CODE_OF_CONDUCT.md", txt)
                 # Parameterised, no hardcoded owner/repo.
                 @test occursin("EpiAware/Fresh.jl", txt)
@@ -3514,70 +3517,21 @@
             end
         end
 
-        @testset "standard sections replace a marker-less README's own" begin
+        @testset "a marker-less README with its own sections is left alone" begin
             mktempdir() do dir
                 _fake_pkg(dir; name = "Fresh")
-                # An adopter with its own Contributing prose and no markers:
-                # the managed block takes the place of those sections.
                 body = "# Fresh\n\nIntro.\n\n## Contributing\n\n" *
-                    "Our own prose.\n\n### Style\n\nNested prose.\n\n" *
-                    "## Usage\n\nKeep me.\n"
+                    "Our own prose.\n\n## Usage\n\nKeep me.\n"
                 write(joinpath(dir, "README.md"), body)
                 res = update(dir; ad = false)
-                @test res.standard_sections === :migrated
+                @test res.standard_sections === :unmarked
                 txt = read(joinpath(dir, "README.md"), String)
-                @test !occursin("Our own prose.", txt)
-                @test !occursin("Nested prose.", txt)
-                @test occursin("Keep me.", txt)
-                @test occursin("<!-- standard-sections:start -->", txt)
-                @test count("## Contributing", txt) == 1
-                # The block sits where the bespoke section stood.
-                @test findfirst("standard-sections:start", txt).start <
-                    findfirst("## Usage", txt).start
-                # And a second sync refreshes rather than migrates.
-                res2 = update(dir; ad = false)
-                @test res2.standard_sections === :refreshed
-                @test read(joinpath(dir, "README.md"), String) == txt
+                @test occursin("Our own prose.", txt)
+                @test !occursin("standard-sections:start", txt)
+                @test any(
+                    w -> occursin("standard-sections:start", w), res.warnings
+                )
             end
-        end
-
-        @testset "README takeover never drops unrelated content" begin
-            using EpiAwarePackageTools: _replace_standard_sections,
-                _standard_section_heading, _local_blocks
-            blk = "<!-- standard-sections:start -->\nBLOCK\n" *
-                "<!-- standard-sections:end -->"
-            # Whole titles only.
-            @test _standard_section_heading("## Contributing")
-            @test _standard_section_heading("## Supporting and citing")
-            @test !_standard_section_heading("## Supporting functions")
-            @test !_standard_section_heading("## Citation-based models")
-            @test !_standard_section_heading("### Contributing")
-            keep = "# P\n\n## Supporting functions\n\nKeep.\n"
-            @test _replace_standard_sections(keep, blk) == keep
-            # A nested heading is left alone.
-            nested = "# P\n\n## Development\n\n### Contributing\n\nKeep.\n"
-            @test _replace_standard_sections(nested, blk) == nested
-            # A footer after a section, behind a rule or an HTML block, stays.
-            foot = "# P\n\n## Citation\n\nCite me.\n\n---\n\nFunded by X.\n"
-            out = _replace_standard_sections(foot, blk)
-            @test occursin("Funded by X.", out)
-            @test !occursin("Cite me.", out)
-            html = "# P\n\n## Citation\n\nCite me.\n\n" *
-                "<p align=\"center\">logo</p>\n"
-            @test occursin("logo", _replace_standard_sections(html, blk))
-            # Fences (backtick or tilde) and HTML comments hide headings.
-            hidden = "# P\n\n~~~\n# comment\n## Contributing\n~~~\n\n" *
-                "<!--\n## Contributing\nold\n-->\n\n## Usage\n\nKeep.\n"
-            @test _replace_standard_sections(hidden, blk) == hidden
-            # Several managed sections give one block, in the first one's place.
-            many = "# P\n\n## Contributing\n\nA.\n\n## Usage\n\nU.\n\n" *
-                "## Code of conduct\n\nB.\n"
-            out = _replace_standard_sections(many, blk)
-            @test count("BLOCK", out) == 1
-            @test occursin("U.", out)
-            @test !occursin("A.", out) && !occursin("B.", out)
-            @test findfirst("BLOCK", out).start <
-                findfirst("## Usage", out).start
         end
 
         @testset "local blocks: the same line twice, no end marker, CRLF" begin
@@ -4714,12 +4668,9 @@
         @testset "reusable-workflow seed refs are single-sourced (#186)" begin
             using EpiAwarePackageTools: _REUSABLE_SEED_REFS, _seed_ref,
                 _downgrade_compat_job, _templates_dir
-            # Every bundled caller pins the seed recorded for the workflow it
-            # wraps, so the templates and `_REUSABLE_SEED_REFS` cannot drift
-            # apart (#186). The seeds are per workflow rather than one shared
-            # commit (#425): a shared seed is by construction wrong for any
-            # workflow that post-dates it, which is how three callers came to
-            # carry their own newer ref anyway.
+            # Every bundled caller pins the one seed ref, so the templates and
+            # `_REUSABLE_SEED_REF` cannot drift apart (#186). The ref is a
+            # commit of `.github` that holds every workflow a caller wraps.
             #
             # Every ref is a full SHA, `downstream.yaml`'s included (#425).
             # A floating `@main` ref is moved by nothing — Dependabot cannot
@@ -4738,6 +4689,9 @@
                 end
             end
             @test !isempty(seen)
+            @test allequal(values(_REUSABLE_SEED_REFS))
+            @test only(unique(values(_REUSABLE_SEED_REFS))) ==
+                EpiAwarePackageTools._REUSABLE_SEED_REF
             # The opt-in downgrade-compat job is rendered, not templated, and
             # is seeded from the same table.
             @test occursin(
@@ -5233,6 +5187,69 @@
                 res2 = update(dir; ad = false)
                 @test res2.workspace === :preserved
                 @test read(joinpath(dir, "Project.toml"), String) == proj
+            end
+        end
+
+        @testset "update mirrors root git pins into docs when it is out of the workspace" begin
+            sibling = "22222222-2222-2222-2222-222222222222"
+            pin = "Sibling = {url = \"https://example.org/Sibling.jl\", " *
+                "rev = \"abc123\"}"
+            root_pins = string(
+                "\n[deps]\nSibling = \"", sibling, "\"\n",
+                "Local = \"33333333-3333-3333-3333-333333333333\"\n",
+                "\n[sources]\n", pin, "\n",
+                "Local = {path = \"../Local\"}\n",
+                "\n[compat]\nSibling = \"0.3\"\n"
+            )
+            mktempdir() do dir
+                _fake_pkg(dir; name = "Wombat")
+                scaffold(dir; ad = true)
+                path = joinpath(dir, "Project.toml")
+                write(path, read(path, String) * root_pins)
+                res = update(dir; ad = true)
+                @test "docs/Project.toml" in res.updated
+                docs = Pkg.TOML.parsefile(joinpath(dir, "docs", "Project.toml"))
+                @test docs["deps"]["Sibling"] == sibling
+                @test docs["sources"]["Sibling"] ==
+                    Dict("url" => "https://example.org/Sibling.jl", "rev" => "abc123")
+                @test docs["compat"]["Sibling"] == "0.3"
+                # A path pin is not copied, and the package keeps its own.
+                @test !haskey(docs["sources"], "Local")
+                @test !haskey(docs["deps"], "Local")
+                @test docs["sources"]["Wombat"] == Dict("path" => "..")
+                # A second sync changes nothing.
+                before = read(joinpath(dir, "docs", "Project.toml"), String)
+                @test !("docs/Project.toml" in update(dir; ad = true).updated)
+                after = read(joinpath(dir, "docs", "Project.toml"), String)
+                @test after == before
+            end
+            # Docs inside the workspace reads the root pins: nothing is copied.
+            mktempdir() do dir
+                _fake_pkg(dir; name = "Wombat")
+                scaffold(dir; ad = false)
+                path = joinpath(dir, "Project.toml")
+                write(path, read(path, String) * root_pins)
+                update(dir; ad = false)
+                docs = Pkg.TOML.parsefile(joinpath(dir, "docs", "Project.toml"))
+                @test !haskey(docs["sources"], "Sibling")
+            end
+            # An entry the package already holds in docs is kept as written.
+            mktempdir() do dir
+                _fake_pkg(dir; name = "Wombat")
+                scaffold(dir; ad = true)
+                path = joinpath(dir, "Project.toml")
+                write(path, read(path, String) * root_pins)
+                docs_path = joinpath(dir, "docs", "Project.toml")
+                mine = "Sibling = {url = \"https://example.org/Fork.jl\"}"
+                header = "[sources]\n"
+                text = replace(
+                    read(docs_path, String), header => header * mine * "\n"
+                )
+                write(docs_path, text)
+                update(dir; ad = true)
+                docs = Pkg.TOML.parsefile(docs_path)
+                @test docs["sources"]["Sibling"] ==
+                    Dict("url" => "https://example.org/Fork.jl")
             end
         end
 
@@ -5989,10 +6006,7 @@ end
     using Test
     using EpiAwarePackageTools
     using EpiAwarePackageTools: _JULIA_FLOOR, _JULIA_COMPAT,
-        _JULIA_TEST_VERSIONS,
-        _JULIA_TEST_VERSIONS_BELOW_FLOOR, _ECOSYSTEM_JULIA_FLOOR,
-        _julia_test_versions,
-        _julia_compat_below_floor, _julia_versions_below_floor, update
+        _JULIA_TEST_VERSIONS, _julia_test_versions, update
 
     function _fake_pkg(dir; name = "Wombat", julia = nothing)
         compat = julia === nothing ? "" : "\n[compat]\njulia = \"$(julia)\"\n"
@@ -6007,33 +6021,25 @@ end
     _p(dir, rel) = joinpath(dir, split(rel, '/')...)
 
     @testset "the floors" begin
-        # `[sources]` is a Pkg 1.11 feature, silently ignored on 1.10. That is
-        # the reason for the `unregistered_sources` floor, so pin it.
-        @test _JULIA_FLOOR == v"1.11"
         # The ecosystem floor is 1.12, where `[workspace]` loading starts.
-        @test _ECOSYSTEM_JULIA_FLOOR == v"1.12"
+        @test _JULIA_FLOOR == v"1.12"
         @test _JULIA_COMPAT == "1.12"
-        # No lts leg at the floor; lts stays for a package declaring lower.
+        # No lts leg, whatever the package declares.
         @test _JULIA_TEST_VERSIONS == "'[\"1.12\", \"1\", \"pre\"]'"
-        @test _JULIA_TEST_VERSIONS_BELOW_FLOOR ==
-            "'[\"1.12\", \"1\", \"lts\", \"pre\"]'"
         mktempdir() do dir
-            @test _julia_test_versions(false, dir) == _JULIA_TEST_VERSIONS
-            @test _julia_test_versions(true, dir) == _JULIA_TEST_VERSIONS
+            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
             _fake_pkg(dir; julia = "1.10, 1.11, 1.12")
-            @test _julia_test_versions(false, dir) ==
-                _JULIA_TEST_VERSIONS_BELOW_FLOOR
-            # A pinned `[sources]` dependency still rules lts out.
-            @test _julia_test_versions(true, dir) == _JULIA_TEST_VERSIONS
+            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
             _fake_pkg(dir; julia = "1.12")
-            @test _julia_test_versions(false, dir) == _JULIA_TEST_VERSIONS
-            # Compat that excludes lts gets no lts leg either.
-            _fake_pkg(dir; julia = "1.11, 1.12")
-            @test _julia_test_versions(false, dir) == _JULIA_TEST_VERSIONS
+            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
+            # A package declaring more than the floor tests that version.
+            _fake_pkg(dir; julia = "1.13")
+            @test _julia_test_versions(dir) ==
+                "'[\"1.13\", \"1\", \"pre\"]'"
         end
     end
 
-    @testset "the test caller drops lts at the floor and keeps it below" begin
+    @testset "the test caller is seeded at the floor, without lts" begin
         function vline(dir)
             wf = read(_p(dir, ".github/workflows/test.yaml"), String)
             # Asserted against the `julia_versions:` line itself, not the whole
@@ -6043,35 +6049,28 @@ end
                 filter(l -> occursin("julia_versions:", l), split(wf, '\n'))
             )
         end
-        mktempdir() do dir
-            _fake_pkg(dir)
-            scaffold(dir)
-            @test occursin("[\"1.12\", \"1\", \"pre\"]", vline(dir))
-            @test !occursin("lts", vline(dir))
-        end
-        mktempdir() do dir
-            _fake_pkg(dir; julia = "1.10, 1.11, 1.12")
-            scaffold(dir)
-            @test occursin("[\"1.12\", \"1\", \"lts\", \"pre\"]", vline(dir))
-            # A package that named its own matrix keeps it on a resync.
-            update(dir)
-            @test occursin("[\"1.12\", \"1\", \"lts\", \"pre\"]", vline(dir))
+        for julia in (nothing, "1.10, 1.11, 1.12")
+            mktempdir() do dir
+                _fake_pkg(dir; julia)
+                scaffold(dir)
+                @test occursin("[\"1.12\", \"1\", \"pre\"]", vline(dir))
+                @test !occursin("lts", vline(dir))
+            end
         end
     end
 
-    @testset "a package holding to the floor is seeded without lts" begin
-        mktempdir() do dir
-            _fake_pkg(dir)
-            scaffold(dir; unregistered_sources = true)
-            wf = read(_p(dir, ".github/workflows/test.yaml"), String)
-            lines = split(wf, '\n')
-            vline = only(filter(l -> occursin("julia_versions:", l), lines))
-            # Its git `[sources]` pins are silently ignored on 1.10, so the leg
-            # would resolve a registry instead. Seeding it would contradict the
-            # warning `_julia_versions_below_floor` raises for exactly that leg.
-            @test occursin("[\"1.12\", \"1\", \"pre\"]", vline)
-            @test !occursin("lts", vline)
-        end
+    @testset "workflow versions below the compat floor are raised" begin
+        using EpiAwarePackageTools: _raised_value
+        low = v"1.13"
+        @test _raised_value("[\"1.12\", \"1\", \"pre\"]", low) ==
+            "[\"1.13\", \"1\", \"pre\"]"
+        # `lts` goes once 1.10 is out of range, and repeats collapse.
+        @test _raised_value("[\"1.11\", \"1.12\", \"lts\"]", low) ==
+            "[\"1.13\"]"
+        @test _raised_value("1.12", low) == "1.13"
+        # A single entry that is not `X.Y` is the package's own.
+        @test _raised_value("1", low) == "1"
+        @test _raised_value("[\"1.13\", \"1\"]", low) == "[\"1.13\", \"1\"]"
     end
 
     @testset "the downgrade caller is pinned above the floor" begin
@@ -6149,42 +6148,6 @@ end
         end
     end
 
-    @testset "claiming 1.10 is only warned about under the opt-out" begin
-        # The default: the standard needs nothing above 1.10, so a package
-        # claiming it is claiming support the standard can deliver (#410).
-        mktempdir() do dir
-            _fake_pkg(dir; julia = "1.10, 1.11, 1.12")
-            res = scaffold(dir)
-            @test !any(w -> occursin("#246", w), res.warnings)
-        end
-        # With unregistered `[sources]` pins of its own, 1.10 really is broken.
-        mktempdir() do dir
-            _fake_pkg(dir; julia = "1.10, 1.11, 1.12")
-            res = scaffold(dir; unregistered_sources = true)
-            @test any(
-                w -> occursin("1.11", w) && occursin("sources", w),
-                res.warnings
-            )
-            # The kit does not rewrite the package-owned compat itself.
-            @test occursin(
-                "julia = \"1.10, 1.11, 1.12\"",
-                read(joinpath(dir, "Project.toml"), String)
-            )
-        end
-        # A package already at the floor is not nagged.
-        mktempdir() do dir
-            _fake_pkg(dir; julia = "1.11, 1.12")
-            res = scaffold(dir; unregistered_sources = true)
-            @test !any(w -> occursin("#246", w), res.warnings)
-        end
-        # Nor is one with no julia compat at all (nothing claimed).
-        mktempdir() do dir
-            _fake_pkg(dir)
-            res = scaffold(dir; unregistered_sources = true)
-            @test !any(w -> occursin("#246", w), res.warnings)
-        end
-    end
-
     @testset "the seeded matrix is a default, not a diktat (#73/#117)" begin
         mktempdir() do dir
             _fake_pkg(dir)
@@ -6219,37 +6182,6 @@ end
         end
     end
 
-    @testset "an override that reaches below the floor is warned" begin
-        mktempdir() do dir
-            _fake_pkg(dir)
-            scaffold(dir)
-            caller = _p(dir, ".github/workflows/test.yaml")
-            # Putting the lts leg back is allowed — the kit does not fight the
-            # package — but under `unregistered_sources` it silently tests
-            # something stale, so it must be said.
-            write(
-                caller,
-                replace(
-                    read(caller, String),
-                    r"(?m)^      julia_versions: .*$" => "      " *
-                        "julia_versions: '[\"1\", \"lts\", \"pre\"]'"
-                )
-            )
-            res = update(dir; unregistered_sources = true)
-            @test occursin(
-                "julia_versions: '[\"1\", \"lts\", \"pre\"]'",
-                read(caller, String)
-            )
-            @test any(
-                w -> occursin("lts", w) && occursin("stale", w),
-                res.warnings
-            )
-            # Without the opt-out the kit says nothing: an lts leg is the
-            # package's own call once nothing managed is git-pinned (#410).
-            @test !any(w -> occursin("#246", w), update(dir).warnings)
-        end
-    end
-
     @testset "seed-defaults are scoped to their caller, not the key name" begin
         using EpiAwarePackageTools: _merge_with_blocks
         # Two different reusable callers can render a same-named key
@@ -6272,75 +6204,6 @@ end
         @test occursin("julia_version: '1'", other)
         @test !occursin("julia_version: '1.10'", other)
     end
-
-    @testset "the floor scan reads every workflow, not just test.yaml" begin
-        mktempdir() do dir
-            _fake_pkg(dir)
-            scaffold(dir)
-            # The scan runs after the managed files are re-applied, so a MANAGED
-            # below-floor value is already gone by then — the kit fixed it, and
-            # there is nothing to warn about (asserted above). The scan exists
-            # for the values the kit does not overwrite: the seed-default keys,
-            # and anything in a workflow the package owns outright.
-            own = _p(dir, ".github/workflows/nightly.yaml")
-            write(
-                own,
-                "jobs:\n  x:\n    with:\n      julia_version: '1.10'\n"
-            )
-            res = update(dir; unregistered_sources = true)
-            @test any(
-                w -> occursin("nightly.yaml", w) && occursin("1.10", w),
-                res.warnings
-            )
-        end
-    end
-
-    @testset "an inline comment is not read as a version" begin
-        # A note explaining which leg was dropped must not warn about a leg that
-        # is not there.
-        @test _julia_versions_below_floor(
-            "      julia_versions: '[\"1\", \"pre\"]'  # was [\"1\",\"lts\"]\n"
-        ) ==
-            String[]
-    end
-
-    @testset "_julia_versions_below_floor names the offending legs" begin
-        @test _julia_versions_below_floor(
-            "      julia_versions: '[\"1\", \"pre\"]'\n"
-        ) == String[]
-        @test _julia_versions_below_floor(
-            "      julia_versions: '[\"1\", \"lts\", \"pre\"]'\n"
-        ) == ["lts"]
-        @test _julia_versions_below_floor(
-            "      julia_versions: '[\"1.10\", \"1\"]'\n"
-        ) == ["1.10"]
-        @test _julia_versions_below_floor(
-            "      julia_versions: '[\"1.11\", \"1.12\"]'\n"
-        ) == String[]
-        # The downgrade caller's singular key is read too.
-        @test _julia_versions_below_floor(
-            "      julia_version: '1.10'\n"
-        ) == ["1.10"]
-        @test _julia_versions_below_floor(
-            "      julia_version: '1.11'\n"
-        ) == String[]
-    end
-
-    @testset "_julia_compat_below_floor reads the lowest bound named" begin
-        @test _julia_compat_below_floor("1.10, 1.11, 1.12") == v"1.10"
-        @test _julia_compat_below_floor("1.10") == v"1.10"
-        # A bare "1" admits 1.0, far below the floor.
-        @test _julia_compat_below_floor("1") == v"1.0"
-        @test _julia_compat_below_floor("1.9, 1.12") == v"1.9"
-        # At or above the floor: nothing to warn about.
-        @test _julia_compat_below_floor("1.11, 1.12") === nothing
-        @test _julia_compat_below_floor("1.11") === nothing
-        @test _julia_compat_below_floor("1.12") === nothing
-        # Order within the entry does not matter: the lowest bound wins.
-        @test _julia_compat_below_floor("1.12, 1.10") == v"1.10"
-        # No version named at all.
-        @test _julia_compat_below_floor("") === nothing
-    end
 end
 
 @testitem "the kit is depended on as a registered package (#361)" begin
@@ -6348,7 +6211,7 @@ end
     using Pkg
     using EpiAwarePackageTools
     using EpiAwarePackageTools: KIT_NAME, KIT_COMPAT,
-        _detect_unregistered_sources, _kit_git_pin_gap, _SOURCES_ENVS, update
+        _detect_unregistered_sources, _SOURCES_ENVS, update
 
     function _fake_pkg(dir; name = "Wombat")
         write(
@@ -6409,33 +6272,26 @@ end
                     ) == KIT_COMPAT
                 end
             end
-            # A freshly scaffolded package therefore draws no pin warning, and
-            # is not read as needing the floor.
-            @test _kit_git_pin_gap(dir) === nothing
+            # A freshly scaffolded package is not read as needing the floor.
             @test !_detect_unregistered_sources(dir)
         end
     end
 
-    @testset "a leftover kit pin is warned about, or fixed if managed" begin
+    @testset "a leftover kit pin is dropped from every environment" begin
         mktempdir() do dir
             _fake_pkg(dir)
             scaffold(dir; ad = true)
-            # `test/jet/Project.toml` is MANAGED, `test/Project.toml` is not.
             _git_pin!(_p(dir, "test/jet/Project.toml"), KIT_NAME)
             _git_pin!(_p(dir, "test/Project.toml"), KIT_NAME)
             res = update(dir)
-            # The kit fixes what it owns ...
-            @test !occursin(
-                "rev = \"main\"", read(_p(dir, "test/jet/Project.toml"), String)
-            )
-            # ... and names what it cannot, with the bound to write instead.
-            warning = only(filter(w -> occursin(KIT_NAME, w), res.warnings))
-            @test occursin("test/Project.toml", warning)
-            @test !occursin("test/jet/Project.toml", warning)
-            @test occursin("$(KIT_NAME) = \"$(KIT_COMPAT)\"", warning)
-            @test occursin("blocks this package's own registration", warning)
-            # A pin on the kit is not itself a reason to hold the floor: the
-            # fix is to drop the pin, not to raise the package's compat.
+            for rel in ("test/jet/Project.toml", "test/Project.toml")
+                sources = get(
+                    Pkg.TOML.parsefile(_p(dir, rel)), "sources", Dict()
+                )
+                @test !haskey(sources, KIT_NAME)
+            end
+            @test !any(w -> occursin(KIT_NAME, w), res.warnings)
+            # A pin on the kit is not itself a reason to hold the floor.
             @test !_detect_unregistered_sources(dir)
         end
     end
@@ -6460,22 +6316,12 @@ end
             scaffold(dir)
             @test !_detect_unregistered_sources(dir)
             # An ecosystem sibling awaiting registration, pinned by the package
-            # itself. `[sources]` is honoured only from 1.11, so the floor is
-            # real for this package and a resync must not reset it.
+            # itself: a resync must not reset the detection.
             _git_pin!(_p(dir, "Project.toml"), "Sibling")
             @test _detect_unregistered_sources(dir)
-            write(
-                _p(dir, ".github/workflows/nightly.yaml"),
-                "jobs:\n  x:\n    with:\n      julia_version: '1.10'\n"
-            )
-            res = update(dir)
-            @test any(
-                w -> occursin("nightly.yaml", w) && occursin("1.10", w),
-                res.warnings
-            )
             # An explicit `false` still wins over the detection.
             @test !any(
-                w -> occursin("nightly.yaml", w),
+                w -> occursin("downgrade-compat", w),
                 update(dir; unregistered_sources = false).warnings
             )
         end
@@ -8265,13 +8111,15 @@ end
 
 @testitem "test environment floors are raised on a sync (#640)" begin
     using Test
+    import Pkg
     using EpiAwarePackageTools
     using EpiAwarePackageTools: update, _compat_lowest
 
     @test _compat_lowest("1") == v"1"
     @test _compat_lowest("1.1, 1.2") == v"1.1"
     @test _compat_lowest("^1.2.3") == v"1.2.3"
-    @test _compat_lowest("1, < 0.0.1") === nothing
+    # An upper-bound range reads as the lowest version it admits.
+    @test _compat_lowest("1, < 0.0.1") == v"0"
     @test _compat_lowest("f8b46487-2199") === nothing
 
     mktempdir() do dir
@@ -8293,7 +8141,8 @@ end
         res = update(dir)
         @test "test/Project.toml" in replace.(res.updated, "\\" => "/") ||
             any(endswith("test/Project.toml"), res.updated)
-        @test read(path, String) == seeded
+        # Written back with Pkg's layout, so compared as data.
+        @test Pkg.TOML.parsefile(path) == Pkg.TOML.parse(seeded)
         # The kit bound is raised to the series that syncs the file, in each
         # environment that carries one.
         kit = EpiAwarePackageTools.KIT_COMPAT
@@ -8436,56 +8285,6 @@ end
     end
 end
 
-@testitem "ad_enzyme_reverse_julia unpins Enzyme reverse across a sync" begin
-    using Test
-    using EpiAwarePackageTools
-    using EpiAwarePackageTools: update, scaffold_inputs
-
-    mktempdir() do dir
-        write(
-            joinpath(dir, "Project.toml"),
-            "name = \"Wombat\"\n" *
-                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
-                "authors = [\"Ada Lovelace\"]\n"
-        )
-        ad_path = joinpath(dir, ".github", "workflows", "ad.yaml")
-        scaffold(dir; ad = true, ad_enzyme_reverse_julia = false)
-        ad = read(ad_path, String)
-        # One job carrying every backend, and a note that records the choice.
-        @test !occursin("ad-enzyme-reverse:", ad)
-        @test occursin("\"tag\":\"enzyme_reverse\"", ad)
-        @test occursin("# ad_enzyme_reverse_julia = false", ad)
-        # A bare resync keeps it, and an explicit version re-pins.
-        update(dir)
-        @test read(ad_path, String) == ad
-        update(dir; ad_enzyme_reverse_julia = "1.12")
-        pinned = read(ad_path, String)
-        @test occursin("ad-enzyme-reverse:", pinned)
-        @test occursin("julia-version: '1.12'", pinned)
-        @test !occursin("# ad_enzyme_reverse_julia = false: Enzyme", pinned)
-        # A different version is honoured and kept.
-        update(dir; ad_enzyme_reverse_julia = "1.11")
-        update(dir)
-        @test occursin("julia-version: '1.11'", read(ad_path, String))
-        @test_throws ErrorException scaffold_inputs(
-            dir; ad_enzyme_reverse_julia = "1'; x"
-        )
-        @test_throws ErrorException scaffold_inputs(
-            dir; ad_enzyme_reverse_julia = "true"
-        )
-        # A hand-edited, double-quoted or bare pin is read back, not reset.
-        for lit in ("\"1.10\"", "1.10")
-            text = replace(
-                read(ad_path, String),
-                r"julia-version: '1\.11'" => "julia-version: $lit"
-            )
-            write(ad_path, text)
-            update(dir)
-            @test occursin("julia-version: '1.10'", read(ad_path, String))
-        end
-    end
-end
-
 @testitem "unregistered_sources reads only the test and root environments" begin
     using Test
     using EpiAwarePackageTools
@@ -8557,7 +8356,6 @@ end
         @test occursin("\"tag\":\"enzyme_reverse\"", pinned)
         @test !occursin("mooncake", pinned)
         @test occursin("julia-version: '1.12'", pinned)
-        @test occursin("ad_enzyme_reverse_julia = false", ad)
         @test endswith(ad, "}}\n")
         # A resync keeps one block per job, so the pin never reaches `ad`.
         update(dir)
@@ -9070,10 +8868,9 @@ end
     end
 end
 
-@testitem "push_branches sets the push trigger and survives a sync" begin
+@testitem "the push workflows run on main and dev" begin
     using Test
     using EpiAwarePackageTools
-    using EpiAwarePackageTools: update
 
     mktempdir() do dir
         write(
@@ -9083,18 +8880,11 @@ end
                 "authors = [\"Ada Lovelace\"]\n"
         )
         wf = joinpath(dir, ".github", "workflows")
-        names = ("test", "ad", "pre-commit", "document", "registrability")
         scaffold(dir)
-        for n in names
+        for n in ("test", "ad", "pre-commit", "document", "registrability")
             @test occursin(
-                "  push:\n    branches: [main]\n",
+                "  push:\n    branches: [main, dev]\n",
                 read(joinpath(wf, n * ".yaml"), String)
-            )
-        end
-        update(dir; push_branches = ["main", "dev"])
-        for n in names
-            @test occursin(
-                "branches: [main, dev]", read(joinpath(wf, n * ".yaml"), String)
             )
         end
         # The version workflows stay on `main`.
@@ -9102,33 +8892,6 @@ end
             "branches: [main]",
             read(joinpath(wf, "auto-version-increment.yaml"), String)
         )
-        # A bare resync keeps the list, and an explicit one replaces it.
-        update(dir)
-        @test occursin(
-            "branches: [main, dev]", read(joinpath(wf, "test.yaml"), String)
-        )
-        update(dir; push_branches = "main")
-        @test occursin(
-            "branches: [main]", read(joinpath(wf, "test.yaml"), String)
-        )
-        # The block form older releases wrote is read back too.
-        write(
-            joinpath(wf, "test.yaml"),
-            "on:\n  push:\n    branches:\n      - main\n      - dev\n" *
-                "  pull_request:\n"
-        )
-        @test EpiAwarePackageTools._detect_push_branches(dir) == ["main", "dev"]
-        # Comments, globs, CRLF and other `push:` keys are read, not reset.
-        write(
-            joinpath(wf, "test.yaml"),
-            "on:\r\n  push:\r\n    tags: ['v*']\r\n    branches:\r\n" *
-                "      - main\r\n      - 'release/**'  # frozen\r\n" *
-                "  pull_request:\r\n"
-        )
-        @test EpiAwarePackageTools._detect_push_branches(dir) ==
-            ["main", "release/**"]
-        @test_throws ErrorException update(dir; push_branches = ["ma in"])
-        @test_throws ErrorException update(dir; push_branches = String[])
     end
 end
 
@@ -9165,7 +8928,8 @@ end
         @test count("FiniteDifferences = \"0.12\"", synced) == 1
         update(dir)
         @test read(env, String) == synced
-        # A CRLF file with a commented header and no `[compat]` stays valid.
+        # A CRLF file with a commented header and no `[compat]` is read and
+        # written back valid.
         crlf = "[deps] # tools\r\n" *
             "Test = \"8dfed614-e22c-5e08-85e1-65c5234f0b40\"\r\n"
         write(env, crlf)
@@ -9174,7 +8938,6 @@ end
         parsed = Pkg.TOML.parsefile(env)
         @test haskey(parsed["deps"], "FiniteDifferences")
         @test parsed["compat"]["FiniteDifferences"] == "0.12"
-        @test !occursin(r"[^\r]\n", read(env, String))
         # A name only in `[weakdeps]` still gets a `[deps]` entry.
         write(
             env,
@@ -9221,8 +8984,8 @@ end
         @test read(wf, String) == synced
     end
 
-    # Lists the kit cannot rebuild faithfully stay as written, and an emptied
-    # list falls back to the floor.
+    # A list that needs no change stays as written, whatever its spacing, and
+    # an emptied list falls back to the floor.
     mktempdir() do dir
         write(joinpath(dir, "Project.toml"), proj("1.13"))
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
@@ -9236,7 +8999,7 @@ end
         end
         write(wf, with_versions("[1.12, \"1\"]"))
         update(dir)
-        @test occursin("julia_versions: '[1.12, \"1\"]'", read(wf, String))
+        @test occursin("julia_versions: '[\"1.13\", \"1\"]'", read(wf, String))
         write(wf, with_versions("[\"1.13\",\"1\"]"))
         update(dir)
         @test occursin("julia_versions: '[\"1.13\",\"1\"]'", read(wf, String))
@@ -9271,7 +9034,7 @@ end
         return dir
     end
     using EpiAwarePackageTools
-    using EpiAwarePackageTools: _add_sorted, _with_kit_source, _kit_spec
+    using EpiAwarePackageTools: _kit_spec
     using EpiAwarePackageTools: _ensure_kit_sources!, _with_kit_pin, _kit_pin
     using EpiAwarePackageTools: KIT_URL, KIT_UUID, KIT_NAME, _kit_registered
     using Pkg
@@ -9282,35 +9045,6 @@ end
     @testset "the workflow spec selects a release or a commit" begin
         @test occursin("version = \"", _kit_spec(nothing))
         @test _kit_spec(pin) == "url = \"$KIT_URL\", rev = \"$rev\""
-    end
-
-    @testset "an entry goes in sorted position, in either line ending" begin
-        text = "[deps]\nAdTypes = \"1\"\nTest = \"2\"\n\n[compat]\nx = \"1\"\n"
-        out = _add_sorted(text, "deps", "FiniteDifferences = \"3\"\n")
-        @test out ==
-            "[deps]\nAdTypes = \"1\"\nFiniteDifferences = \"3\"\n" *
-            "Test = \"2\"\n\n[compat]\nx = \"1\"\n"
-        last = _add_sorted(text, "deps", "Zed = \"3\"\n")
-        @test occursin("Test = \"2\"\nZed = \"3\"\n\n[compat]", last)
-        crlf = replace(text, "\n" => "\r\n")
-        out = _add_sorted(crlf, "deps", "FiniteDifferences = \"3\"\r\n")
-        @test !occursin(r"[^\r]\n", out)
-        @test occursin("AdTypes = \"1\"\r\nFiniteDifferences = \"3\"\r\n", out)
-        @test _add_sorted(text, "nope", "a = 1\n") == text
-    end
-
-    @testset "the kit's source line is added, replaced or created" begin
-        entry = "EpiAwarePackageTools = {url = \"u\", rev = \"r\"}"
-        bare = "[deps]\nA = \"1\"\n"
-        out = _with_kit_source(bare, entry)
-        @test endswith(out, "\n[sources]\n$entry\n")
-        table = "[sources]\nA = {path = \"..\"}\n\n[deps]\nA = \"1\"\n"
-        out = _with_kit_source(table, entry)
-        @test occursin("[sources]\nA = {path = \"..\"}\n$entry\n", out)
-        old = "[sources]\nEpiAwarePackageTools = {url = \"x\", rev = \"y\"}\n"
-        @test _with_kit_source(old, entry) == "[sources]\n$entry\n"
-        @test _with_kit_source(_with_kit_source(bare, entry), entry) ==
-            _with_kit_source(bare, entry)
     end
 
     @testset "only environments that depend on the kit are pinned" begin
@@ -9360,8 +9094,6 @@ end
                 bench = read(bench_yaml, String)
                 @test occursin("rev = \"$rev\"", bench)
                 @test !occursin("{{KIT_SPEC}}", bench)
-                # No warning about a leftover pin while the kit is unreleased.
-                @test EpiAwarePackageTools._kit_git_pin_gap(dir) === nothing
             end
         end
         mktempdir() do dir
