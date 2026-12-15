@@ -178,39 +178,24 @@ function _docstring_content(mod::Module, name::Symbol)
         # parent's meta, so look it up there — otherwise the check always
         # reports the submodule as undocumented and records a permanent
         # `@test_skip`.
-        val = try
-            getfield(mod, name)
-        catch
-            nothing
-        end
+        val = isdefined(mod, name) ? getfield(mod, name) : nothing
         if val isa Module
             mod = val
             name = nameof(val)
         end
         # A name the package defines or extends keeps its docs in the package's
-        # own metadata. A pure re-export has them only in the module that owns
-        # it, and a `const` alias of a function or type only under the name and
-        # module of what it points to, so look in each place in turn.
-        owner = try
-            Base.binding_module(mod, name)
-        catch
-            mod
-        end
-        candidates = Tuple{Module, Module, Symbol}[
-            (mod, owner, name), (owner, owner, name),
+        # own metadata. A `Binding` resolves a pure re-export to the module
+        # that owns it, and `aliasof` a `const` alias of a function or type to
+        # what it points to, so look under both, in the package's metadata and
+        # then the owner's.
+        binding = Base.Docs.Binding(mod, name)
+        places = [
+            (m, b) for b in (binding, Base.Docs.aliasof(binding))
+                for m in (mod, b.mod)
         ]
-        if val isa Union{Function, Type}
-            pm = parentmodule(val)
-            push!(candidates, (pm, pm, nameof(val)))
-        end
-        found = nothing
-        for (meta_mod, bind_mod, bind_name) in candidates
-            binding = Base.Docs.Binding(bind_mod, bind_name)
-            meta = Base.Docs.meta(meta_mod)
-            haskey(meta, binding) && (found = meta[binding]; break)
-        end
-        found === nothing && return ""
-        doc_obj = found
+        i = findfirst(p -> haskey(Base.Docs.meta(p[1]), p[2]), places)
+        i === nothing && return ""
+        doc_obj = Base.Docs.meta(places[i][1])[places[i][2]]
         if doc_obj isa Base.Docs.MultiDoc
             blocks = String[]
             for (_, docstr) in doc_obj.docs
@@ -261,8 +246,7 @@ end
 
 @doc raw"""
     test_docstring_format(mod; exported_only_examples = true,
-        require_field_docs = true, crossref_ignore = (),
-        examples_exempt = (), arg_sections_exempt = ())
+        require_field_docs = true, crossref_ignore = ())
 
 Check the docstrings of every exported and public symbol in `mod` against the
 EpiAware docstring conventions.
@@ -274,14 +258,13 @@ For each documented symbol with a meaningful docstring the checks are:
   - functions with positional arguments include an `# Arguments` section, and
     functions with keyword arguments include a `# Keyword Arguments` section
     (both skipped when `require_arg_sections = false`, for a package whose API
-    docs are reference-style rather than sectioned, and for the symbols named
-    in `arg_sections_exempt`);
+    docs are reference-style rather than sectioned);
   - exported (and public) functions include an `# Examples` section holding a
     `jldoctest` block or a plain `julia` block (skipped when
     `exported_only_examples` is `false`, which requires examples of every
     function instead; set `require_examples = false` to drop the requirement
     entirely, e.g. for a tooling package whose helpers need external fixtures to
-    exemplify, or list the exempt symbols in `examples_exempt`). An `@example`
+    exemplify). An `@example`
     block is flagged, because Documenter never expands
     one inside a docstring, so it would render as literal text and never run.
     Prefer `jldoctest`, which [`test_doctest`](@ref) runs;
@@ -290,15 +273,6 @@ For each documented symbol with a meaningful docstring the checks are:
   - `[`name`](@ref)` cross-references resolve to another exported/public symbol;
     names in `crossref_ignore` (a tuple of `Symbol`s for upstream names a
     package legitimately links to, e.g. `:pdf`, `:cdf`) are allowed.
-
-`examples_exempt` and `arg_sections_exempt` are tuples of `Symbol`s, strings
-or `Regex`es. A symbol they name (or whose name a `Regex` matches) is exempt
-from that one requirement while every other symbol is still held to it, so a
-package can enforce the check except for a named family:
-
-```julia
-test_docstring_format(MyPackage; examples_exempt = (:internal_hook, r"^_?plot"))
-```
 
 Symbols without a docstring are skipped here by default (leave existence to
 Aqua's `undocumented_names` check). `require_docstrings = true` makes each such
@@ -313,7 +287,6 @@ function test_docstring_format(
         mod::Module; exported_only_examples::Bool = true,
         require_field_docs::Bool = true, require_arg_sections::Bool = true,
         require_examples::Bool = true, crossref_ignore::Tuple = (),
-        examples_exempt = (), arg_sections_exempt = (),
         require_docstrings::Bool = false
     )
     syms = names(mod)
@@ -332,27 +305,13 @@ function test_docstring_format(
             for name in funcs
                 _check_func_docstring(
                     mod, name; exported_only_examples, require_docstrings,
-                    require_arg_sections = require_arg_sections &&
-                        !_name_exempt(name, arg_sections_exempt),
-                    require_examples = require_examples &&
-                        !_name_exempt(name, examples_exempt)
+                    require_arg_sections, require_examples
                 )
             end
         end
         @testset "cross-references" begin
             _check_crossrefs(mod, vcat(types, funcs), ignore)
         end
-    end
-end
-
-# Whether `name` matches an exemption list: each entry a `Symbol` or `String`
-# naming one symbol, or a `Regex` matched against the name, so a package can
-# enforce a requirement except for a named family.
-function _name_exempt(name::Symbol, exempt)
-    exempt isa Union{Tuple, AbstractVector} || (exempt = (exempt,))
-    text = String(name)
-    return any(exempt) do e
-        e isa Regex ? occursin(e, text) : text == String(e)
     end
 end
 

@@ -143,13 +143,6 @@
                 wrong, "ForwardDiff"; check_reference = false
             )
         ) == 2
-        # The transition switch downgrades only the missing reason.
-        @test failures(
-            () -> test_working_backend(
-                wrong, "ForwardDiff"; check_reference = false,
-                require_reasons = false
-            )
-        ) == 0
         # With a reason, the suite passes and the open failure is reported.
         reasoned = merge(
             wrong,
@@ -203,45 +196,6 @@
         # A registry that names its loadable backends accepts them.
         named = merge(gone, (backend_names = () -> ["ForwardDiff", "Nope"],))
         @test failures(() -> test_ad_broken_reasons(named)) == 2
-        # A workflow pin on Enzyme reverse is reported as an open failure.
-        mktempdir() do repo
-            wf = joinpath(repo, ".github", "workflows")
-            mkpath(wf)
-            mkpath(joinpath(repo, "test", "ad"))
-            write(
-                joinpath(wf, "ad.yaml"),
-                "jobs:\n  ad:\n    uses: x\n\n  ad-enzyme-reverse:\n" *
-                    "    with:\n      julia-version: '1.12'\n"
-            )
-            sub = joinpath(repo, "test", "ad")
-            pbuf = IOBuffer()
-            @test EpiAwarePackageTools.report_ad_open_failures(
-                reg, "Enzyme reverse"; io = pbuf, start = sub
-            ) == 1
-            @test occursin("pinned to 1.12 in ad.yaml", String(take!(pbuf)))
-            # Double-quoted and bare pins are read as well.
-            for lit in ("\"1.11\"", "1.11")
-                write(
-                    joinpath(wf, "ad.yaml"),
-                    "jobs:\n  ad-enzyme-reverse:\n    with:\n" *
-                        "      julia-version: $lit\n"
-                )
-                @test EpiAwarePackageTools._workflow_enzyme_pin(sub) == "1.11"
-            end
-            write(
-                joinpath(wf, "ad.yaml"),
-                "jobs:\n  ad:\n    uses: x\n\n  ad-enzyme-reverse:\n" *
-                    "    with:\n      julia-version: '1.12'\n"
-            )
-            # Other backends, and a package with no pin, report nothing.
-            @test EpiAwarePackageTools.report_ad_open_failures(
-                reg, "ForwardDiff"; io = pbuf, start = sub
-            ) == 0
-            write(joinpath(wf, "ad.yaml"), "jobs:\n  ad:\n    uses: x\n")
-            @test EpiAwarePackageTools.report_ad_open_failures(
-                reg, "Enzyme reverse"; io = pbuf, start = sub
-            ) == 0
-        end
         # A plain registry has none, and reports none.
         @test EpiAwarePackageTools.report_ad_open_failures(
             reg, "ForwardDiff"; io = buf
@@ -311,8 +265,7 @@
             backends = reg.backends,
         )
         @test failures(() -> test_reference_gradients(bad)) == 1
-        # Opt out by name, by the registry (with a reason), or by size.
-        test_reference_gradients(bad; skip = ("wrong_ref",))
+        # Opt out by the registry (with a reason), or by size.
         test_reference_gradients(bad; max_dim = 1)
         test_reference_gradients(
             merge(
@@ -348,32 +301,6 @@
                 merge(reg, (reference_skip_scenarios = () -> ["centred"],))
             )
         ) == 1
-        # A noisy scenario gets its own tolerance rather than a skip; the
-        # reason is required, and it is not an open failure.
-        loose = DIT.Scenario{:gradient, :out}(
-            x -> sum(abs2, x), θ; name = "noisy", res1 = [2.0 + 1.0e-3, 4.0]
-        )
-        noisy = (
-            scenarios = (; with_reference = true) -> [loose],
-            backends = reg.backends,
-        )
-        @test failures(() -> test_reference_gradients(noisy)) == 1
-        tolerant = merge(
-            noisy,
-            (
-                reference_tolerances = () -> Dict(
-                    "noisy" => (; rtol = 1.0e-2, reason = "adaptive solve"),
-                ),
-            )
-        )
-        @test failures(() -> test_reference_gradients(tolerant)) == 0
-        @test isempty(EpiAwarePackageTools.ad_open_failures(tolerant))
-        @test failures(() -> test_ad_broken_reasons(tolerant)) == 0
-        reasonless = merge(
-            noisy,
-            (reference_tolerances = () -> Dict("noisy" => (; rtol = 1.0e-2)),)
-        )
-        @test failures(() -> test_ad_broken_reasons(reasonless)) == 1
     end
 
     @testset "ad_backend_support_table renders declarations" begin

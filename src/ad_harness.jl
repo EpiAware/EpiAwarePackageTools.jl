@@ -52,10 +52,6 @@ as "none". Define them only when a package actually has such scenarios.
     name to the reason its ForwardDiff reference is not cross-checked against
     finite differences, for a non-smooth scenario. It is an open failure and is
     reported with the others. Default: empty.
-  - `reference_tolerances(reg)` (optional) returning a `Dict` from scenario
-    name to `(; rtol, atol, reason)`, a looser finite-difference tolerance for
-    a scenario whose finite differences are merely noisy (an adaptive ODE solve,
-    a quadrature). Prefer it to a skip. The `reason` is required. Default: none.
   - `reference_function_overrides(reg)` (optional) returning a `Dict` from
     scenario name to a function with the same signature as the scenario's own
     `f`, which the finite-difference reference differentiates instead. It is for
@@ -326,10 +322,6 @@ function _reference_function_overrides(reg)
     return _has_accessor(reg, :reference_function_overrides) ?
         reg.reference_function_overrides() : Dict{String, Function}()
 end
-function _reference_tolerances(reg)
-    return _has_accessor(reg, :reference_tolerances) ?
-        reg.reference_tolerances() : Dict{String, NamedTuple}()
-end
 
 # The scenario names in an entry collection: the keys of a `Dict` (name =>
 # reason), or the items of a plain collection of names.
@@ -426,21 +418,6 @@ function check_broken(
     return nothing
 end
 
-# The registry bookkeeping check behind `test_working_backend`, or a warning
-# when the transition switch turns the requirement off.
-function _check_broken_reasons(reg, require_reasons::Bool)
-    if require_reasons
-        test_ad_broken_reasons(reg; check_names = false)
-    else
-        @warn(
-            "AD broken entries are not required to state a cause " *
-                "(require_reasons = false); this is a one-release " *
-                "transition switch"
-        )
-    end
-    return nothing
-end
-
 # This shard's scenarios for backend `name`, split into the ones expected to
 # pass and the ones the registry declares broken. Declared skips are dropped.
 # The shard is dealt from the full list so every shard sees the same order.
@@ -488,8 +465,7 @@ registry's `scenarios` call, e.g. a package's own scenario-group selector
 function test_working_backend(
         reg, name::AbstractString;
         rtol = nothing, atol = nothing, scenario_intact::Bool = false,
-        scenario_kwargs = (;), check_reference::Bool = true,
-        require_reasons::Bool = true
+        scenario_kwargs = (;), check_reference::Bool = true
     )
     DIT = _require_pkg(
         "a82114a7-5aa3-49a8-9643-716bb13727a3",
@@ -503,7 +479,7 @@ function test_working_backend(
     # The bookkeeping checks are about the registry, not the shard, so one
     # shard runs them and each registry and backend reports once.
     first_shard = _ad_shard()[1] == 1
-    first_shard && _check_broken_reasons(reg, require_reasons)
+    first_shard && test_ad_broken_reasons(reg; check_names = false)
     ok, broken_scens = _split_shard_scenarios(reg, name, all_scenarios)
     Base.invokelatest(
         DIT.test_differentiation,
@@ -593,32 +569,13 @@ end
 
 Print backend `name`'s open failures, one line each with its cause, and append
 them to the GitHub Actions job summary when `GITHUB_STEP_SUMMARY` is set, so a
-gap is visible in the CI output rather than only as a broken-test count. An
-Enzyme reverse backend that the workflow pins to an older Julia reports that pin
-too (read from `ad.yaml` at or above `start`), so the pin cannot hide anything.
+gap is visible in the CI output rather than only as a broken-test count.
 Does nothing when the backend has none. Returns the number of open failures.
 """
 function report_ad_open_failures(
-        reg, name::AbstractString; io::IO = stderr,
-        start::AbstractString = pwd()
+        reg, name::AbstractString; io::IO = stderr
     )
     fails = collect(ad_open_failures(reg, name))
-    # A backend held on an older Julia by the workflow is a gap that must show.
-    is_enzyme_reverse = occursin(r"(?i)enzyme.*reverse", name)
-    pin = is_enzyme_reverse ? _workflow_enzyme_pin(start) : nothing
-    if pin !== nothing
-        push!(
-            fails,
-            (;
-                backend = String(name), scenario = "(all scenarios)",
-                kind = :julia_pin,
-                reason = "$name is not run on the newest Julia: pinned to " *
-                    "$pin in ad.yaml. Set `ad_enzyme_reverse_julia = false` " *
-                    "once the package marks what Enzyme should not trace " *
-                    "as inactive.",
-            )
-        )
-    end
     isempty(fails) && return 0
     println(io, "AD open failures on ", name, ": ", length(fails))
     for f in fails
@@ -645,25 +602,6 @@ function report_ad_open_failures(
         end
     end
     return length(fails)
-end
-
-# The Julia the managed `ad.yaml` pins its Enzyme reverse job to, read from the
-# nearest `.github/workflows/ad.yaml` at or above `start`; `nothing` when there
-# is none, or the package runs Enzyme reverse unpinned.
-function _workflow_enzyme_pin(start::AbstractString)
-    dir = abspath(start)
-    while true
-        f = joinpath(dir, ".github", "workflows", "ad.yaml")
-        if isfile(f)
-            text = read(f, String)
-            m = match(_ENZYME_PIN_RE, text)
-            return m === nothing ? nothing : String(something(m.captures[1]))
-        end
-        parent = dirname(dir)
-        parent == dir && return nothing
-        dir = parent
-    end
-    return
 end
 
 # A table cell: pipes escaped and line breaks folded, so a reason cannot break
@@ -693,14 +631,10 @@ function test_ad_broken_reasons(
         reg; scenario_kwargs = (;), check_names::Bool = true
     )
     fails = ad_open_failures(reg)
-    tolerances = _reference_tolerances(reg)
     overrides = _reference_function_overrides(reg)
     return @testset "AD broken entries state their cause" begin
         for f in fails
             @test !isempty(strip(f.reason))
-        end
-        for (n, t) in tolerances
-            @test hasproperty(t, :reason) && !isempty(strip(string(t.reason)))
         end
         if check_names
             scens = Set(
@@ -762,7 +696,7 @@ end
 
 @doc raw"""
     test_reference_gradients(reg; max_dim = 20, rtol = 1e-4, atol = 1e-6,
-        skip = (), scenario_kwargs = (;))
+        scenario_kwargs = (;))
 
 Cross-check each scenario's ForwardDiff reference gradient against finite
 differences, taken with DifferentiationInterface's `AutoFiniteDifferences`
@@ -775,8 +709,8 @@ whose input has at most `max_dim` entries, since finite differences cost
 about `4 * length(x)` evaluations each. `rtol` is loose (`1e-4`), as a
 scenario with noise or a solver tolerance cannot match finite differences more
 closely. A non-smooth scenario, where
-finite differences are meaningless, is opted out in `skip` (scenario names) or
-by the registry's `reference_skip_scenarios()`, with the reason in the latter.
+finite differences are meaningless, is opted out by the registry's
+`reference_skip_scenarios()`, with the reason.
 A scenario that holds part of its computation out of differentiation names the
 function to difference instead in `reference_function_overrides()`.
 [`test_working_backend`](@ref) runs this on the ForwardDiff entry; pass
@@ -784,12 +718,9 @@ function to difference instead in `reference_function_overrides()`.
 """
 function test_reference_gradients(
         reg; max_dim::Integer = 20, rtol = 1.0e-4, atol = 1.0e-6,
-        skip = (), scenario_kwargs = (;)
+        scenario_kwargs = (;)
     )
-    skipped = union(
-        Set{String}(String.(skip)), _entry_names(_reference_skip(reg))
-    )
-    tolerances = _reference_tolerances(reg)
+    skipped = _entry_names(_reference_skip(reg))
     overrides = _reference_function_overrides(reg)
     scens = _scenarios(
         reg; with_reference = true, scenario_kwargs = scenario_kwargs
@@ -814,13 +745,7 @@ function test_reference_gradients(
                     # Single precision cannot hold `1e-4` against differences.
                     single = eltype(s.x) <: Union{Float16, Float32}
                     tol = single ? max(rtol, 1.0e-2) : rtol
-                    # A scenario with noisy finite differences has its own
-                    # tolerance, with the reason in the registry.
-                    own = get(tolerances, String(s.name), (;))
-                    @test isapprox(
-                        s.res1, fd; rtol = get(own, :rtol, tol),
-                        atol = get(own, :atol, atol)
-                    )
+                    @test isapprox(s.res1, fd; rtol = tol, atol = atol)
                 end
             end
         end
