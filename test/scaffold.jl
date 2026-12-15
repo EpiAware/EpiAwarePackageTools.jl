@@ -9379,6 +9379,17 @@ end
         end
     end
 
+    @testset "a kit added by URL is pinned from Pkg's record of it" begin
+        using EpiAwarePackageTools: _installed_pin
+        info = (; git_revision = rev, git_source = KIT_URL)
+        @test _installed_pin(info) == (; url = KIT_URL, rev = rev)
+        @test _installed_pin(nothing) === nothing
+        no_rev = (; git_revision = nothing, git_source = KIT_URL)
+        @test _installed_pin(no_rev) === nothing
+        no_url = (; git_revision = rev, git_source = nothing)
+        @test _installed_pin(no_url) === nothing
+    end
+
     @testset "a registry lookup answers true or false without throwing" begin
         @test _kit_registered() isa Bool
         @test (_kit_pin() === nothing) || haskey(_kit_pin(), :rev)

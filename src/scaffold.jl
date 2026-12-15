@@ -972,7 +972,18 @@ function _kit_pin()
     _KIT_PIN_OVERRIDE[] === :detect || return _KIT_PIN_OVERRIDE[]
     _kit_registered() && return nothing
     rev = _kit_checkout_rev()
-    return rev === nothing ? nothing : (; url = KIT_URL, rev = rev)
+    rev === nothing || return (; url = KIT_URL, rev = rev)
+    return _installed_pin(get(Pkg.dependencies(), Base.UUID(KIT_UUID), nothing))
+end
+
+# The `(; url, rev)` of a kit added with `Pkg.add(url; rev)`, read from Pkg's
+# record of it (a `PackageInfo`), or `nothing` for any other install. Such a
+# copy has no `.git` directory, so `_kit_checkout_rev` cannot see its commit.
+function _installed_pin(info)
+    info === nothing && return nothing
+    (info.git_revision === nothing || info.git_source === nothing) &&
+        return nothing
+    return (; url = String(info.git_source), rev = String(info.git_revision))
 end
 
 # Run `f` with the kit pin fixed to `pin` (`nothing` for a registered kit).
