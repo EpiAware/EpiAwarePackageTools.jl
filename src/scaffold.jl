@@ -2904,28 +2904,33 @@ const _AD_ENZYME_REVERSE_JULIA = "1.12"
 # repository that integrates through another branch, such as `dev`, lists it.
 const _DEFAULT_PUSH_BRANCHES = ["main"]
 
+# The start of the `push:` trigger in `test.yaml` up to its `branches:` key.
+# Other `push:` keys may sit before it.
+const _PUSH_HEAD = "(?m)^  push:\\n(?:    (?!branches:)[^\\n]*\\n)*?    branches:"
+
+# The raw branch tokens of the push trigger, in flow form (`[a, b]`) or in the
+# block form older releases wrote (one `- name` line per branch), or `nothing`.
+function _push_branch_tokens(text::AbstractString)
+    flow = match(Regex(_PUSH_HEAD * " *\\[([^\\]\\n]*)\\]"), text)
+    flow === nothing || return split(_captured(flow, 1), ',')
+    block = match(Regex(_PUSH_HEAD * "[ \\t]*\\n((?:      - .*\\n)+)"), text)
+    return block === nothing ? nothing : split(_captured(block, 1), '\n')
+end
+
+# A branch name without its list dash, trailing comment or quotes.
+function _branch_name(token::AbstractString)
+    bare = replace(token, r"^\s*-\s*" => "", r"\s+#.*$" => "")
+    return String(strip(strip(bare), ['\'', '"']))
+end
+
 # The branches the target's committed `test.yaml` runs on push, or `nothing`.
 # Read back so a bare `update` keeps a package's integration branches.
 function _detect_push_branches(target_dir::AbstractString)
     f = joinpath(target_dir, ".github", "workflows", "test.yaml")
     isfile(f) || return nothing
-    text = replace(read(f, String), "\r\n" => "\n")
-    # Other `push:` keys may sit before `branches:`; both forms are read.
-    head = r"(?m)^  push:\n(?:    (?!branches:)[^\n]*\n)*?    branches:"
-    m = match(Regex(head.pattern * raw" *\[([^\]\n]*)\]"), text)
-    raw = if m !== nothing
-        split(something(m.captures[1]), ',')
-    else
-        # The block form older releases wrote: one `- name` line per branch.
-        b = match(Regex(head.pattern * raw"[ \t]*\n((?:      - .*\n)+)"), text)
-        b === nothing && return nothing
-        split(something(b.captures[1]), '\n')
-    end
-    names = String[
-        strip(strip(replace(x, r"^\s*-\s*" => "", r"\s+#.*$" => "")), ['\'', '"'])
-            for x in raw
-    ]
-    filter!(!isempty, names)
+    tokens = _push_branch_tokens(replace(read(f, String), "\r\n" => "\n"))
+    tokens === nothing && return nothing
+    names = filter(!isempty, _branch_name.(tokens))
     return isempty(names) ? nothing : names
 end
 
@@ -5787,35 +5792,33 @@ const _FD_PKG = ("FiniteDifferences", "26cc04aa-876d-5657-8c51-4c34ba976000", "0
 # Add `FiniteDifferences` to an existing `test/ad/Project.toml` that lacks it,
 # so a package seeded before the reference check used it gets the dependency on
 # its next sync. Returns the relative paths rewritten.
+# `text` with `entry` added on the line after the `[section]` header. A comment
+# on the header line stays where it is.
+function _add_after_header(text::AbstractString, section::AbstractString, entry::AbstractString)
+    header = Regex("(?m)^\\[" * section * "\\][ \\t]*(?:#[^\\r\\n]*)?\\r?\\n")
+    return replace(text, header => h -> h * entry; count = 1)
+end
+
 function _ensure_ad_env_deps!(target_dir::AbstractString)
     rel = "test/ad/Project.toml"
     path = _dest_path(target_dir, rel)
     isfile(path) || return String[]
     text = read(path, String)
-    name, uuid, bound = _FD_PKG
     parsed = try
         Pkg.TOML.parse(text)
     catch
         return String[]
     end
-    haskey(get(parsed, "deps", Dict{String, Any}()), name) && return String[]
     haskey(parsed, "deps") || return String[]
-    # Keep the file's own line ending.
-    nl = occursin("\r\n", text) ? "\r\n" : "\n"
-    text = replace(
-        text, r"(?m)^\[deps\][ \t]*(?:#[^\r\n]*)?\r?\n" => function (m)
-            return string(m, name, " = \"", uuid, "\"", nl)
-        end; count = 1
-    )
-    compat_line = string(name, " = \"", bound, "\"", nl)
-    if haskey(parsed, "compat")
-        text = replace(
-            text, r"(?m)^\[compat\][ \t]*(?:#[^\r\n]*)?\r?\n" => function (m)
-                return string(m, compat_line)
-            end; count = 1
-        )
+    name, uuid, bound = _FD_PKG
+    haskey(parsed["deps"], name) && return String[]
+    nl = occursin("\r\n", text) ? "\r\n" : "\n"  # the file's own line ending
+    text = _add_after_header(text, "deps", string(name, " = \"", uuid, "\"", nl))
+    compat = string(name, " = \"", bound, "\"", nl)
+    text = if haskey(parsed, "compat")
+        _add_after_header(text, "compat", compat)
     else
-        text = string(rstrip(text), nl, nl, "[compat]", nl, compat_line)
+        string(rstrip(text), nl, nl, "[compat]", nl, compat)
     end
     write(path, text)
     return [rel]
@@ -5874,55 +5877,64 @@ function _raise_workflow_julia_versions!(target_dir::AbstractString)
     )
 end
 
+# Group `i` of a regex match that is known to have taken part in it.
+_captured(m::RegexMatch, i::Integer) = String(something(m.captures[i]))
+
+# A matrix line (`julia_versions: '["1.12", "1"]'`) and a single-version line
+# (`julia_version: '1.12'`) of a workflow caller.
+const _MATRIX_LINE = r"(?m)^[ \t]*julia_versions:[ \t]*'\[[^\]\n]*\]'"
+const _VERSION_LINE = r"(?m)^[ \t]*julia_version:[ \t]*'\d+\.\d+'"
+
+# The version a workflow entry names as `X.Y`, or `nothing` for any other entry
+# (`"1"`, `"lts"`, `"pre"`, `"1.12.7"`).
+function _minor_version(entry::AbstractString)
+    m = match(r"^(\d+)\.(\d+)$", entry)
+    m === nothing && return nothing
+    return VersionNumber(parse(Int, _captured(m, 1)), parse(Int, _captured(m, 2)))
+end
+
+_minor_text(v::VersionNumber) = string(v.major, ".", v.minor)
+
+# `entries` with each `X.Y` below `lowest` raised to it, `lts` dropped once it is
+# out of range and repeats removed. Never empty.
+function _raised_entries(entries, lowest::VersionNumber)
+    raised = String[]
+    for entry in entries
+        entry == "lts" && lowest > v"1.10" && continue
+        v = _minor_version(entry)
+        text = v !== nothing && v < lowest ? _minor_text(lowest) : entry
+        text in raised || push!(raised, text)
+    end
+    return isempty(raised) ? [_minor_text(lowest)] : raised
+end
+
+# A matrix line with its entries raised. A line the kit cannot rebuild from its
+# quoted entries (an unquoted token) or that needs no change is left as written.
+function _raise_matrix_line(line::AbstractString, lowest::VersionNumber)
+    m = match(r"^([ \t]*julia_versions:[ \t]*')\[([^\]\n]*)\]'$", line)::RegexMatch
+    entries = [_captured(x, 1) for x in eachmatch(r"\"([^\"]*)\"", _captured(m, 2))]
+    length(split(_captured(m, 2), ',')) == length(entries) || return String(line)
+    raised = _raised_entries(entries, lowest)
+    raised == entries && return String(line)
+    return string(_captured(m, 1), "[", join(("\"" * e * "\"" for e in raised), ", "), "]'")
+end
+
+# A single-version line, raised to `lowest` when it sits below it.
+function _raise_version_line(line::AbstractString, lowest::VersionNumber)
+    m = match(r"^(.*')(\d+\.\d+)'$", line)::RegexMatch
+    v = _minor_version(_captured(m, 2))
+    return v < lowest ? string(_captured(m, 1), _minor_text(lowest), "'") : String(line)
+end
+
 function _raise_workflow_file_versions!(target_dir::AbstractString, rel::AbstractString)
     path = _dest_path(target_dir, rel)
-    isfile(path) || return String[]
     lowest = _target_julia_compat_lowest(target_dir)
-    lowest === nothing && return String[]
-    floor_text = string(lowest.major, ".", lowest.minor)
-    below(v) = (
-        m = match(r"^(\d+)\.(\d+)$", v);
-        m !== nothing && VersionNumber(
-            parse(Int, something(m.captures[1])), parse(Int, something(m.captures[2]))
-        ) < lowest
-    )
-    text = read(path, String)
-    text = replace(
-        text, r"(?m)^([ \t]*julia_versions:[ \t]*')(\[[^\]\n]*\])(')" => function (m)
-            mm = match(r"^([ \t]*julia_versions:[ \t]*')(\[[^\]\n]*\])(')$", m)
-            inner = String(something(mm.captures[2]))
-            entries = [
-                String(something(x.captures[1]))
-                    for x in eachmatch(r"\"([^\"]*)\"", inner)
-            ]
-            # A list with an unquoted token is the package's own shape: leave
-            # it rather than rebuild it from the quoted entries alone.
-            length(split(strip(inner, ['[', ']']), ',')) == length(entries) ||
-                return String(m)
-            raised = String[]
-            for e in entries
-                e == "lts" && lowest > v"1.10" && continue
-                v = below(e) ? floor_text : e
-                v in raised || push!(raised, v)
-            end
-            isempty(raised) && push!(raised, floor_text)
-            # Untouched entries leave the line as written, whatever its spacing.
-            raised == entries && return String(m)
-            return string(
-                mm.captures[1], "[", join(("\"" * e * "\"" for e in raised), ", "), "]",
-                mm.captures[3]
-            )
-        end
-    )
-    text = replace(
-        text, r"(?m)^([ \t]*julia_version:[ \t]*')(\d+\.\d+)(')" => function (m)
-            mm = match(r"^([ \t]*julia_version:[ \t]*')(\d+\.\d+)(')$", m)
-            v = String(something(mm.captures[2]))
-            return string(mm.captures[1], below(v) ? floor_text : v, mm.captures[3])
-        end
-    )
-    text == read(path, String) && return String[]
-    write(path, text)
+    (isfile(path) && lowest !== nothing) || return String[]
+    old = read(path, String)
+    new = replace(old, _MATRIX_LINE => line -> _raise_matrix_line(line, lowest))
+    new = replace(new, _VERSION_LINE => line -> _raise_version_line(line, lowest))
+    new == old && return String[]
+    write(path, new)
     return [rel]
 end
 
@@ -5952,6 +5964,74 @@ function _follow_enzyme_pin!(target_dir::AbstractString, ad::Bool)
         push!(changed, rel)
     end
     return changed
+end
+
+# --- warnings for a package that pins unregistered dependencies ---------------
+
+const _DOWNGRADE_SKIPPED_WARNING = string(
+    "downgrade-compat is not written for a package that pins an ",
+    "unregistered dependency by git `[sources]`: the ",
+    "minimum-version resolve ignores `[sources]`, so it cannot ",
+    "resolve a dependency only available at a pinned commit. ",
+    "The job returns once the pins are replaced by registered ",
+    "releases."
+)
+
+# A package's `[compat] julia` is package-owned, and the managed standard no
+# longer needs 1.11 of its own accord, so this fires only for a package that
+# declared `unregistered_sources`, where the pins it depends on really are
+# ignored below the floor. Better said here than discovered as an LTS job
+# quietly resolving a registry instead of the pin.
+function _compat_floor_warnings(target_dir::AbstractString)
+    proj_path = joinpath(target_dir, "Project.toml")
+    isfile(proj_path) || return String[]
+    m = match(r"(?m)^julia\s*=\s*\"([^\"]*)\"", read(proj_path, String))
+    m === nothing && return String[]
+    below = _julia_compat_below_floor(_captured(m, 1))
+    below === nothing && return String[]
+    return [
+        string(
+            "Project.toml claims julia = \"", _captured(m, 1), "\", which admits ", below,
+            ", but this package declares unregistered_sources and ",
+            "so needs ", _JULIA_FLOOR, ": `[sources]` is silently ",
+            "ignored before 1.11, so those pins resolve from a ",
+            "registry instead. Set julia = \"", _JULIA_COMPAT, "\"."
+        ),
+    ]
+end
+
+# A package may pick its own Julia matrix and the kit does not overwrite it, but
+# under `unregistered_sources` a leg below the floor ignores the pins the
+# package depends on. Scanned across every managed caller, not just `test.yaml`,
+# so a future workflow naming its own version stays covered too.
+function _workflow_leg_warnings(target_dir::AbstractString)
+    wf_dir = joinpath(target_dir, ".github", "workflows")
+    isdir(wf_dir) || return String[]
+    warnings = String[]
+    for f in sort(readdir(wf_dir))
+        endswith(f, ".yaml") || endswith(f, ".yml") || continue
+        legs = _julia_versions_below_floor(read(joinpath(wf_dir, f), String))
+        isempty(legs) && continue
+        push!(
+            warnings,
+            string(
+                ".github/workflows/", f, " tests Julia ",
+                join(legs, ", "), ", below the ", _JULIA_FLOOR,
+                " this package's unregistered `[sources]` pins need: ",
+                "`[sources]` is ignored there, so that leg resolves them ",
+                "from a registry and tests something stale while ",
+                "appearing to test this one. Drop it."
+            )
+        )
+    end
+    return warnings
+end
+
+function _unregistered_sources_warnings(target_dir::AbstractString, downgrade_compat::Bool)
+    warnings = downgrade_compat ? [_DOWNGRADE_SKIPPED_WARNING] : String[]
+    append!(warnings, _compat_floor_warnings(target_dir))
+    append!(warnings, _workflow_leg_warnings(target_dir))
+    return warnings
 end
 
 # --- managed .gitignore block (package additions preserved) -----------------
@@ -7243,68 +7323,11 @@ function _apply(
         )
         rel in updated || rel in created || push!(updated, rel)
     end
-    # A package's `[compat] julia` is package-owned, and the managed standard
-    # no longer needs 1.11 of its own accord — so this fires only for a
-    # package that declared `unregistered_sources`, where the pins it depends
-    # on really are ignored below the floor. Better said here than discovered
-    # as an LTS job quietly resolving a registry instead of the pin.
-    proj_path = joinpath(target_dir, "Project.toml")
-    if downgrade_compat && unregistered_sources
-        push!(
-            warnings,
-            string(
-                "downgrade-compat is not written for a package that pins an ",
-                "unregistered dependency by git `[sources]`: the ",
-                "minimum-version resolve ignores `[sources]`, so it cannot ",
-                "resolve a dependency only available at a pinned commit. ",
-                "The job returns once the pins are replaced by registered ",
-                "releases."
-            )
-        )
-    end
-    if unregistered_sources && isfile(proj_path)
-        m = match(r"(?m)^julia\s*=\s*\"([^\"]*)\"", read(proj_path, String))
-        if m !== nothing
-            below = _julia_compat_below_floor(String(something(m.captures[1])))
-            if below !== nothing
-                push!(
-                    warnings,
-                    string(
-                        "Project.toml claims julia = \"",
-                        something(m.captures[1]), "\", which admits ", below,
-                        ", but this package declares unregistered_sources and ",
-                        "so needs ", _JULIA_FLOOR, ": `[sources]` is silently ",
-                        "ignored before 1.11, so those pins resolve from a ",
-                        "registry instead. Set julia = \"",
-                        _JULIA_COMPAT, "\"."
-                    )
-                )
-            end
-        end
-    end
-    # A package may pick its own Julia matrix and the kit does not
-    # overwrite it, but under `unregistered_sources` a leg below the floor
-    # ignores the pins the package depends on. Scanned across every managed
-    # caller, not just `test.yaml`, so a future workflow naming its own
-    # version stays covered too.
-    wf_dir = joinpath(target_dir, ".github", "workflows")
-    if unregistered_sources && isdir(wf_dir)
-        for f in sort(readdir(wf_dir))
-            endswith(f, ".yaml") || endswith(f, ".yml") || continue
-            legs = _julia_versions_below_floor(read(joinpath(wf_dir, f), String))
-            isempty(legs) || push!(
-                warnings,
-                string(
-                    ".github/workflows/", f, " tests Julia ",
-                    join(legs, ", "), ", below the ", _JULIA_FLOOR,
-                    " this package's unregistered `[sources]` pins need: ",
-                    "`[sources]` is ignored there, so that leg resolves them ",
-                    "from a registry and tests something stale while ",
-                    "appearing to test this one. Drop it."
-                )
-            )
-        end
-    end
+    # What a package that declared `unregistered_sources` should know: pins that
+    # the downgrade job and any Julia leg below the floor cannot honour.
+    unregistered_sources && append!(
+        warnings, _unregistered_sources_warnings(target_dir, downgrade_compat)
+    )
     # A leftover git `[sources]` pin on the kit itself, now that the kit is
     # registered. The managed jet env is already fixed by the loop
     # above, so anything left is package-owned and only the package can drop it.
