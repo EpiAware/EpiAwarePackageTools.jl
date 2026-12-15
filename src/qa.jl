@@ -199,7 +199,9 @@ function _docstring_content(mod::Module, name::Symbol)
         candidates = Tuple{Module, Module, Symbol}[
             (mod, owner, name), (owner, owner, name),
         ]
-        if val isa Union{Function, Type}
+        # `parentmodule` has no method for a `Union` (a `const X = Union{...}`
+        # alias), whose docstring is already in the package's own metadata.
+        if val isa Union{Function, DataType, UnionAll}
             pm = parentmodule(val)
             push!(candidates, (pm, pm, nameof(val)))
         end
