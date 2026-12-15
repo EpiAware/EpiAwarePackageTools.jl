@@ -4249,21 +4249,18 @@ end
     end
 
     if !Sys.iswindows()
-        @testset "a signalled tutorial is rerun plainly, output reported" begin
+        @testset "a signalled tutorial reports the signal and its output" begin
             mktempdir() do dir
                 docs_dir = joinpath(dir, "docs")
                 tutorials_dir = joinpath(docs_dir, "src", "tutorials")
                 mkpath(tutorials_dir)
-                # The Literate runner buffers everything, so it shows nothing
-                # of the crash; the plain run shows the cell that died.
                 runner = joinpath(docs_dir, "runner.jl")
-                write(runner, "ccall(:raise, Cint, (Cint,), 9)\n")
                 write(
-                    joinpath(tutorials_dir, "crashy.jl"),
-                    "println(\"cell one ok\")\n" *
-                        "println(\"entering cell two\")\n" *
+                    runner,
+                    "println(\"entering cell two\")\n" *
                         "ccall(:raise, Cint, (Cint,), 9)\n"
                 )
+                write(joinpath(tutorials_dir, "crashy.jl"), "nothing\n")
                 err = try
                     DB._run_heavy_tutorials_serially(
                         jl, runner, docs_dir, tutorials_dir, ["crashy.jl"],
