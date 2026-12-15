@@ -2604,29 +2604,17 @@ function _emit(
     # A previous sync from a read-only depot may have left `to` unwritable, so
     # restore the write bit before rewriting it.
     _make_writable(to)
-    if substitute
-        content = _substitute(read(from, String), inputs, from)
-        content = _preserve_reusable_refs(content, to; freshener = freshener)
-        content = _preserve_action_pins(content, to)
-        content = _preserve_caller_with_inputs(content, to)
-        content = _preserve_downstreams(content, to)
-        content = _preserve_compat(content, to)
-        content = _preserve_env_extras(content, to)
-        content = _preserve_local_blocks(content, to)
-        write(to, content)
-    elseif endswith(to, ".yaml") || endswith(to, ".yml")
-        # A verbatim workflow still keeps its Dependabot-bumped action pins.
-        write(
-            to,
-            _preserve_local_blocks(
-                _preserve_action_pins(read(from, String), to), to
-            )
-        )
-    elseif isfile(to) && occursin(_LOCAL_BLOCK_START, read(to, String))
-        write(to, _preserve_local_blocks(read(from, String), to))
-    else
-        cp(from, to; force = true)
-    end
+    content = read(from, String)
+    substitute && (content = _substitute(content, inputs, from))
+    # Each pass leaves content it does not apply to alone.
+    content = _preserve_reusable_refs(content, to; freshener = freshener)
+    content = _preserve_action_pins(content, to)
+    content = _preserve_caller_with_inputs(content, to)
+    content = _preserve_downstreams(content, to)
+    content = _preserve_compat(content, to)
+    content = _preserve_env_extras(content, to)
+    content = _preserve_local_blocks(content, to)
+    write(to, content)
     _make_writable(to)
     return nothing
 end
