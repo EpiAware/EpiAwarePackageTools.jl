@@ -4714,12 +4714,9 @@
         @testset "reusable-workflow seed refs are single-sourced (#186)" begin
             using EpiAwarePackageTools: _REUSABLE_SEED_REFS, _seed_ref,
                 _downgrade_compat_job, _templates_dir
-            # Every bundled caller pins the seed recorded for the workflow it
-            # wraps, so the templates and `_REUSABLE_SEED_REFS` cannot drift
-            # apart (#186). The seeds are per workflow rather than one shared
-            # commit (#425): a shared seed is by construction wrong for any
-            # workflow that post-dates it, which is how three callers came to
-            # carry their own newer ref anyway.
+            # Every bundled caller pins the one seed ref, so the templates and
+            # `_REUSABLE_SEED_REF` cannot drift apart (#186). The ref is a
+            # commit of `.github` that holds every workflow a caller wraps.
             #
             # Every ref is a full SHA, `downstream.yaml`'s included (#425).
             # A floating `@main` ref is moved by nothing — Dependabot cannot
@@ -4738,6 +4735,9 @@
                 end
             end
             @test !isempty(seen)
+            @test allequal(values(_REUSABLE_SEED_REFS))
+            @test only(unique(values(_REUSABLE_SEED_REFS))) ==
+                EpiAwarePackageTools._REUSABLE_SEED_REF
             # The opt-in downgrade-compat job is rendered, not templated, and
             # is seeded from the same table.
             @test occursin(

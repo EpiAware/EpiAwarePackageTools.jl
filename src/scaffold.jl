@@ -818,60 +818,31 @@ function _julia_compat_below_floor(compat::AbstractString)
     return lowest < _JULIA_FLOOR ? lowest : nothing
 end
 
-# The seed reusable-workflow refs a first scaffold commits, keyed by the
-# workflow file each managed caller wraps in `<org>/.github`. Every entry is
-# the newest commit that touched that file, not the `.github` repo head: a
-# repo-head seed pins a caller to a commit that changed some other workflow,
-# so the pin says nothing about the workflow it names.
-#
-# Seeding per workflow avoids a single shared seed, which would drift
-# behind on some callers and not others precisely because a workflow that
-# post-dated the shared seed had to carry its own newer ref anyway
-# (`registrability.yml`, `release-nudge.yml`, `runic-check.yml`).
+# The reusable-workflow ref a first scaffold commits: one commit of
+# `<org>/.github` for every managed caller. It is the repo head when the seed
+# was last refreshed, so it holds every workflow file a caller wraps. A ref
+# that lacks one is worse than useless: the caller scaffolds fine and then
+# fails at run time with "workflow was not found". Check a hand-edited ref:
+#   gh api repos/<org>/.github/contents/.github/workflows/<name>?ref=<sha>
 #
 # After adoption Dependabot owns the live pins and `_preserve_reusable_refs`
-# keeps them, so these are what a first scaffold commits and the floor that
+# keeps them, so this is what a first scaffold commits and the floor that
 # `update(...; freshen_reusable_refs = true)` freshens from.
-#
-# A ref must contain the workflow file it pins. One that does not is worse
-# than useless: the caller scaffolds fine and then fails at run time with
-# "workflow was not found". Resolving per workflow makes that hold by
-# construction, but check any hand-edited entry:
-#   gh api repos/<org>/.github/contents/.github/workflows/<name>?ref=<sha>
-# `test/scaffold.jl` asserts every bundled template pins the ref recorded
-# here, so refresh both together.
+# `test/scaffold.jl` asserts every bundled template pins this ref, so refresh
+# both together.
+const _REUSABLE_SEED_REF =
+    "51fe4831af6b9259b6e05789af1d012d29d0c0d5"  # pragma: allowlist secret
+
+# The workflow files in `<org>/.github` that the managed callers wrap.
+const _REUSABLE_WORKFLOWS = (
+    "ad.yml", "cancel-on-close.yml", "docs-preview-cleanup.yml",
+    "documentation.yml", "downgrade.yml", "downstream.yml",
+    "registrability.yml", "release-nudge.yml", "runic-check.yml",
+    "template-sync.yml", "tagbot.yml", "tests.yml", "version-pr-reaper.yml",
+)
+
 const _REUSABLE_SEED_REFS = Dict{String, String}(
-    "ad.yml" =>
-        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
-    "cancel-on-close.yml" =>
-        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
-    "docs-preview-cleanup.yml" =>
-        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
-    "documentation.yml" =>
-        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
-    "downgrade.yml" =>
-        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
-    # `downstream.yaml` tracked `@main` from its first commit, alone among the
-    # callers and with nothing recording why. Pinned here for the same
-    # reason as the rest: a floating ref means an org-side edit reaches every
-    # adopter untested, and Dependabot cannot bump a branch ref, so it was the
-    # one caller nothing kept current.
-    "downstream.yml" =>
-        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
-    "registrability.yml" =>
-        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
-    "release-nudge.yml" =>
-        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
-    "runic-check.yml" =>
-        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
-    "template-sync.yml" =>
-        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
-    "tagbot.yml" =>
-        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
-    "tests.yml" =>
-        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
-    "version-pr-reaper.yml" =>
-        "71983c1c783b3e7195a64ba2c34a6bb4c686c07f",  # pragma: allowlist secret
+    w => _REUSABLE_SEED_REF for w in _REUSABLE_WORKFLOWS
 )
 
 # The seed ref for `workflow`, erroring rather than inventing one: a caller
@@ -8198,9 +8169,8 @@ which of its existing top-level nav groups the generated base would not
 reproduce, with the `PACKAGE_SECTIONS` snippet to carry them across. See
 [`update`](@ref) for the same rule on a resync.
 
-The CI callers are seeded from `_REUSABLE_SEED_REFS`, each the newest commit
-touching the shared workflow that caller wraps when the seeds were last
-refreshed. `freshen_reusable_refs = true` resolves them live instead, over the
+The CI callers are seeded from `_REUSABLE_SEED_REF`, one commit of the shared
+workflows when the seed was last refreshed. `freshen_reusable_refs = true` resolves them live instead, over the
 GitHub API; see [`update`](@ref), which is where it earns its keep.
 
 `force = true` overwrites the package-owned skeletons too, and lays every
