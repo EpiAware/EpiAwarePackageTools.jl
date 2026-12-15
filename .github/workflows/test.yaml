@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   test:
-    uses: EpiAware/.github/.github/workflows/tests.yml@b29a7aeab5f1b5f82202e21a9e26715b304ffffb
+    uses: EpiAware/.github/.github/workflows/tests.yml@82259601ac0792084c2a0d5c6e69b886eee9dc2a
     with:
       # The matrix this package tests on. Seeded, not managed: name your own
       # value here and a resync keeps it (#73, #117). The lts leg runs
@@ -38,7 +38,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   downgrade-compat:
-    uses: EpiAware/.github/.github/workflows/downgrade.yml@b29a7aeab5f1b5f82202e21a9e26715b304ffffb
+    uses: EpiAware/.github/.github/workflows/downgrade.yml@82259601ac0792084c2a0d5c6e69b886eee9dc2a
     with:
       julia_version: '1'
     secrets: inherit  # pragma: allowlist secret
