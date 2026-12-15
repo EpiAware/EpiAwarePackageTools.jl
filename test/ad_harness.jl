@@ -270,6 +270,36 @@
         @test only(centred).status == :skipped
     end
 
+    @testset "a held-out scenario is differenced through its override" begin
+        θ = [1.0, 2.0]
+        # ForwardDiff reads the value of `x[1]` for the second term, so it is
+        # held out of the reference. Finite differences of `held` itself see it.
+        held(x) = sum(abs2, x) + 3 * ForwardDiff.value(x[1])
+        smooth(x) = sum(abs2, x)
+        ref = DifferentiationInterface.gradient(held, AutoForwardDiff(), θ)
+        @test ref == [2.0, 4.0]
+        held_out = DIT.Scenario{:gradient, :out}(
+            held, θ; name = "held_out", res1 = ref
+        )
+        plain = (
+            scenarios = (; with_reference = true) -> [held_out],
+            backends = reg.backends,
+        )
+        @test failures(() -> test_reference_gradients(plain)) == 1
+        fixed = merge(
+            plain,
+            (reference_function_overrides = () -> Dict("held_out" => smooth),)
+        )
+        test_reference_gradients(fixed)
+        # An override for a scenario the registry does not have is flagged.
+        stale = merge(
+            plain,
+            (reference_function_overrides = () -> Dict("gone" => smooth),)
+        )
+        @test failures(() -> test_ad_broken_reasons(stale)) == 1
+        @test failures(() -> test_ad_broken_reasons(fixed)) == 0
+    end
+
     @testset "ForwardDiff reference is checked against finite differences" begin
         test_reference_gradients(reg)
         θ = [1.0, 2.0]

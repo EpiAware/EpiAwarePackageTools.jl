@@ -84,6 +84,7 @@ The check calls `DifferentiationInterface.gradient` with the `AutoFiniteDifferen
 `scaffold` seeds it, and `update` adds it to an existing `test/ad/Project.toml`.
 Where finite differences are merely noisy (an adaptive ODE solve, a quadrature), loosen the tolerance for that scenario in `reference_tolerances()`, a `Dict` from scenario name to `(; rtol, atol, reason)`, rather than skipping it.
 Where they are meaningless (a non-smooth scenario), name it in `reference_skip_scenarios()` with the reason.
+Where a scenario holds part of its computation out of differentiation, so that `f` is not what its gradient is of, name the function to difference instead in `reference_function_overrides()`, a `Dict` from scenario name to a function with the signature of `f`.
 A skipped reference is an open failure and is reported with the others, under the ForwardDiff backend; a loosened tolerance needs its reason but is not one.
 Pass `check_reference = false` to `test_working_backend` to turn the check off.
 

@@ -56,6 +56,12 @@ as "none". Define them only when a package actually has such scenarios.
     name to `(; rtol, atol, reason)`, a looser finite-difference tolerance for
     a scenario whose finite differences are merely noisy (an adaptive ODE solve,
     a quadrature). Prefer it to a skip. The `reason` is required. Default: none.
+  - `reference_function_overrides(reg)` (optional) returning a `Dict` from
+    scenario name to a function with the same signature as the scenario's own
+    `f`, which the finite-difference reference differentiates instead. It is for
+    a scenario that deliberately holds part of the computation out of
+    differentiation, so that `f` itself is not what the gradient is of. Say why
+    in a comment beside the entry. Default: none.
 
 A broken or skipped entry is an open failure, and it carries its cause. A plain
 collection of names is still read, but an entry with no reason fails
@@ -315,6 +321,10 @@ end
 function _reference_skip(reg)
     return _has_accessor(reg, :reference_skip_scenarios) ?
         reg.reference_skip_scenarios() : Dict{String, String}()
+end
+function _reference_function_overrides(reg)
+    return _has_accessor(reg, :reference_function_overrides) ?
+        reg.reference_function_overrides() : Dict{String, Function}()
 end
 function _reference_tolerances(reg)
     return _has_accessor(reg, :reference_tolerances) ?
@@ -684,6 +694,7 @@ function test_ad_broken_reasons(
     )
     fails = ad_open_failures(reg)
     tolerances = _reference_tolerances(reg)
+    overrides = _reference_function_overrides(reg)
     return @testset "AD broken entries state their cause" begin
         for f in fails
             @test !isempty(strip(f.reason))
@@ -708,6 +719,9 @@ function test_ad_broken_reasons(
             for f in fails
                 @test f.scenario in scens
             end
+            for n in keys(overrides)
+                @test String(n) in scens
+            end
             for table in (_per_backend_broken(reg), _per_backend_skip(reg))
                 for b in keys(table)
                     @test String(b) in known
@@ -717,12 +731,12 @@ function test_ad_broken_reasons(
     end
 end
 
-# The finite-difference gradient of `scen.f` at `scen.x`, from
+# The finite-difference gradient of `f` (by default `scen.f`) at `scen.x`, from
 # DifferentiationInterface's `AutoFiniteDifferences` backend with a 5-point
 # central method (about 1e-12 accurate on smooth functions). FiniteDifferences
 # and ADTypes come from the caller's environment, so the kit carries no hard
 # dependency on them.
-function _fd_gradient(scen)
+function _fd_gradient(scen, f = scen.f)
     DI = _require_pkg(
         "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63", "DifferentiationInterface"
     )
@@ -742,7 +756,7 @@ function _fd_gradient(scen)
     fdm = Base.invokelatest(FD.central_fdm, 5, 1; max_range = 1.0e-3)
     backend = Base.invokelatest(ADTypes.AutoFiniteDifferences; fdm)
     return Base.invokelatest(
-        DI.gradient, scen.f, backend, float.(scen.x), scen.contexts...
+        DI.gradient, f, backend, float.(scen.x), scen.contexts...
     )
 end
 
@@ -763,6 +777,8 @@ scenario with noise or a solver tolerance cannot match finite differences more
 closely. A non-smooth scenario, where
 finite differences are meaningless, is opted out in `skip` (scenario names) or
 by the registry's `reference_skip_scenarios()`, with the reason in the latter.
+A scenario that holds part of its computation out of differentiation names the
+function to difference instead in `reference_function_overrides()`.
 [`test_working_backend`](@ref) runs this on the ForwardDiff entry; pass
 `check_reference = false` there to turn it off.
 """
@@ -774,6 +790,7 @@ function test_reference_gradients(
         Set{String}(String.(skip)), _entry_names(_reference_skip(reg))
     )
     tolerances = _reference_tolerances(reg)
+    overrides = _reference_function_overrides(reg)
     scens = _scenarios(
         reg; with_reference = true, scenario_kwargs = scenario_kwargs
     )
@@ -783,7 +800,8 @@ function test_reference_gradients(
             length(s.x) <= max_dim || continue
             @testset "$(s.name)" begin
                 fd = try
-                    Base.invokelatest(_fd_gradient, s)
+                    f = get(overrides, String(s.name), s.f)
+                    Base.invokelatest(_fd_gradient, s, f)
                 catch err
                     @error(
                         "Finite differences failed for a scenario",
