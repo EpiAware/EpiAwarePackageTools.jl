@@ -8332,7 +8332,10 @@ end
             joinpath(dir, "LICENSE"),
             "Apache License\n Version 2.0, January 2004\n"
         )
-        @test _apply_license_field(dir, "MIT") === :injected
+        # The licence the sync resolves agrees with the file, so it is written;
+        # one that names another licence is left for the package to declare.
+        @test _apply_license_field(dir, "MIT") === :skipped
+        @test _apply_license_field(dir, "Apache-2.0") === :injected
         project = read(joinpath(dir, "Project.toml"), String)
         @test occursin("license = \"Apache-2.0\"", project)
     end
