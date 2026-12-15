@@ -1399,12 +1399,6 @@ into a template:
     renders nothing, leaving the thread count unset. Survives a resync as above.
     The reusable ref the caller is pinned to must declare a `julia_threads`
     input.
-  - `ad_enzyme_reverse_julia` — the Julia the Enzyme reverse backends run on in
-    `ad.yaml`: the default `1.12`, a version string, or `false` to run them with
-    every other backend on the newest Julia. Enzyme reverse can segfault on
-    Julia 1.13 until a package marks the quantities Enzyme should not trace as
-    inactive, so a package that has done that sets `false`. Survives a resync as
-    above (an unpinned choice is recorded as a comment in `ad.yaml`).
   - `ad_julia_versions` — an optional list of Julia versions for the managed
     `ad.yaml` caller, as a vector of strings or a single string, for example
     `["1", "lts"]`. Each backend then runs on each version, with coverage
@@ -1506,7 +1500,6 @@ function scaffold_inputs(
         ad_julia_versions::Union{
             Nothing, AbstractString, AbstractVector{<:AbstractString},
         } = nothing,
-        ad_enzyme_reverse_julia::Union{Nothing, Bool, AbstractString} = nothing,
         benchmark_threads::Union{Nothing, Integer} = nothing,
         benchmark_layout::Union{Nothing, AbstractString} = nothing,
         benchmark_split::Union{Nothing, AbstractString} = nothing,
@@ -1571,7 +1564,6 @@ function scaffold_inputs(
         ad_shards === nothing ? _detect_ad_shards(target_dir) : ad_shards,
         ad_bs; explicit = ad_shards !== nothing
     )
-    enzyme_pin = _resolve_ad_enzyme_pin(target_dir, ad_enzyme_reverse_julia)
     ad_build_count = string(
         1 + sum(get(ad_shard_map, b.tag, 1) for b in ad_bs)
     )
@@ -1597,16 +1589,13 @@ function scaffold_inputs(
         DOI = resolved_doi, ZENODO_BADGE = resolved_zenodo,
         TUTORIALS_SUBDIR = tutorials_subdir, AD_BUILD_COUNT = ad_build_count,
         AD_CODECOV_FLAGS = _ad_codecov_flags(target_dir, ad_bs),
-        AD_BACKENDS_JSON = _ad_backends_json(
-            _ad_main_backends(ad_bs, enzyme_pin)
-        ),
+        AD_BACKENDS_JSON = _ad_backends_json(_ad_main_backends(ad_bs)),
         AD_ENZYME_JOB = _ad_enzyme_job(
             ad_bs,
             string(
                 _ad_shards_line(ad_shard_map), _ad_timeout_line(ad_timeout),
                 _julia_threads_line(ad_julia_threads)
-            ),
-            enzyme_pin
+            )
         ),
         AD_BACKEND_PACKAGES = _ad_backend_packages(ad_bs),
         AD_BACKEND_DEPS = _ad_backend_deps(ad_bs),
@@ -2949,88 +2938,41 @@ function _ad_backends_json(bs = _ad_default_backends())
     return "[" * join(entries, ",") * "]"
 end
 
-# The Julia version the Enzyme reverse backends run on by default. Enzyme's
-# reverse-mode compilation can segfault in LLVM 20 (`ADCEPass`) on Julia 1.13,
-# which ships it; Julia 1.12 is unaffected. The cause in a package is usually
-# Enzyme tracing something it should treat as inactive (primal-only quadrature
-# hyperparameters, or a `const` array folded into a kernel), so a package that
-# has fixed it sets `ad_enzyme_reverse_julia = false` and runs on the newest
-# Julia with every other backend. Only the reverse backends move while pinned,
-# so forward mode and every other backend always test the current release.
+# The Julia version the Enzyme reverse backends run on. Enzyme's reverse-mode
+# compilation can segfault in LLVM 20 (`ADCEPass`) on Julia 1.13, which ships
+# it; Julia 1.12 is unaffected. The cause in a package is usually Enzyme
+# tracing something it should treat as inactive (primal-only quadrature
+# hyperparameters, or a `const` array folded into a kernel). Only the reverse
+# backends move, so forward mode and every other backend test the current
+# release.
 const _AD_ENZYME_REVERSE_JULIA = "1.12"
-
-# The `julia-version` of the `ad-enzyme-reverse` job in `ad.yaml`, shared with
-# the AD open-failure report.
-const _ENZYME_PIN_RE =
-    r"(?s)\n  ad-enzyme-reverse:\n.*?julia-version: *['\"]?([^'\"\s]+)['\"]?"
-
-# The comment that records an unpinned choice in `ad.yaml`, so a resync keeps
-# it.
-const _AD_ENZYME_UNPINNED_NOTE = string(
-    "# ad_enzyme_reverse_julia = false: Enzyme reverse runs on the same Julia ",
-    "as the other backends."
-)
-
-# The pin a target keeps: its committed `ad-enzyme-reverse` job's
-# `julia-version`, `false` when it recorded that it runs unpinned, else
-# `nothing` (the default pin applies).
-function _detect_ad_enzyme_pin(target_dir::AbstractString)
-    f = joinpath(target_dir, ".github", "workflows", "ad.yaml")
-    isfile(f) || return nothing
-    text = read(f, String)
-    occursin(_AD_ENZYME_UNPINNED_NOTE, text) && return false
-    m = match(_ENZYME_PIN_RE, text)
-    return m === nothing ? nothing : String(something(m.captures[1]))
-end
-
-# The pin to render: an explicit keyword wins (`false` for none, `true` for the
-# default), then what the target recorded, then the default. `nothing` is no
-# pin.
-function _resolve_ad_enzyme_pin(target_dir::AbstractString, given)
-    pin = given === nothing ? _detect_ad_enzyme_pin(target_dir) : given
-    pin === nothing && return _AD_ENZYME_REVERSE_JULIA
-    pin === true && return _AD_ENZYME_REVERSE_JULIA
-    pin === false && return nothing
-    version = String(pin)
-    occursin(r"^[0-9][0-9A-Za-z.+~^<>=-]*$", version) || error(
-        "ad_enzyme_reverse_julia $(repr(version)) is not a Julia version spec"
-    )
-    return version
-end
 
 _ad_enzyme_reverse(b) = startswith(b.tag, "enzyme_reverse")
 
-# The backends the `ad` job keeps: all of them, less the pinned ones that
-# `_ad_enzyme_job` moves to a job of their own (none when unpinned).
-function _ad_main_backends(bs, pin)
-    pin === nothing && return bs
-    return [b for b in bs if !_ad_enzyme_reverse(b)]
-end
+# The backends the `ad` job keeps: all of them, less the Enzyme reverse ones
+# that `_ad_enzyme_job` moves to a job of their own.
+_ad_main_backends(bs) = [b for b in bs if !_ad_enzyme_reverse(b)]
 
 # The AD caller jobs after the first (`ad`): one more reusable call for the
-# pinned Enzyme reverse backends, empty when none is selected. The reusable
-# takes one Julia version per call, so a per-backend version is a second job.
-# Built with the seed ref, which `_preserve_reusable_refs` overwrites with the
+# Enzyme reverse backends, empty when none is selected. The reusable takes one
+# Julia version per call, so a per-backend version is a second job. Built with
+# the seed ref, which `_preserve_reusable_refs` overwrites with the
 # destination's Dependabot-bumped ref, like the `downgrade-compat` job.
-# Unpinned, it is only the note that records the choice (when Enzyme reverse is
-# selected).
-function _ad_enzyme_job(bs, extra_lines::AbstractString, pin)
+function _ad_enzyme_job(bs, extra_lines::AbstractString)
     pinned = [b for b in bs if _ad_enzyme_reverse(b)]
     isempty(pinned) && return ""
-    pin === nothing && return string("\n\n  ", _AD_ENZYME_UNPINNED_NOTE)
     return string(
         "\n\n  # Enzyme reverse can segfault on Julia 1.13 (LLVM 20 ADCE) ",
         "until a\n",
         "  # package marks the quantities Enzyme should not trace as ",
         "inactive.\n",
-        "  # Set `ad_enzyme_reverse_julia = false` once this package has.\n",
         "  ad-enzyme-reverse:\n",
         "    uses: ", WORKFLOWS_ORG, "/.github/.github/workflows/ad.yml@",
         _seed_ref("ad.yml"), "\n",
         "    with:\n",
         "      backends: '", _ad_backends_json(pinned), "'\n",
         extra_lines,
-        "      julia-version: '", pin, "'\n",
+        "      julia-version: '", _AD_ENZYME_REVERSE_JULIA, "'\n",
         "    secrets:\n",
         "      CODECOV_TOKEN: \${{ secrets.CODECOV_TOKEN }}"
     )
