@@ -6847,7 +6847,9 @@ function _ensure_kit_sources!(target_dir::AbstractString, pin)
         path = _dest_path(target_dir, rel)
         isfile(path) || continue
         text = read(path, String)
-        deps = get(Pkg.TOML.tryparse(text), "deps", Dict{String, Any}())
+        parsed = Pkg.TOML.tryparse(text)
+        parsed isa AbstractDict || continue
+        deps = get(parsed, "deps", Dict{String, Any}())
         haskey(deps, KIT_NAME) || continue
         new = _with_kit_source(text, entry)
         new == text && continue
