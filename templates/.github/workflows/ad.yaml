@@ -16,7 +16,7 @@ name: AD
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     # Skip the heavy 7-backend sweep only for changes that cannot alter a
     # gradient result (prose docs, markdown); everything else — src/, ext/,
     # test/, Project.toml, benchmark/, the workflow itself — still triggers
@@ -41,8 +41,8 @@ concurrency:
 
 jobs:
   ad:
-    uses: EpiAware/.github/.github/workflows/ad.yml@71983c1c783b3e7195a64ba2c34a6bb4c686c07f
+    uses: EpiAware/.github/.github/workflows/ad.yml@51fe4831af6b9259b6e05789af1d012d29d0c0d5
     with:
       backends: '{{AD_BACKENDS_JSON}}'
 {{AD_SHARDS_LINE}}{{AD_TIMEOUT_LINE}}{{AD_JULIA_THREADS_LINE}}{{AD_JULIA_VERSIONS_LINE}}    secrets:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}{{AD_ENZYME_JOB}}

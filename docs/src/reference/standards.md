@@ -295,3 +295,80 @@ Asking for methods keeps the interface open, and type stability means it costs n
 Document the required methods, typically in an `interfaces.jl`, with a conformance check a new implementation can run against itself.
 
 :::
+
+### 23. Lines stay within 80 columns and carry no trailing whitespace
+
+Wrap code and comments at 80 columns.
+Leave no space at the end of a line.
+Runic does not wrap long lines, so the managed `test_source_style` check does.
+It exempts a line inside a docstring or other triple-quoted string (prose is one sentence per line), a line with a URL, and a `@testitem` or `@testset` title.
+Set `style = (; ignore = [...], max_width = 80)` in `qa_config.jl` to skip files or change the limit.
+
+::: details Why
+
+A narrow column keeps diffs and side-by-side review readable.
+Trailing whitespace is noise in every later diff.
+
+:::
+
+### 24. Docstrings are written as `@doc raw"""`
+
+Write each docstring as `@doc raw"""`, or as `@doc """` where it interpolates with `$`.
+Enforced by `test_source_style`, which flags a docstring opened by a bare triple quote.
+
+::: details Why
+
+A raw string needs no escaping of `$` or `\` in examples and equations.
+One form across the package means a reader never has to check which escapes apply.
+
+:::
+
+### 25. Functions are short and plain
+
+A function does one thing, in about 50 lines or fewer.
+Split a longer one into named steps, and prefer plain code to a clever abstraction.
+Reviewed by hand.
+
+::: details Why
+
+A short function can be read, tested and replaced on its own.
+A dense one hides which of its steps matters when something fails.
+
+:::
+
+### 26. One Julia floor, and no version pins
+
+The oldest Julia a package supports is the one in `[compat]`.
+CI tests that floor, the current release and the pre-release, and docs and benchmarks run on the current release.
+A job runs on another Julia only to hold back a known crash, and the lasting fix for a crash is a rule in the code.
+Enforced in part by `update`, which raises a committed test matrix entry that sits below the compat floor.
+
+::: details Why
+
+A second version setting for each job drifts from the floor and hides which Julia a failure belongs to.
+
+:::
+
+### 27. No `Manifest.toml` is committed
+
+A package does not commit a resolved environment.
+Enforced by the managed `.gitignore`.
+
+::: details Why
+
+A committed manifest pins the versions of the day it was written and fails on a different Julia.
+The package's `[compat]` bounds are what users resolve against.
+
+:::
+
+### 28. `[sources]` paths are relative
+
+A `[sources]` entry with a `path` names a directory relative to its `Project.toml`, such as `path = ".."`.
+Enforced by the managed `test_source_paths` check, which flags a path that starts with `/`, `~`, a drive letter or a UNC share.
+
+::: details Why
+
+A `Pkg.develop` or `Pkg.resolve` run in a sandbox can rewrite a relative path to the absolute path of that checkout.
+A commit of that file breaks every other clone and every CI run.
+
+:::

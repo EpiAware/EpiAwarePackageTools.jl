@@ -55,7 +55,7 @@ function _instantiate_isolated_env(env::AbstractString)
     end
 end
 
-"""
+@doc raw"""
     test_aqua(mod; kwargs...)
 
 Run the standard Aqua.jl quality suite over `mod`.
@@ -138,7 +138,7 @@ function _extension_ignore_names(EI, mod::Module)
     return Tuple(unique(names))
 end
 
-"""
+@doc raw"""
     test_explicit_imports(mod; ignore = (), implicit_ignore = ignore)
 
 Run the ExplicitImports.jl conformance checks over `mod`.
@@ -250,7 +250,7 @@ function _import_centralisation_violations(
     return violations
 end
 
-"""
+@doc raw"""
     test_import_centralisation(mod::Module)
 
 Assert every genuine `using`/`import` in `mod`'s package sits in the
@@ -302,7 +302,7 @@ function _random_name_excluding(valid, rng::Random.AbstractRNG)
     return as_symbol ? Symbol(candidate) : candidate
 end
 
-"""
+@doc raw"""
     test_option_validation(f, valid; n = 50, rng = Random.default_rng())
 
 Fuzz `f`'s eager validation of a named option.
@@ -359,7 +359,7 @@ end
 
 # --- README section structure -----------------------------------------------
 
-"""
+@doc raw"""
     STANDARD_README_SECTIONS
 
 The standard EpiAware README section structure, in order, used as the default
@@ -397,7 +397,7 @@ const STANDARD_README_SECTIONS = [
     ("Citing", "Citation", "Cite", "License", "Supporting"),
 ]
 
-"""
+@doc raw"""
     MANAGED_README_SECTIONS
 
 The standard sections the kit manages, in the order `update` renders
@@ -413,7 +413,7 @@ const MANAGED_README_SECTIONS = [
     ("Contributing",), ("How to cite",), ("Code of conduct",),
 ]
 
-"""
+@doc raw"""
     STALE_README_HEADINGS
 
 Retired README headings, each paired with the heading that replaced it, reported
@@ -531,7 +531,7 @@ function _readme_headings(body::AbstractString)
     return headings
 end
 
-"""
+@doc raw"""
     test_readme_sections(path; required = STANDARD_README_SECTIONS,
         order = true, stale = STALE_README_HEADINGS)
 
@@ -664,7 +664,7 @@ function _report_none(label::AbstractString, found)
     return @test isempty(found)
 end
 
-@doc """
+@doc raw"""
     test_docs_layout(path; layout = true)
 
 Assert the docs of the package at `path` follow the documentation skeleton
@@ -796,7 +796,7 @@ function test_docs_layout(path::AbstractString; layout::Bool = true)
     end
 end
 
-@doc """
+@doc raw"""
     test_docs_pages_in_sync(path; ad, benchmarks)
 
 Assert the managed `docs/pages.jl` of the package at `path` matches what
@@ -897,7 +897,7 @@ function _seed_readme_placeholders()
     return unique(patterns)
 end
 
-"""
+@doc raw"""
     test_readme_placeholders(path; patterns = _seed_readme_placeholders())
 
 Assert the README at `path` carries no unfilled scaffold placeholder text.
@@ -947,7 +947,7 @@ function test_readme_placeholders(
     end
 end
 
-"""
+@doc raw"""
     BANNED_README_WORDS
 
 Words and phrases the EpiAware writing standard keeps out of prose, used as the
@@ -1154,7 +1154,7 @@ function _sentences(text::AbstractString)
     return sentences
 end
 
-"""
+@doc raw"""
     test_readme_prose(path; banned = BANNED_README_WORDS,
         max_sentence_words = 40)
 
@@ -1302,7 +1302,7 @@ function _bullet_prose(text::AbstractString)
     return _scrub_markup(replace(text, r"^[-*+]\s+" => ""))
 end
 
-"""
+@doc raw"""
     test_readme_bullets(path; heading = first(STANDARD_README_SECTIONS),
         min_bullets = 3, max_bullets = 6)
 
@@ -1394,7 +1394,7 @@ end
 
 # Matched by type name (on the innermost frame's MethodInstance) so
 # DynamicPPL need not be loaded here.
-"""
+@doc raw"""
     dynamicppl_model_filter(report) -> Bool
 
 A `report_filter` for [`test_jet`](@ref) that drops reports arising inside a
@@ -1455,7 +1455,7 @@ function _jet_skip_reason(;
     return nothing
 end
 
-"""
+@doc raw"""
     test_jet(mod; target_modules = (mod,), env = nothing,
         skip_experimental = true, report_filter = nothing)
 
@@ -1534,4 +1534,320 @@ function test_jet(
             end
         end
     end
+end
+
+# --- development history in comments and release-note files -----------------
+
+# Ways a comment names an issue or pull request: a hash followed by digits
+# (bare, or after a repository name), a `GH-` prefix, an issues or pull URL, or
+# the word issue or PR followed by a number. An HTML entity such as an
+# ampersand, hash and digits is not a reference, and a `#` inside a string is
+# dropped by `_comment_text` first.
+const _HISTORY_REFERENCE = [
+    r"(?<![&\w])#\d+\b",
+    r"\w#\d+\b",
+    r"\bGH-\d+\b",
+    r"/(?:issues|pull)/\d+\b",
+    r"\b(?:issue|PR|pull request)s?\s+#?\d+\b"i,
+]
+
+# The comment part of a Julia source line, or `nothing`. String literals are
+# blanked first, so a `#` inside one does not open a comment.
+function _comment_text(line::AbstractString)
+    code = replace(line, r"\"(?:[^\"\\]|\\.)*\"" => "\"\"")
+    code = replace(code, r"'(?:[^'\\]|\\.)'" => "''")
+    i = findfirst('#', code)
+    i === nothing && return nothing
+    return String(code[i:end])
+end
+
+@doc raw"""
+    test_comment_history(root; dirs = ("src", "ext"), ignore = String[])
+
+Assert no source comment names an issue or pull request.
+
+A comment says what is true now. The discussion that led to it is in the
+commit and the pull request, and a second copy in the source is the one that
+goes stale. This flags a hash and digits (bare or after a repository name), a
+`GH-` prefix, issue and pull URLs, and the words issue or PR followed by a
+number, in a `#` comment or a docstring of any `.jl` file under `dirs` of the
+package at `root`.
+
+# Keyword Arguments
+  - `dirs`: directories under `root` to scan.
+  - `ignore`: file paths, relative to `root`, to skip.
+
+```julia
+test_comment_history(pkgdir(MyPackage))
+```
+"""
+function test_comment_history(
+        root::AbstractString; dirs = ("src", "ext"),
+        ignore::AbstractVector = String[]
+    )
+    return @testset "Comment history: $(basename(abspath(root)))" begin
+        hits = _comment_history_hits(root; dirs, ignore)
+        for (file, line, text) in hits
+            @error "Issue or pull request reference in a comment" file line text
+        end
+        @test isempty(hits)
+    end
+end
+
+# The `(file, line, text)` of every comment or docstring line under `dirs` that
+# names an issue or pull request. A line inside a triple-quoted string is read
+# whole, since a docstring is as much prose as a comment.
+function _comment_history_hits(
+        root::AbstractString; dirs = ("src", "ext"),
+        ignore::AbstractVector = String[]
+    )
+    hits = Tuple{String, Int, String}[]
+    for (rel, file) in _jl_files(root, dirs, ignore)
+        lines = readlines(file)
+        in_string, _ = _triple_string_lines(lines)
+        for (n, line) in enumerate(lines)
+            text = in_string[n] ? line : _comment_text(line)
+            text === nothing && continue
+            any(rx -> occursin(rx, text), _HISTORY_REFERENCE) &&
+                push!(hits, (rel, n, strip(text)))
+        end
+    end
+    return hits
+end
+
+# The `(relative path, path)` of each `.jl` file under `dirs` of `root` that is
+# not in `ignore`, shared by the source scanners.
+function _jl_files(root::AbstractString, dirs, ignore::AbstractVector)
+    files = Tuple{String, String}[]
+    for dir in dirs
+        base = joinpath(root, dir)
+        isdir(base) || continue
+        for (path, _, names) in walkdir(base), f in names
+            endswith(f, ".jl") || continue
+            file = joinpath(path, f)
+            rel = replace(relpath(file, root), '\\' => '/')
+            rel in ignore || push!(files, (rel, file))
+        end
+    end
+    return files
+end
+
+# --- source style: line width, trailing whitespace, docstring form -----------
+
+# A line that leaves its statement open, so a string on the next line is an
+# argument or an operand, not a docstring.
+function _leaves_open(line::AbstractString)
+    return occursin(r"(?:[(\[{,=*]|&&|\|\||\|>)$", line)
+end
+
+# For each line of a file: whether it sits in a triple-quoted string (its
+# opening and closing lines included), and the lines where a bare triple quote
+# starts a docstring written without `@doc`.
+function _triple_string_lines(lines::AbstractVector{<:AbstractString})
+    in_string = falses(length(lines))
+    bare_openers = Int[]
+    inside = false
+    previous = ""
+    for (n, line) in enumerate(lines)
+        fences = count("\"\"\"", line)
+        in_string[n] = inside || fences > 0
+        if !inside && strip(line) == "\"\"\"" && !_leaves_open(previous)
+            push!(bare_openers, n)
+        end
+        isodd(fences) && (inside = !inside)
+        s = strip(line)
+        inside || isempty(s) || startswith(s, "#") || (previous = String(s))
+    end
+    return in_string, bare_openers
+end
+
+# A line over `max_width` characters that is not exempt. Prose in a docstring or
+# string is held to one sentence per line instead, a URL cannot be wrapped, and
+# a test item's or test set's title is one string.
+function _is_long_line(
+        line::AbstractString, in_string::Bool, max_width::Integer
+    )
+    length(line) > max_width || return false
+    in_string && return false
+    occursin("://", line) && return false
+    return !occursin(r"^\s*@test(?:item|set) \"", line)
+end
+
+# The `(line, rule)` of every style problem in the lines of one file.
+function _style_problems(
+        lines::AbstractVector{<:AbstractString}, max_width::Integer
+    )
+    in_string, bare_openers = _triple_string_lines(lines)
+    problems = Tuple{Int, Symbol}[(n, :docstring_form) for n in bare_openers]
+    for (n, line) in enumerate(lines)
+        _is_long_line(line, in_string[n], max_width) &&
+            push!(problems, (n, :line_length))
+        occursin(r"[ \t]$", line) && push!(problems, (n, :trailing_whitespace))
+    end
+    return sort!(problems)
+end
+
+@doc raw"""
+    test_source_style(root; dirs = ("src", "ext", "test", "benchmark"),
+        max_width = 80, ignore = String[])
+
+Assert the Julia source of the package at `root` follows the line and docstring
+standards.
+
+Each `.jl` file under `dirs` is checked for three things:
+
+  - A line over `max_width` characters. A line inside a docstring or other
+    triple-quoted string is exempt (prose is one sentence per line), and so is a
+    line with a URL and a `@testitem` or `@testset` title line.
+  - A space or tab at the end of a line.
+  - A docstring opened by a bare triple quote. Write it as `@doc raw` followed
+    by the triple quote, or as `@doc` with the triple quote where the docstring
+    interpolates with `$`.
+
+# Keyword Arguments
+  - `dirs`: directories under `root` to scan.
+  - `max_width`: the longest line, in characters.
+  - `ignore`: file paths, relative to `root`, to skip.
+
+```julia
+EpiAwarePackageTools.test_source_style(pkgdir(MyPackage))
+```
+"""
+function test_source_style(
+        root::AbstractString; dirs = ("src", "ext", "test", "benchmark"),
+        max_width::Integer = 80, ignore::AbstractVector = String[]
+    )
+    return @testset "Source style: $(basename(abspath(root)))" begin
+        hits = _source_style_hits(root; dirs, max_width, ignore)
+        for (file, line, rule) in hits
+            @error "Source style" file line rule
+        end
+        isempty(hits) || @error _style_summary(hits)
+        @test length(hits) == 0
+    end
+end
+
+# One line giving the total and the count in each file, so a long list of
+# problems is not read as the first few.
+function _style_summary(hits)
+    counts = Dict{String, Int}()
+    for (file, _, _) in hits
+        counts[file] = get(counts, file, 0) + 1
+    end
+    per_file = join(("$f: $n" for (f, n) in sort!(collect(counts))), "; ")
+    files = length(counts)
+    return "$(length(hits)) source style problems in $files files ($per_file)"
+end
+
+# The `(file, line, rule)` of every style problem in the `.jl` files under
+# `dirs`.
+function _source_style_hits(
+        root::AbstractString; dirs, max_width::Integer, ignore::AbstractVector
+    )
+    hits = Tuple{String, Int, Symbol}[]
+    for (rel, file) in _jl_files(root, dirs, ignore)
+        for (n, rule) in _style_problems(readlines(file), max_width)
+            push!(hits, (rel, n, rule))
+        end
+    end
+    return hits
+end
+
+# A `[sources]` path that only works on one machine: rooted, a drive letter, a
+# UNC share or the home directory.
+const _ABSOLUTE_PATH = r"^(?:/|\\|[A-Za-z]:|~)"
+
+@doc raw"""
+    test_source_paths(root)
+
+Assert no `Project.toml` under `root` has a `[sources]` entry with an absolute
+`path`.
+
+A `Pkg.develop` or `Pkg.resolve` run in a sandbox can rewrite a relative
+`path = ".."` to the absolute path of the checkout, and a commit of that file
+breaks every other clone. A path that starts with `/`, `~`, a drive letter or a
+UNC share is flagged. Hidden directories and `node_modules` are skipped.
+
+```julia
+EpiAwarePackageTools.test_source_paths(pkgdir(MyPackage))
+```
+"""
+function test_source_paths(root::AbstractString)
+    return @testset "Source paths: $(basename(abspath(root)))" begin
+        hits = _source_path_hits(root)
+        for (file, name, path) in hits
+            @error "Absolute [sources] path" file name path
+        end
+        @test isempty(hits)
+    end
+end
+
+# The `(file, name, path)` of every `[sources]` entry with an absolute `path`
+# in the `Project.toml` files under `root`.
+function _source_path_hits(root::AbstractString)
+    hits = Tuple{String, String, String}[]
+    for (dir, subdirs, files) in walkdir(root)
+        filter!(d -> !startswith(d, ".") && d != "node_modules", subdirs)
+        for f in files
+            f in ("Project.toml", "JuliaProject.toml") || continue
+            file = joinpath(dir, f)
+            parsed = Pkg.TOML.tryparse(read(file, String))
+            parsed isa AbstractDict || continue
+            sources = get(parsed, "sources", nothing)
+            sources isa AbstractDict || continue
+            rel = replace(relpath(file, root), '\\' => '/')
+            for name in sort!(collect(keys(sources)))
+                spec = sources[name]
+                spec isa AbstractDict || continue
+                path = get(spec, "path", nothing)
+                path isa AbstractString || continue
+                occursin(_ABSOLUTE_PATH, path) &&
+                    push!(hits, (rel, String(name), String(path)))
+            end
+        end
+    end
+    return hits
+end
+
+# The release-note files a package keeps by hand. Release notes live on the
+# GitHub release, so a file in the repository is a second copy that drifts.
+const _NEWS_FILES = (
+    "NEWS", "CHANGELOG", "CHANGES", "HISTORY", "RELEASES", "RELEASE_NOTES",
+)
+
+@doc raw"""
+    test_no_news_file(root)
+
+Assert the package at `root` keeps no release-notes file (`NEWS.md`,
+`CHANGELOG.md`, `CHANGES.md`, `HISTORY.md` and the like, in any case or
+extension).
+
+Write the notes on the GitHub release instead, where they cannot drift from
+what shipped. The docs build fetches them from there.
+
+```julia
+test_no_news_file(pkgdir(MyPackage))
+```
+"""
+function test_no_news_file(root::AbstractString)
+    return @testset "No release-notes file: $(basename(abspath(root)))" begin
+        found = _news_files(root)
+        for f in found
+            @error "Release-notes file in the repository" file = f
+        end
+        @test isempty(found)
+    end
+end
+
+# Whether a file name is a release-notes file: `NEWS.md`, `release-notes.md`,
+# `CHANGELOG` and the like, in any case or extension.
+function _is_news_file(name::AbstractString)
+    stem = uppercase(replace(first(splitext(name)), '-' => '_'))
+    return stem in _NEWS_FILES
+end
+
+# The release-notes files at the top of `root`.
+function _news_files(root::AbstractString)
+    names = filter(f -> isfile(joinpath(root, f)), readdir(root))
+    return String[f for f in names if _is_news_file(f)]
 end

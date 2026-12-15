@@ -1,4 +1,4 @@
-"""
+@doc raw"""
     EpiAwarePackageTools
 
 Shared, package-agnostic test utilities for EpiAware Julia packages.
@@ -123,22 +123,45 @@ export test_aqua, test_jet, test_explicit_imports, test_import_centralisation
 export dynamicppl_model_filter
 export test_docstring_format, test_ext_ambiguities, test_doctest,
     test_formatting, test_linting
-export test_readme_sections, STANDARD_README_SECTIONS, MANAGED_README_SECTIONS
-export STALE_README_HEADINGS, BANNED_README_WORDS
+export test_readme_sections
 export test_readme_placeholders, test_readme_prose, test_readme_bullets
 export test_docs_layout, test_docs_pages_in_sync
-export on_surface_ambiguities, raw_ambiguity_count
+export test_comment_history, test_no_news_file
 export test_option_validation
-export scaffold, scaffold_generate, scaffold_inputs, setup_checklist
-export compat_audit, CompatAudit, HeldBackDependency, RaisedFloor
+export scaffold, scaffold_generate, setup_checklist
+export compat_audit
 
 # `update` is `public`, not `export`ed: a scaffolded `docs/make.jl`
 # does `using EpiAwarePackageTools` alongside `using <ThePackage>`, so a
 # bare `export`ed `update` could collide with a package's own `update`
-# export and leave the name unbound in `Main`. `public` avoids this
-# — a `public`-not-`export`ed name is never brought into scope by a bare
-# `using`. `scaffold_update` remains a `public` alias
-# (`const scaffold_update = update` in scaffold.jl) for existing callers.
+# export and leave the name unbound in `Main`. `scaffold_update` remains a
+# `public` alias (`const scaffold_update = update` in scaffold.jl). The
+# `public` declaration is at the foot of this file.
+export ADRegistry, check_broken, test_working_backend, test_partial_backend
+export ad_backend_support_table, test_ad_broken_reasons
+export test_reference_gradients
+export run_selected
+export build_docs, deploy_built_docs
+# Bound here as well as in `DocsBuild` because the scaffolded AD-comparison
+# page calls them as `EpiAwarePackageTools.load_ad_benchmarks`, and that page
+# says `import EpiAwarePackageTools` and nothing deeper. They are `public`.
+
+using .DocsBuild: build_docs, deploy_built_docs
+# Aliases, not imports: before Julia 1.11 there is no `public`, so an imported
+# name that is not exported reads as an unused explicit import.
+const load_ad_benchmarks = DocsBuild.load_ad_benchmarks
+const ad_benchmark_note = DocsBuild.ad_benchmark_note
+
+# Names a package reaches for by qualification (or an explicit
+# `using EpiAwarePackageTools: name`), not by a bare `using`: the data a check
+# is configured from (`STANDARD_README_SECTIONS`, `BANNED_README_WORDS`, ...),
+# tuning constants, result types, and helpers the managed drivers call. They
+# are part of the documented API, so they are `public` rather than `export`ed,
+# which keeps a bare `using EpiAwarePackageTools` from binding about thirty
+# names that may collide with a package's own.
+#
+# `update` and `scaffold_update` are `public` for the same reason (see
+# `scaffold.jl`).
 #
 # `public` is a Julia >= 1.11 parse feature, so the declaration is built from
 # a string rather than written literally: a bare `public ...` line is a parse
@@ -146,18 +169,22 @@ export compat_audit, CompatAudit, HeldBackDependency, RaisedFloor
 # simply neither `export`ed nor `public`, which is the same visibility a
 # `using` sees either way.
 if VERSION >= v"1.11"
-    Core.eval(@__MODULE__, Meta.parse("public update, scaffold_update"))
+    Core.eval(
+        @__MODULE__,
+        Meta.parse(
+            "public update, scaffold_update, scaffold_inputs, " *
+                "STANDARD_README_SECTIONS, MANAGED_README_SECTIONS, " *
+                "STALE_README_HEADINGS, BANNED_README_WORDS, " *
+                "on_surface_ambiguities, raw_ambiguity_count, " *
+                "DEFAULT_GRADIENT_RTOL, DEFAULT_GRADIENT_ATOL, " *
+                "ad_shard_filter, load_ad_benchmarks, ad_benchmark_note, " *
+                "CompatAudit, HeldBackDependency, RaisedFloor, " *
+                "test_source_style, test_source_paths, " *
+                "test_extensions_load, " *
+                "ad_open_failures, report_ad_open_failures, " *
+                "ad_excluded_scenarios"
+        )
+    )
 end
-export ADRegistry, check_broken, test_working_backend, test_partial_backend
-export DEFAULT_GRADIENT_RTOL, DEFAULT_GRADIENT_ATOL
-export ad_backend_support_table
-export run_selected, ad_shard_filter
-export build_docs, deploy_built_docs
-# Bound here as well as in `DocsBuild` because the scaffolded AD-comparison
-# page calls them directly, and that page says `import EpiAwarePackageTools`
-# and nothing deeper.
-export load_ad_benchmarks, ad_benchmark_note
-
-using .DocsBuild: build_docs, deploy_built_docs, load_ad_benchmarks, ad_benchmark_note
 
 end # module EpiAwarePackageTools

@@ -32,7 +32,7 @@ EpiAwarePackageTools.update(pkgdir(MyPackage))
 
 ## Installation
 
-Once the package is registered in the General registry:
+Install it from the General registry:
 
 ```julia
 pkg> add EpiAwarePackageTools
@@ -68,19 +68,24 @@ Pkg.add("EpiAwarePackageTools")
 
 ## Part of the EpiAware ecosystem
 
-EpiAwarePackageTools is part of [EpiAware](https://epiaware.org), a set of composable tools for infectious disease modelling. See the [other packages](https://github.com/EpiAware) in the ecosystem.
+EpiAwarePackageTools is part of [EpiAware](https://epiaware.org), a set of composable tools for infectious disease modelling.
+See the [other packages](https://github.com/EpiAware) in the ecosystem.
 
 ## Contributing
 
-We welcome contributions and new contributors! Please open an issue or pull request on [GitHub](https://github.com/EpiAware/EpiAwarePackageTools.jl). This package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
+We welcome contributions and new contributors!
+Please open an issue or pull request on [GitHub](https://github.com/EpiAware/EpiAwarePackageTools.jl).
+This package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
 
 ## How to cite
 
-If you use EpiAwarePackageTools in your work, please cite it. Citation metadata lives in [`CITATION.cff`](https://github.com/EpiAware/EpiAwarePackageTools.jl/blob/main/CITATION.cff), which GitHub renders as a "Cite this repository" button on the repository page.
+If you use EpiAwarePackageTools in your work, please cite it.
+Citation metadata lives in `CITATION.cff` in the repository root, which GitHub renders as a "Cite this repository" button on the [repository page](https://github.com/EpiAware/EpiAwarePackageTools.jl).
 
 ## Code of conduct
 
-Please note that the EpiAwarePackageTools project is released with a [Contributor Code of Conduct](https://github.com/EpiAware/.github/blob/main/CODE_OF_CONDUCT.md). By contributing, you agree to abide by its terms.
+Please note that the EpiAwarePackageTools project is released with a [Contributor Code of Conduct](https://github.com/EpiAware/.github/blob/main/CODE_OF_CONDUCT.md).
+By contributing, you agree to abide by its terms.
 <!-- standard-sections:end -->
 
 ## License

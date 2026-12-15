@@ -39,11 +39,10 @@ permissions:
   pull-requests: write
   issues: write
 
-# The Julia version and thread count the benchmarks run on. Set them with the
-# `benchmark_julia_version` and `benchmark_threads` scaffold options. One
-# version is enough for timings, so there is no version matrix.
+# The thread count the benchmarks run on, set with the `benchmark_threads`
+# scaffold option. One Julia version (the current release) is enough for
+# timings, so there is no version matrix.
 env:
-  BENCHMARK_JULIA_VERSION: '{{BENCHMARK_JULIA_VERSION}}'
   JULIA_NUM_THREADS: '{{BENCHMARK_THREADS}}'
   # Marks this layout so `update` keeps it. Without it the interleaved
   # layout is the default.
@@ -77,7 +76,7 @@ jobs:
           ref: ${{ matrix.ref }}
       - uses: julia-actions/setup-julia@v3
         with:
-          version: ${{ env.BENCHMARK_JULIA_VERSION }}
+          version: '1'
       - uses: julia-actions/cache@v3
       # The benchmark environment installs the package as a dependency
       # (`Pkg.develop` + `Pkg.instantiate` below), and Pkg honours only the
@@ -106,7 +105,7 @@ jobs:
                 Pkg.PackageSpec(name = "LocalRegistry"),
                 Pkg.PackageSpec(
                     name = "EpiAwarePackageTools",
-                    version = "{{KIT_SERIES}}")])
+                    {{KIT_SPEC}})])
             using EpiAwarePackageTools.Benchmarks: bootstrap_sources_registry
             done = bootstrap_sources_registry(pwd())
             println(isempty(done) ? "no unregistered [sources] deps" :
@@ -137,7 +136,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
         with:
-          version: ${{ env.BENCHMARK_JULIA_VERSION }}
+          version: '1'
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
@@ -156,7 +155,7 @@ jobs:
             Pkg.add([
                 Pkg.PackageSpec(
                     name = "EpiAwarePackageTools",
-                    version = "{{KIT_SERIES}}"),
+                    {{KIT_SPEC}}),
                 Pkg.PackageSpec(name = "BenchmarkTools")])
             include("benchmark/compare.jl")' \
             artifacts/bench-pr/results-pr.json \

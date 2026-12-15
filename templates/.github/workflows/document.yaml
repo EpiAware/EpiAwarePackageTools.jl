@@ -3,7 +3,7 @@ name: Documenter
 
 on:
   push:
-    branches: main
+    branches: [main, dev]
     tags: '*'
   pull_request:
   merge_group:
@@ -25,6 +25,6 @@ jobs:
       statuses: write
       pull-requests: write
       issues: write
-    uses: EpiAware/.github/.github/workflows/documentation.yml@71983c1c783b3e7195a64ba2c34a6bb4c686c07f
+    uses: EpiAware/.github/.github/workflows/documentation.yml@51fe4831af6b9259b6e05789af1d012d29d0c0d5
 {{DOCS_TIMEOUT_WITH}}    secrets:
       DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}

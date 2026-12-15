@@ -4,7 +4,7 @@
 # scenarios and marks the rest broken. Scenarios stay package-owned; the
 # harness talks to them only through the `ADRegistry` contract below.
 
-"""
+@doc raw"""
     ADRegistry
 
 The contract a package's AD-fixture module must satisfy to drive the harness.
@@ -40,14 +40,30 @@ The remaining bookkeeping accessors are optional: a registry that owns no broken
 or skipped scenarios may omit them, and the harness treats the missing accessor
 as "none". Define them only when a package actually has such scenarios.
 
-  - `broken_scenario_names(reg)` (optional) returning a collection of scenario
-    names broken on every backend. Default: empty.
-  - `backend_broken_scenarios(reg)` (optional) returning a
-    `Dict{String, Set{String}}` of per-backend broken scenario names. Default:
-    empty.
-  - `backend_skip_scenarios(reg)` (optional) returning a
-    `Dict{String, Set{String}}` of per-backend scenario names too unstable to
-    run at all. Default: empty.
+  - `broken_scenario_names(reg)` (optional) returning the scenarios broken on
+    every backend, as a `Dict` from scenario name to the reason it is broken.
+    Default: empty.
+  - `backend_broken_scenarios(reg)` (optional) returning a `Dict` from backend
+    name to a `Dict` of scenario name to reason, for scenarios broken on that
+    backend. Default: empty.
+  - `backend_skip_scenarios(reg)` (optional) returning the same shape for
+    scenarios too unstable to run at all. Default: empty.
+  - `reference_skip_scenarios(reg)` (optional) returning a `Dict` from scenario
+    name to the reason its ForwardDiff reference is not cross-checked against
+    finite differences, for a non-smooth scenario. It is an open failure and is
+    reported with the others. Default: empty.
+  - `reference_function_overrides(reg)` (optional) returning a `Dict` from
+    scenario name to a function with the same signature as the scenario's own
+    `f`, which the finite-difference reference differentiates instead. It is for
+    a scenario that deliberately holds part of the computation out of
+    differentiation, so that `f` itself is not what the gradient is of. Say why
+    in a comment beside the entry. Default: none.
+
+A broken or skipped entry is an open failure, and it carries its cause. A plain
+collection of names is still read, but an entry with no reason fails
+[`test_ad_broken_reasons`](@ref), which [`test_working_backend`](@ref) runs, so
+a gap is never recorded without saying why. A declared-broken scenario that
+passes also fails, so a fixed gap cannot stay on the list.
   - `gradient_tolerance(reg)` (optional) returning the `(; rtol, atol)` a
     gradient must meet against its reference, either one for every backend
     or a `Dict` from backend name to one. A missing backend or field takes
@@ -72,7 +88,10 @@ function _ad_shard(env = ENV)
     m === nothing && throw(
         ArgumentError("AD_SHARD must look like \"k/n\", got \"$raw\"")
     )
-    k, n = parse(Int, something(m.captures[1])), parse(Int, something(m.captures[2]))
+    k, n = parse(Int, something(m.captures[1])), parse(
+            Int,
+            something(m.captures[2])
+        )
     (1 <= k <= n) || throw(
         ArgumentError("AD_SHARD \"$raw\" needs 1 <= k <= n")
     )
@@ -214,7 +233,7 @@ function _deal_ad_items(items, k::Integer, n::Integer)
     return Set(vcat(self, _shard_items(rest, k, n)))
 end
 
-"""
+@doc raw"""
     ad_shard_filter(dir, wanted = _ -> true; env = ENV)
 
 A TestItemRunner `filter` predicate that keeps this shard's part of the AD test
@@ -285,20 +304,39 @@ end
 # scenarios, so a package without such scenarios need not define empty stubs.
 function _global_broken(reg)
     return _has_accessor(reg, :broken_scenario_names) ?
-        reg.broken_scenario_names() : String[]
+        reg.broken_scenario_names() : Dict{String, String}()
 end
 function _per_backend_broken(reg)
     return _has_accessor(reg, :backend_broken_scenarios) ?
-        reg.backend_broken_scenarios() : Dict{String, Set{String}}()
+        reg.backend_broken_scenarios() : Dict{String, Dict{String, String}}()
 end
 function _per_backend_skip(reg)
     return _has_accessor(reg, :backend_skip_scenarios) ?
-        reg.backend_skip_scenarios() : Dict{String, Set{String}}()
+        reg.backend_skip_scenarios() : Dict{String, Dict{String, String}}()
 end
+function _reference_skip(reg)
+    return _has_accessor(reg, :reference_skip_scenarios) ?
+        reg.reference_skip_scenarios() : Dict{String, String}()
+end
+function _reference_function_overrides(reg)
+    return _has_accessor(reg, :reference_function_overrides) ?
+        reg.reference_function_overrides() : Dict{String, Function}()
+end
+
+# The scenario names in an entry collection: the keys of a `Dict` (name =>
+# reason), or the items of a plain collection of names.
+_entry_names(x::AbstractDict) = Set{String}(String.(keys(x)))
+_entry_names(x) = Set{String}(String.(x))
+
+# `name => reason` for each entry, with `""` for one declared without a reason.
+function _entry_reasons(x::AbstractDict)
+    return Dict{String, String}(String(k) => String(v) for (k, v) in x)
+end
+_entry_reasons(x) = Dict{String, String}(String(k) => "" for k in x)
 
 _entry(reg, name) = only(filter(e -> e.name == name, _backends(reg)))
 
-"""
+@doc raw"""
     DEFAULT_GRADIENT_RTOL
 
 Default relative tolerance for an AD gradient against its ForwardDiff
@@ -307,7 +345,7 @@ margin while still catching a wrong coordinate.
 """
 const DEFAULT_GRADIENT_RTOL = 1.0e-6
 
-"""
+@doc raw"""
     DEFAULT_GRADIENT_ATOL
 
 Default absolute tolerance for an AD gradient against its reference.
@@ -330,8 +368,9 @@ function _gradient_tolerance(reg, name, rtol, atol)
     )
 end
 
-"""
-    check_broken(scenarios_list, backend; rtol = 1e-6, atol = 1e-6)
+@doc raw"""
+    check_broken(scenarios_list, backend; rtol = 1e-6, atol = 1e-6,
+        strict = false, label = "")
 
 Run each scenario through plain `DifferentiationInterface.gradient` and record
 whether it matches its reference.
@@ -339,11 +378,16 @@ whether it matches its reference.
 A scenario passes (`@test true`) when the gradient is a finite vector matching
 `scen.res1` within tolerance, and is marked `@test_broken` otherwise. This lets
 a partial backend record the coverage it does have without an all-or-nothing
-result. `DifferentiationInterface` must be loaded by the caller.
+result. With `strict = true` the list is a set of declared failures, so a
+scenario that passes is a failure: the declaration is stale and should be
+removed. The failure names the scenario and `label` (the backend). `strict` is
+what [`test_working_backend`](@ref) uses for its broken entries.
+`DifferentiationInterface` must be loaded by the caller.
 """
 function check_broken(
         scenarios_list, backend;
-        rtol = DEFAULT_GRADIENT_RTOL, atol = DEFAULT_GRADIENT_ATOL
+        rtol = DEFAULT_GRADIENT_RTOL, atol = DEFAULT_GRADIENT_ATOL,
+        strict::Bool = false, label::AbstractString = ""
     )
     DI = _require_pkg(
         "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63",
@@ -360,12 +404,35 @@ function check_broken(
         catch
             false
         end
-        ok ? (@test ok) : (@test_broken ok)
+        if strict && ok
+            @error(
+                "A declared-broken AD entry now passes; remove it from " *
+                    "the registry",
+                backend = label, scenario = scen.name
+            )
+            @test !ok
+        else
+            ok ? (@test ok) : (@test_broken ok)
+        end
     end
     return nothing
 end
 
-"""
+# This shard's scenarios for backend `name`, split into the ones expected to
+# pass and the ones the registry declares broken. Declared skips are dropped.
+# The shard is dealt from the full list so every shard sees the same order.
+function _split_shard_scenarios(reg, name::AbstractString, all_scenarios)
+    global_broken = _entry_names(_global_broken(reg))
+    per_backend = _entry_names(get(_per_backend_broken(reg), name, String[]))
+    skip = _entry_names(get(_per_backend_skip(reg), name, String[]))
+    k, n = _ad_shard()
+    shard_scens = _shard_items(all_scenarios, k, n)
+    runnable = filter(s -> !(s.name in skip), shard_scens)
+    is_broken(s) = s.name in global_broken || s.name in per_backend
+    return filter(!is_broken, runnable), filter(is_broken, runnable)
+end
+
+@doc raw"""
     test_working_backend(reg, name; rtol = nothing, atol = nothing,
         scenario_intact = false)
 
@@ -398,7 +465,7 @@ registry's `scenarios` call, e.g. a package's own scenario-group selector
 function test_working_backend(
         reg, name::AbstractString;
         rtol = nothing, atol = nothing, scenario_intact::Bool = false,
-        scenario_kwargs = (;)
+        scenario_kwargs = (;), check_reference::Bool = true
     )
     DIT = _require_pkg(
         "a82114a7-5aa3-49a8-9643-716bb13727a3",
@@ -409,19 +476,11 @@ function test_working_backend(
     all_scenarios = _scenarios(
         reg; with_reference = true, scenario_kwargs = scenario_kwargs
     )
-    global_broken = Set(_global_broken(reg))
-    per_backend = get(_per_backend_broken(reg), name, Set{String}())
-    skip = get(_per_backend_skip(reg), name, Set{String}())
-    # Shard over the full scenario list so every shard sees the same order.
-    k, n = _ad_shard()
-    shard_scens = _shard_items(all_scenarios, k, n)
-    runnable = filter(s -> !(s.name in skip), shard_scens)
-    ok = filter(
-        s -> !(s.name in global_broken) && !(s.name in per_backend), runnable
-    )
-    broken_scens = filter(
-        s -> s.name in global_broken || s.name in per_backend, runnable
-    )
+    # The bookkeeping checks are about the registry, not the shard, so one
+    # shard runs them and each registry and backend reports once.
+    first_shard = _ad_shard()[1] == 1
+    first_shard && test_ad_broken_reasons(reg; check_names = false)
+    ok, broken_scens = _split_shard_scenarios(reg, name, all_scenarios)
     Base.invokelatest(
         DIT.test_differentiation,
         [backend], ok;
@@ -432,11 +491,268 @@ function test_working_backend(
         rtol = rtol,
         atol = atol
     )
-    check_broken(broken_scens, backend; rtol = rtol, atol = atol)
+    check_broken(
+        broken_scens, backend; rtol = rtol, atol = atol, strict = true,
+        label = name
+    )
+    key = (hash(reg), String(name))
+    if first_shard && !(key in _REPORTED_AD)
+        push!(_REPORTED_AD, key)
+        report_ad_open_failures(reg, name)
+    end
+    # A ForwardDiff-specific error would go unseen, since every backend is
+    # compared to that reference, so the ForwardDiff job also checks it.
+    if first_shard && check_reference &&
+            nameof(typeof(backend)) === :AutoForwardDiff
+        test_reference_gradients(reg; scenario_kwargs = scenario_kwargs)
+    end
     return nothing
 end
 
+# --- open failures: every broken or skipped entry, with its cause ------------
+
+@doc raw"""
+    ad_open_failures(reg, name = nothing)
+
+The open failures a registry declares: one `(; backend, scenario, kind, reason)`
+per broken or skipped entry, for backend `name` or, when it is `nothing`, for
+every backend. `kind` is `:broken`, `:skip`, or `:reference_skip` (a scenario
+whose ForwardDiff reference is not cross-checked, listed under the ForwardDiff
+backend), and `reason` is the stated cause (`""` when none is given). A scenario
+broken on every backend appears once per backend.
 """
+function ad_open_failures(reg, name::Union{Nothing, AbstractString} = nothing)
+    entries = collect(_backends(reg))
+    name === nothing || (entries = filter(e -> e.name == name, entries))
+    global_reasons = _entry_reasons(_global_broken(reg))
+    ref_skips = _entry_reasons(_reference_skip(reg))
+    out = NamedTuple{
+        (:backend, :scenario, :kind, :reason),
+        Tuple{String, String, Symbol, String},
+    }[]
+    for e in entries
+        b = String(e.name)
+        for (n, r) in sort!(collect(global_reasons); by = first)
+            push!(
+                out, (; backend = b, scenario = n, kind = :broken, reason = r)
+            )
+        end
+        per = _entry_reasons(get(_per_backend_broken(reg), b, String[]))
+        for (n, r) in sort!(collect(per); by = first)
+            push!(
+                out, (; backend = b, scenario = n, kind = :broken, reason = r)
+            )
+        end
+        skip = _entry_reasons(get(_per_backend_skip(reg), b, String[]))
+        for (n, r) in sort!(collect(skip); by = first)
+            push!(out, (; backend = b, scenario = n, kind = :skip, reason = r))
+        end
+        # The reference is ForwardDiff's, so its unchecked scenarios belong to
+        # that backend's list.
+        if nameof(typeof(e.backend)) === :AutoForwardDiff
+            for (n, r) in sort!(collect(ref_skips); by = first)
+                push!(
+                    out,
+                    (;
+                        backend = b, scenario = n, kind = :reference_skip,
+                        reason = r,
+                    )
+                )
+            end
+        end
+    end
+    return out
+end
+
+@doc raw"""
+    report_ad_open_failures(reg, name; io = stderr)
+
+Print backend `name`'s open failures, one line each with its cause, and append
+them to the GitHub Actions job summary when `GITHUB_STEP_SUMMARY` is set, so a
+gap is visible in the CI output rather than only as a broken-test count.
+Does nothing when the backend has none. Returns the number of open failures.
+"""
+function report_ad_open_failures(
+        reg, name::AbstractString; io::IO = stderr
+    )
+    fails = collect(ad_open_failures(reg, name))
+    isempty(fails) && return 0
+    println(io, "AD open failures on ", name, ": ", length(fails))
+    for f in fails
+        reason = isempty(f.reason) ? "no reason given" : f.reason
+        println(io, "  - ", f.scenario, " (", f.kind, "): ", reason)
+    end
+    summary = get(ENV, "GITHUB_STEP_SUMMARY", "")
+    if !isempty(summary)
+        open(summary, "a") do sio
+            println(
+                sio, "### AD open failures: ", name, " (", length(fails), ")"
+            )
+            println(sio)
+            println(sio, "| Scenario | Kind | Cause |")
+            println(sio, "|:---|:---|:---|")
+            for f in fails
+                println(
+                    sio, "| ", _md_cell(f.scenario), " | ", f.kind, " | ",
+                    _md_cell(isempty(f.reason) ? "no reason given" : f.reason),
+                    " |"
+                )
+            end
+            println(sio)
+        end
+    end
+    return length(fails)
+end
+
+# A table cell: pipes escaped and line breaks folded, so a reason cannot break
+# the row.
+function _md_cell(text::AbstractString)
+    return replace(replace(String(text), "|" => "\\|"), r"\s*\n\s*" => " ")
+end
+
+# What `test_working_backend` has already reported in this process, so a
+# registry exercised twice (single and double precision, say) reports once.
+const _REPORTED_AD = Set{Tuple{UInt, String}}()
+
+@doc raw"""
+    test_ad_broken_reasons(reg)
+
+Assert every broken or skipped entry in the registry states why, and names a
+scenario and backend that exist.
+
+A broken entry with no reason, or one left over for a scenario or backend that
+has gone, is a gap nobody can act on. Each is a failure, so a registry cannot
+record a known gap without its cause. A registry whose backend list depends on
+what is loaded can name every backend in an optional `backend_names()`.
+[`test_working_backend`](@ref) checks only the reasons (`check_names = false`),
+since a name may legitimately refer to a backend loaded elsewhere.
+"""
+function test_ad_broken_reasons(
+        reg; scenario_kwargs = (;), check_names::Bool = true
+    )
+    fails = ad_open_failures(reg)
+    overrides = _reference_function_overrides(reg)
+    return @testset "AD broken entries state their cause" begin
+        for f in fails
+            @test !isempty(strip(f.reason))
+        end
+        if check_names
+            scens = Set(
+                String(s.name) for s in _scenarios(
+                        reg; with_reference = false,
+                        scenario_kwargs = scenario_kwargs
+                    )
+            )
+            # A registry whose backend list depends on what is loaded may
+            # name the full set in an optional `backend_names()`.
+            known = if _has_accessor(reg, :backend_names)
+                Set(String.(reg.backend_names()))
+            else
+                Set(String(e.name) for e in _backends(reg))
+            end
+            for f in fails
+                @test f.scenario in scens
+            end
+            for n in keys(overrides)
+                @test String(n) in scens
+            end
+            for table in (_per_backend_broken(reg), _per_backend_skip(reg))
+                for b in keys(table)
+                    @test String(b) in known
+                end
+            end
+        end
+    end
+end
+
+# The finite-difference gradient of `f` (by default `scen.f`) at `scen.x`, from
+# DifferentiationInterface's `AutoFiniteDifferences` backend with a 5-point
+# central method (about 1e-12 accurate on smooth functions). FiniteDifferences
+# and ADTypes come from the caller's environment, so the kit carries no hard
+# dependency on them.
+function _fd_gradient(scen, f = scen.f)
+    DI = _require_pkg(
+        "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63", "DifferentiationInterface"
+    )
+    ADTypes = _require_pkg("47edcb42-4c32-4615-8424-f2b9edc5f35b", "ADTypes")
+    FD = try
+        _require_pkg(
+            "26cc04aa-876d-5657-8c51-4c34ba976000", "FiniteDifferences"
+        )
+    catch
+        error(
+            "The reference check needs FiniteDifferences in the test/ad ",
+            "environment; run `EpiAwarePackageTools.update` to add it."
+        )
+    end
+    # The packages may have loaded just now, in a newer world age. The step is
+    # capped so a scenario near a boundary is not probed far from its input.
+    fdm = Base.invokelatest(FD.central_fdm, 5, 1; max_range = 1.0e-3)
+    backend = Base.invokelatest(ADTypes.AutoFiniteDifferences; fdm)
+    return Base.invokelatest(
+        DI.gradient, f, backend, float.(scen.x), scen.contexts...
+    )
+end
+
+@doc raw"""
+    test_reference_gradients(reg; max_dim = 20, rtol = 1e-4, atol = 1e-6,
+        scenario_kwargs = (;))
+
+Cross-check each scenario's ForwardDiff reference gradient against finite
+differences, taken with DifferentiationInterface's `AutoFiniteDifferences`
+backend (`FiniteDifferences.central_fdm(5, 1)`). `FiniteDifferences` must be in
+the calling environment; a package's `test/ad` environment carries it.
+
+Every backend is compared to the ForwardDiff reference, so an error specific to
+ForwardDiff would pass unseen everywhere. This catches it. It runs for scenarios
+whose input has at most `max_dim` entries, since finite differences cost
+about `4 * length(x)` evaluations each. `rtol` is loose (`1e-4`), as a
+scenario with noise or a solver tolerance cannot match finite differences more
+closely. A non-smooth scenario, where
+finite differences are meaningless, is opted out by the registry's
+`reference_skip_scenarios()`, with the reason.
+A scenario that holds part of its computation out of differentiation names the
+function to difference instead in `reference_function_overrides()`.
+[`test_working_backend`](@ref) runs this on the ForwardDiff entry; pass
+`check_reference = false` there to turn it off.
+"""
+function test_reference_gradients(
+        reg; max_dim::Integer = 20, rtol = 1.0e-4, atol = 1.0e-6,
+        scenario_kwargs = (;)
+    )
+    skipped = _entry_names(_reference_skip(reg))
+    overrides = _reference_function_overrides(reg)
+    scens = _scenarios(
+        reg; with_reference = true, scenario_kwargs = scenario_kwargs
+    )
+    return @testset "ForwardDiff reference against finite differences" begin
+        for s in scens
+            (String(s.name) in skipped || s.res1 === nothing) && continue
+            length(s.x) <= max_dim || continue
+            @testset "$(s.name)" begin
+                fd = try
+                    f = get(overrides, String(s.name), s.f)
+                    Base.invokelatest(_fd_gradient, s, f)
+                catch err
+                    @error(
+                        "Finite differences failed for a scenario",
+                        scenario = s.name, exception = err
+                    )
+                    nothing
+                end
+                @test fd !== nothing
+                if fd !== nothing
+                    # Single precision cannot hold `1e-4` against differences.
+                    single = eltype(s.x) <: Union{Float16, Float32}
+                    tol = single ? max(rtol, 1.0e-2) : rtol
+                    @test isapprox(s.res1, fd; rtol = tol, atol = atol)
+                end
+            end
+        end
+    end
+end
+
+@doc raw"""
     ad_backend_support_table(reg; scenario_kwargs = (;)) -> String
 
 Render a Markdown table summarising, per registry backend, how many of the
@@ -462,40 +778,53 @@ function ad_backend_support_table(reg; scenario_kwargs = (;))
     )
     names = [String(s.name) for s in scens]
     total = length(names)
-    global_broken = Set(String.(_global_broken(reg)))
-    per_broken = _per_backend_broken(reg)
-    per_skip = _per_backend_skip(reg)
-    fmt(v) = isempty(v) ? "none" : join(v, ", ")
+    # `name (reason)`, so a gap shows its cause in the table.
+    function fmt(fails)
+        isempty(fails) && return "none"
+        return join(
+            (
+                isempty(f.reason) ? f.scenario :
+                    string(f.scenario, " (", _md_cell(f.reason), ")")
+                    for f in fails
+            ), ", "
+        )
+    end
     lines = [
-        "| Backend | Scenarios | Declared broken | Skipped |",
-        "|:---|:---:|:---|:---|",
+        "| Backend | Scenarios | Open failures | Declared broken | Skipped |",
+        "|:---|:---:|:---:|:---|:---|",
     ]
     for e in entries
-        broken = sort!(
-            [
-                n
-                    for n in names
-                    if n in global_broken ||
-                    n in get(per_broken, e.name, Set{String}())
-            ]
-        )
-        skipped = sort!(
-            [
-                n for n in names
-                    if n in get(per_skip, e.name, Set{String}())
-            ]
-        )
-        n_ok = total - length(union(Set(broken), Set(skipped)))
+        fails = filter(f -> f.scenario in names, ad_open_failures(reg, e.name))
+        broken = filter(f -> f.kind === :broken, fails)
+        skipped = filter(f -> f.kind === :skip, fails)
+        n_ok = total - length(unique(f.scenario for f in [broken; skipped]))
+        refs = filter(f -> f.kind === :reference_skip, fails)
         push!(
             lines,
             "| " * e.name * " | " * string(n_ok) * "/" * string(total) *
-                " | " * fmt(broken) * " | " * fmt(skipped) * " |"
+                " | " * string(length(unique(f.scenario for f in fails))) *
+                " | " * fmt(broken) *
+                " | " * fmt(skipped) * (
+                isempty(refs) ? "" : "; reference unchecked: " * fmt(refs)
+            ) * " |"
         )
     end
     return join(lines, "\n")
 end
 
+@doc raw"""
+    ad_excluded_scenarios(reg, name)
+
+The scenario names backend `name` does not run: those declared broken on every
+backend, broken on `name`, or skipped on it. The managed AD-comparison page uses
+it to leave those out of the backend's benchmark rows.
 """
+function ad_excluded_scenarios(reg, name::AbstractString)
+    fails = ad_open_failures(reg, name)
+    return Set{String}(f.scenario for f in fails if f.kind in (:broken, :skip))
+end
+
+@doc raw"""
     test_partial_backend(reg, name; rtol = nothing, atol = nothing)
 
 Test a partially-supported backend by running every scenario through
@@ -519,7 +848,7 @@ function test_partial_backend(
     return nothing
 end
 
-"""
+@doc raw"""
     run_selected(reg; backends = String[], scenarios = String[],
         rtol = nothing, atol = nothing, scenario_kwargs = (;), verbose = true)
 
@@ -595,7 +924,7 @@ function run_selected(
     for (s, b) in pairs
         sname = String(s.name)
         begin
-            if sname in get(skip, b.name, Set{String}())
+            if sname in _entry_names(get(skip, b.name, String[]))
                 push!(
                     results,
                     (
@@ -658,4 +987,91 @@ function run_selected(
     end
 
     return results
+end
+
+# --- package extensions load ------------------------------------------------
+
+# The `(name, triggers)` of each extension in a parsed Project.toml.
+function _extension_triggers(project::AbstractDict)
+    exts = get(project, "extensions", Dict{String, Any}())
+    return [
+        String(name) => String.(t isa AbstractString ? [t] : t)
+            for (name, t) in sort!(collect(exts); by = first)
+    ]
+end
+
+# The extensions of the package at `root` whose trigger packages are all weak
+# dependencies of it and dependencies of the environment at `env`, as `(name,
+# triggers)`, and the `name => uuid` of its weak dependencies.
+function _loadable_extensions(root::AbstractString, env::AbstractString)
+    project = Pkg.TOML.parsefile(joinpath(root, "Project.toml"))
+    weak = get(project, "weakdeps", Dict{String, Any}())
+    env_deps = get(
+        Pkg.TOML.parsefile(joinpath(env, "Project.toml")), "deps",
+        Dict{String, Any}()
+    )
+    loadable = [
+        (name, triggers) for (name, triggers) in _extension_triggers(project)
+            if all(t -> haskey(weak, t) && haskey(env_deps, t), triggers)
+    ]
+    return loadable, weak
+end
+
+# What loading extension `ext` of `mod` throws, or `""` when it loads. The
+# warning Julia logs when the triggers load names the extension but not why.
+function _extension_error(mod::Module, ext::AbstractString)
+    parent = something(Base.PkgId(mod).uuid)
+    id = Base.PkgId(Base.uuid5(parent, String(ext)), String(ext))
+    try
+        Base.require(id)
+        return ""
+    catch err
+        return sprint(showerror, err)
+    end
+end
+
+@doc raw"""
+    test_extensions_load(mod; root = pkgdir(mod),
+        env = joinpath(root, "test", "ad"))
+
+Assert every package extension that the environment at `env` can trigger loads.
+
+When an extension fails to precompile or load, Julia logs a warning and the
+package carries on without it, so tests of what the package computes can pass
+on its generic path while the extension's own methods are gone. This loads the
+trigger packages of each extension and asserts `Base.get_extension` returns a
+module, naming the extension and the error loading it threw when it does not.
+
+An extension is checked when every one of its triggers is a dependency of the
+environment at `env`; any other is not checked and produces no test, skipped or
+otherwise. The managed `test/ad/setup.jl` runs this once, in the first backend's
+job.
+
+```julia
+EpiAwarePackageTools.test_extensions_load(MyPackage)
+```
+"""
+function test_extensions_load(
+        mod::Module; root::Union{Nothing, AbstractString} = nothing,
+        env::Union{Nothing, AbstractString} = nothing
+    )
+    package_root = something(root, pkgdir(mod), "")
+    isempty(package_root) && error("$(nameof(mod)) is not a loaded package")
+    ad_env = something(env, joinpath(package_root, "test", "ad"))
+    loadable, weak = _loadable_extensions(package_root, ad_env)
+    return @testset "Extensions load: $(nameof(mod))" begin
+        for (ext, triggers) in loadable
+            @testset "$ext" begin
+                for t in triggers
+                    Base.require(Base.PkgId(Base.UUID(weak[t]), t))
+                end
+                loaded = Base.get_extension(mod, Symbol(ext))
+                if !(loaded isa Module)
+                    @error "Extension did not load" extension = ext error =
+                        _extension_error(mod, ext)
+                end
+                @test loaded isa Module
+            end
+        end
+    end
 end

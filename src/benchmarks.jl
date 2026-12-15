@@ -3,7 +3,7 @@
 # AirspeedVelocity's own `benchpkgtable`/`benchpkgplot`, separately from
 # this module.
 
-"""
+@doc raw"""
     EpiAwarePackageTools.Benchmarks
 
 Generic benchmark-reporting harness shared across EpiAware packages.
@@ -35,7 +35,7 @@ import ..EpiAwarePackageTools: _require_pkg
 import Pkg
 
 export flatten_asv, asv_comment, compare_comment, run_suite, min_merge
-export regressions
+export regressions, assert_checkout_under_test
 export fmt_time, fmt_ratio
 export git_sources, unregistered_sources, bootstrap_sources_registry
 
@@ -72,7 +72,7 @@ const TOP_N = 15               # rows shown in the "most changed" table
 _is_regression(ratio::Real, threshold::Real) =
     isfinite(ratio) && ratio >= threshold
 
-"""
+@doc raw"""
     fmt_time(ns)
 
 Format a nanosecond duration as a short human string (`ns`/`μs`/`ms`/`s`).
@@ -91,7 +91,7 @@ function fmt_time(ns::Real)
     end
 end
 
-"""
+@doc raw"""
     fmt_ratio(r)
 
 Format a head/base ratio to three digits. Returns `"—"` for `NaN`.
@@ -171,7 +171,7 @@ function _find_results(
     error("could not match rev $rev among $(basename.(candidates))")
 end
 
-"""
+@doc raw"""
     flatten_asv(dir, pkg, rev) -> Dict{String, Float64}
 
 Read the AirspeedVelocity `results_<pkg>@<rev>.json` file in `dir` and return a
@@ -317,7 +317,7 @@ function _full_section(io, base, head, prefix)
     return println(io, "\n</details>")
 end
 
-"""
+@doc raw"""
     asv_comment(base, head; ad_prefix = "AD gradients/") -> String
 
 Build a Markdown PR comment comparing two flat result maps (as returned by
@@ -351,7 +351,7 @@ function asv_comment(
     return String(take!(io))
 end
 
-"""
+@doc raw"""
     asv_comment(dir, pkg, base_rev, head_rev; ad_prefix = "AD gradients/")
         -> String
 
@@ -444,15 +444,20 @@ function _check_threshold(threshold::Real)
     return threshold
 end
 
-function _load_rows(pr_file::AbstractString, base_file::AbstractString)
+# The rows of a comparison. A `nothing` base is one that failed to run: every
+# benchmark is then PR-only.
+function _load_rows(
+        pr_file::AbstractString, base_file::Union{Nothing, AbstractString}
+    )
     BT = _benchmarktools()
     load_group(path) = Base.invokelatest(BT.load, path)[1]
     pr = _index_results(BT, load_group(pr_file))
-    base = _index_results(BT, load_group(base_file))
+    base = base_file === nothing ? empty(pr) :
+        _index_results(BT, load_group(base_file))
     return _build_rows(pr, base)
 end
 
-"""
+@doc raw"""
     regressions(pr_file, base_file, threshold) -> Vector{Pair{String, Float64}}
 
 The benchmarks that regressed between two BenchmarkTools result files.
@@ -460,17 +465,19 @@ The benchmarks that regressed between two BenchmarkTools result files.
 Returns `name => ratio` for each benchmark whose PR/base minimum-time ratio is
 at or above `threshold`, worst first. `threshold` is a ratio above 1, so `1.2`
 flags a benchmark 20% or more slower than base. Benchmarks present in only one
-file are never flagged. Names join the key path with `" / "`, as in
+file are never flagged, so a `nothing` `base_file` (a base that failed to run)
+flags none. Names join the key path with `" / "`, as in
 [`compare_comment`](@ref). `BenchmarkTools` must be available.
 """
 function regressions(
-        pr_file::AbstractString, base_file::AbstractString, threshold::Real
+        pr_file::AbstractString, base_file::Union{Nothing, AbstractString},
+        threshold::Real
     )
     _check_threshold(threshold)
     return _regressed(_load_rows(pr_file, base_file), threshold)
 end
 
-function _gate_section(rows, threshold::Real)
+function _gate_section(rows, threshold::Real, base_failed)
     hits = _regressed(rows, threshold)
     io = IOBuffer()
     println(
@@ -485,6 +492,10 @@ function _gate_section(rows, threshold::Real)
             println(io, "- ", name, " (", fmt_ratio(ratio), "×)")
         end
     end
+    isempty(base_failed) || println(
+        io, "\nThe gate was not evaluated for the benchmarks whose base ",
+        "failed to run."
+    )
     return String(take!(io))
 end
 
@@ -555,15 +566,19 @@ function _summary_table(rows, group_of, group_order)
     return String(take!(io))
 end
 
-"""
+@doc raw"""
     compare_comment(pr_file, base_file; ad_prefix = "AD gradients",
         backend_order = String[],
         marker = "<!-- benchmark-comparison -->",
-        regression_threshold = nothing) -> String
+        regression_threshold = nothing, base_failed = String[]) -> String
 
 Compare two BenchmarkTools result files and build a Markdown PR comment.
 
-`pr_file` and `base_file` are paths BenchmarkTools can `load`. The comment
+`pr_file` and `base_file` are paths BenchmarkTools can `load`. `base_file` is
+`nothing` when the base revision failed to run, and `base_failed` names the
+benchmark groups (matrix cells) whose base failed: the comment then opens with
+a note, and those benchmarks show the PR time only, marked *(new)*, with no
+comparison. The comment
 opens with `marker` (so the CI step can find and update its own comment), then
 a bucketed summary table (counts of benchmarks per PR/base time bucket, grouped
 into "Evaluation" plus one row per AD backend), then collapsed per-benchmark
@@ -579,11 +594,12 @@ regression gate section that names the benchmarks [`regressions`](@ref) flags
 at that threshold. `BenchmarkTools` must be available.
 """
 function compare_comment(
-        pr_file::AbstractString, base_file::AbstractString;
+        pr_file::AbstractString, base_file::Union{Nothing, AbstractString};
         ad_prefix::AbstractString = "AD gradients",
         backend_order::AbstractVector{<:AbstractString} = String[],
         marker::AbstractString = "<!-- benchmark-comparison -->",
-        regression_threshold::Union{Nothing, Real} = nothing
+        regression_threshold::Union{Nothing, Real} = nothing,
+        base_failed::AbstractVector{<:AbstractString} = String[]
     )
     regression_threshold === nothing || _check_threshold(regression_threshold)
     rows = _load_rows(pr_file, base_file)
@@ -600,14 +616,23 @@ function compare_comment(
     io = IOBuffer()
     println(io, marker)
     println(io, "## Benchmark comparison vs base\n")
-    println(
-        io,
-        "Minimum time per call. Buckets are **PR time as a % of base, so ",
-        "lower is faster** (🟢 faster, ⚪ within ",
-        round(Int, 100CHANGE_THRESHOLD),
-        "%, 🔴 slower). Counts of benchmarks per bucket:\n"
+    isempty(base_failed) || println(
+        io, "> **The base revision failed to run for: ",
+        join(base_failed, ", "), ".**\n> Those benchmarks show the PR time ",
+        "only, marked *(new)*, and are not compared.\n"
     )
-    print(io, _summary_table(rows, group_of, group_order))
+    if any(r -> !isnan(r.time_ratio), rows)
+        println(
+            io,
+            "Minimum time per call. Buckets are **PR time as a % of base, so ",
+            "lower is faster** (🟢 faster, ⚪ within ",
+            round(Int, 100CHANGE_THRESHOLD),
+            "%, 🔴 slower). Counts of benchmarks per bucket:\n"
+        )
+        print(io, _summary_table(rows, group_of, group_order))
+    else
+        println(io, "Minimum time per call. Nothing to compare with.")
+    end
     println(
         io, "\n<details><summary><b>Evaluation</b> — ", length(eval_rows),
         " benchmarks (by time change)</summary>\n"
@@ -621,13 +646,50 @@ function compare_comment(
     print(io, _render_table(ad_rows))
     println(io, "\n</details>")
     regression_threshold === nothing ||
-        print(io, _gate_section(rows, regression_threshold))
+        print(io, _gate_section(rows, regression_threshold, base_failed))
     return String(take!(io))
 end
 
 # ---- in-process suite runner ----------------------------------------------
 
+@doc raw"""
+    assert_checkout_under_test(root)
+
+Fail unless the package whose `Project.toml` is at `root` is loaded from `root`.
+
+A benchmark environment that resolves the registered release instead of the
+checkout times the wrong code: the before and after numbers then compare two
+copies of the same release, and a comment reports them as if they tested the
+pull request. This reads the package's name and UUID from `root/Project.toml`,
+finds it among the loaded modules, and throws an error naming both directories
+when its source is anywhere else. It also throws when the package is not loaded
+at all, so a suite that never reached the package cannot pass either.
+`benchmark/run.jl` calls it after loading the suite.
 """
+function assert_checkout_under_test(root::AbstractString)
+    toml = joinpath(root, "Project.toml")
+    isfile(toml) || error("no Project.toml at $root: nothing to check")
+    proj = Pkg.TOML.parsefile(toml)
+    name, uuid = get(proj, "name", nothing), get(proj, "uuid", nothing)
+    (name === nothing || uuid === nothing) &&
+        error("$toml names no package, so no checkout can be under test")
+    id = Base.PkgId(Base.UUID(uuid), name)
+    mod = get(Base.loaded_modules, id, nothing)
+    mod === nothing && error(
+        "$name is not loaded, so the benchmarks did not exercise the " *
+            "checkout at $root"
+    )
+    got = pkgdir(mod)
+    got !== nothing && realpath(got) == realpath(root) && return nothing
+    error(
+        "the benchmark environment loaded $name from $(repr(got)), not the ",
+        "checkout at $(repr(realpath(root))); these numbers would not test ",
+        "the change. Develop the checkout into the benchmark environment ",
+        "(`Pkg.develop(path = ...)`)."
+    )
+end
+
+@doc raw"""
     run_suite(suite; out_file = nothing, seconds = 1, verbose = true)
 
 Run a BenchmarkTools `BenchmarkGroup` and optionally save it to JSON.
@@ -674,7 +736,7 @@ function _min_node(BT, a, b)
     return tb < ta ? b : a
 end
 
-"""
+@doc raw"""
     min_merge(out_file, in_files)
 
 Merge the BenchmarkTools result files `in_files`, one per round, into
@@ -708,9 +770,10 @@ end
 # Registries are depot-level (visible everywhere), so the fix is a
 # throwaway registry of the pinned revisions, built by
 # [`bootstrap_sources_registry`] via `LocalRegistry` (lazily loaded). Path
-# sources resolve relative to the environment or are staged in place, and are not registered. No-op when `[sources]` has only those.
+# sources resolve relative to the environment or are staged in place, and are
+# not registered. No-op when `[sources]` has only those.
 
-"""
+@doc raw"""
 The scratch registry the benchmark CI bootstraps into the runner's depot.
 """
 const SCRATCH_REGISTRY = "EpiAwareScratch"
@@ -726,7 +789,7 @@ const _SCRATCH_GITCONFIG = Dict(
 
 const _Source = @NamedTuple{name::String, url::String, rev::String}
 
-"""
+@doc raw"""
     git_sources(project) -> Vector{@NamedTuple{name, url, rev}}
 
 The git-pinned entries of a project's `[sources]` section, sorted by name.
@@ -768,7 +831,7 @@ function _is_registered(
     return false
 end
 
-"""
+@doc raw"""
     unregistered_sources(project; ignore_registry = SCRATCH_REGISTRY)
         -> Vector{@NamedTuple{name, url, rev}}
 
@@ -794,7 +857,7 @@ function unregistered_sources(
     end
 end
 
-"""
+@doc raw"""
     bootstrap_sources_registry(project = pwd(); depot, registry_name,
         work_dir, gitconfig) -> Vector{String}
 

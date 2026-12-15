@@ -68,6 +68,9 @@ An overridden file no longer receives kit fixes, so prefer the supported hooks w
 
 - `scaffold` with `force = true` ignores the marker, so a new package always starts fully managed.
 - Marker-delimited regions in package-owned files are refreshed on every sync regardless: the README badge block, the README standard sections, the `.gitignore` managed block, the `CLAUDE.md` standards block, and the `[workspace]` stanza in `Project.toml`.
+The stanza lists `test` and `docs`, or only `test` when `ad = true`.
+With AD enabled the docs environment holds `ADFixtures` and so every AD backend, and a docs-only backend that supports no pre-release Julia (Mooncake on 1.14) would make `test (pre)` unresolvable.
+The docs environment then resolves on its own, and `update` narrows the retired `["test", "docs"]` default once.
   Edit outside their markers instead.
   There is no region-level opt-out.
 - A retired path is deleted on sync even if it carries the marker.
@@ -181,15 +184,49 @@ The managed `registrability.yaml` caller runs two read-only checks when `Project
   It warns by default.
   Set `fail_on_revdep_break: true` on the caller job to make it fail.
 
-## Unregistered `[sources]` pins and the Julia floor
+## A README with its own sections
 
-`[sources]` needs Julia 1.11.
-Earlier versions ignore it without error.
+A README with its own Contributing, Code of conduct or citation sections but no `<!-- standard-sections:start -->` marker is left alone, and `update` warns.
+Delete those sections to adopt the managed block.
 
-If your package pins a dependency by git `[sources]`, the kit holds it to Julia 1.11.
-It detects the pin from the committed environments, or you pass `unregistered_sources = true` to `scaffold` or `update`.
-It then warns about any `[compat]` bound or CI leg below 1.11.
-Other packages can reach Julia 1.10, and their `tests.yml` matrix includes an `lts` leg.
+## The Julia floor
+
+The EpiAware ecosystem supports Julia 1.12 and later.
+A new package is generated with `julia = "1.12"`, and its `tests.yml` matrix is `["1", "pre"]` with no `lts` leg.
+The managed `[workspace]` layout also needs 1.12, where workspace loading starts.
+
+A package that still declares an older Julia keeps working.
+Its `[compat] julia` is its own, and `update` seeds the matrix with the lowest Julia that compat admits, or 1.12 when that is lower.
+The seed never has an `lts` leg.
+A `julia_versions` value you committed is kept, with one exception: an entry below the lowest Julia that `[compat] julia` admits cannot resolve, so `update` raises it to that version and drops `lts` once 1.10 is out of range.
+The downgrade job's `julia_version` is raised the same way.
+A package that declares `julia = "1.13"` therefore moves its test matrix and downgrade job to 1.13 with `update`, and a new scaffold seeds `["1.13", "1", "pre"]`.
+Raise `[compat] julia` to `"1.12"` and drop `lts` from `julia_versions` when you move to the floor.
+
+## Upgrading to 0.6
+
+Run `update(".")` and commit the result.
+It changes four things for you:
+
+- With `ad = true` the root `[workspace]` lists only `test`, so the docs environment resolves on its own.
+  A docs environment outside the workspace no longer reads the root `[sources]`, so `update` copies each git pin of a root dependency into `docs/Project.toml`, with its `[deps]` entry and compat bound.
+  Entries already in `docs/Project.toml` are kept, and path pins are not copied.
+- `ad.yaml` gains an `ad-enzyme-reverse` job on Julia 1.12. Update any required status check on `ad / Enzyme reverse`.
+- `TestItemRunner` and `EpiAwarePackageTools` bounds in `test/`, `test/ad`, `docs/` and `benchmark/` are raised to `1.3` and `0.6`.
+  The `0.6` bound resolves once 0.6.0 is registered.
+- The seeded test matrix is `["1.12", "1", "pre"]`.
+
+Do these yourself: set `julia = "1.12"` in `Project.toml` and drop `lts` from `julia_versions`.
+The docs and benchmark builds run on the current release, so a backend that crashes there is fixed in the package with a rule, not by pinning the Julia version.
+
+## Unregistered `[sources]` pins
+
+If your package pins a dependency by git `[sources]`, the kit does not write the `downgrade-compat` job, and `update` warns that it was skipped.
+The minimum-version resolve ignores `[sources]`, so it cannot resolve a dependency that exists only at a pinned commit.
+The job returns once the pins are replaced by registered releases.
+
+The kit detects the pin from the root `Project.toml` and `test/Project.toml`, the environments the test and downgrade jobs resolve, or you pass `unregistered_sources = true` to `scaffold` or `update`.
+A pin in `docs`, `benchmark`, `test/jet` or `test/ad` does not count, and `unregistered_sources = false` is honoured when passed.
 
 Every `[compat]` bound in `test/Project.toml` must resolve on every matrix leg.
 JET has nothing past 0.9.18 for Julia 1.10, so its seeded bound reaches back to 0.9.

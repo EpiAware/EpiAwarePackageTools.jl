@@ -1,23 +1,25 @@
 # Exercise the QA helpers. The docstring/format checks run over
-# EpiAwarePackageTools itself (a clean module); the ambiguity and doctest helpers
-# are checked on their structure and a tiny synthetic case so the suite stays
-# light and package-agnostic.
+# EpiAwarePackageTools itself (a clean module); the ambiguity and doctest
+# helpers are checked on their structure and a tiny synthetic case so the suite
+# stays light and package-agnostic.
 
 @testitem "QA helpers" begin
     using Test
     using EpiAwarePackageTools
+    using EpiAwarePackageTools: STANDARD_README_SECTIONS, BANNED_README_WORDS,
+        on_surface_ambiguities, raw_ambiguity_count
     using Random
 
     # A testset that tallies Fail/Error and never throws. The helpers under test
-    # build their own nested `@testset`s; with `CountingTestSet` as the outer set
-    # of `@testset`, every nested set is also a `CountingTestSet`. Each records a
-    # direct `@test` Fail/Error into its own `fails`; on `finish` a nested set
-    # folds its `fails` into its parent (so leaf counts bubble up), and the
-    # outermost set (no enclosing testset) simply returns itself without throwing.
-    # Reading `fails` off the returned outermost set is therefore version-stable:
-    # it does not depend on the `TestSetException` thrown on a top-level finish
-    # (whose behaviour varies, e.g. 1.13-pre) nor leak failures into the
-    # surrounding suite. `description`/`fails` field names match what
+    # build their own nested `@testset`s; with `CountingTestSet` as the outer
+    # set of `@testset`, every nested set is also a `CountingTestSet`. Each
+    # records a direct `@test` Fail/Error into its own `fails`; on `finish` a
+    # nested set folds its `fails` into its parent (so leaf counts bubble up),
+    # and the outermost set (no enclosing testset) simply returns itself without
+    # throwing. Reading `fails` off the returned outermost set is therefore
+    # version-stable: it does not depend on the `TestSetException` thrown on a
+    # top-level finish (whose behaviour varies, e.g. 1.13-pre) nor leak failures
+    # into the surrounding suite. `description`/`fails` field names match what
     # `Test.@testset` constructs and passes.
     mutable struct CountingTestSet <: Test.AbstractTestSet
         description::String
@@ -41,11 +43,11 @@
         return ts
     end
 
-    # True when running `f` (a check that internally builds a `@testset`) records
-    # at least one Fail/Error. `f` runs under a `CountingTestSet`, which tallies
-    # the check's Fail/Errors and swallows them (never re-recording into the
-    # surrounding suite or throwing). See the type's docstring for why this is
-    # version-stable across Julia releases.
+    # True when running `f` (a check that internally builds a `@testset`)
+    # records at least one Fail/Error. `f` runs under a `CountingTestSet`, which
+    # tallies the check's Fail/Errors and swallows them (never re-recording into
+    # the surrounding suite or throwing). See the type's docstring for why this
+    # is version-stable across Julia releases.
     function check_flags(f)
         ts = @testset CountingTestSet "check_flags" begin
             f()
@@ -54,14 +56,15 @@
     end
 
     # A synthetic conforming module: its exported symbols follow the docstring
-    # conventions (Arguments / Keyword Arguments sections, an Examples section with
-    # a jldoctest block, fields named in the struct docstring, a resolving @ref). Defined at top level so its
-    # docstrings register before the testset runs.
+    # conventions (Arguments / Keyword Arguments sections, an Examples section
+    # with a jldoctest block, fields named in the struct docstring, a resolving
+    # @ref). Defined at top level so its docstrings register before the testset
+    # runs.
     module _Conforming
 
     export Widget, build
 
-    """
+    @doc raw"""
         Widget
 
     A widget.
@@ -75,7 +78,7 @@
         size::Int
     end
 
-    """
+    @doc raw"""
         build(n; scale = 1)
 
     Build something.
@@ -102,7 +105,7 @@
     # a fence outside an Examples section, and no example at all.
     module _ExPlain
     export f
-    """
+    @doc raw"""
         f(x)
 
     Do a thing to `x`.
@@ -121,7 +124,7 @@
 
     module _ExAtExample
     export f
-    """
+    @doc raw"""
         f(x)
 
     Do a thing to `x`.
@@ -140,7 +143,7 @@
 
     module _ExLaterHeading
     export f
-    """
+    @doc raw"""
         f(x)
 
     Do a thing to `x`.
@@ -163,7 +166,7 @@
 
     module _ExNoSection
     export f
-    """
+    @doc raw"""
         f(x)
 
     Do a thing to `x`.
@@ -178,8 +181,9 @@
     f(x) = x
     end # module _ExNoSection
 
-    # A synthetic non-conforming module: the function takes arguments and keyword
-    # arguments but documents neither section, and the struct omits its field.
+    # A synthetic non-conforming module: the function takes arguments and
+    # keyword arguments but documents neither section, and the struct omits its
+    # field.
     module _NonConforming
 
     export Gadget, run_it
@@ -214,7 +218,7 @@
 
     export SubUtils
 
-    """
+    @doc raw"""
         SubUtils
 
     A documented public submodule with a meaningful description of its purpose.
@@ -254,7 +258,7 @@
 
     @testset "QA helpers" begin
         @testset "test_docstring_format passes a conforming module" begin
-            test_docstring_format(_Conforming)
+            @test !check_flags(() -> test_docstring_format(_Conforming))
         end
 
         @testset "test_docstring_format flags a non-conforming module" begin
@@ -265,7 +269,7 @@
 
         @testset "test_docstring_format example rule" begin
             # A plain julia fence in an Examples section counts.
-            test_docstring_format(_ExPlain)
+            @test !check_flags(() -> test_docstring_format(_ExPlain))
             # `@example` never expands in a docstring, so it is flagged.
             @test check_flags(() -> test_docstring_format(_ExAtExample))
             # A fence outside an Examples section does not count.
@@ -273,7 +277,11 @@
             # A fence under a later heading does not count either.
             @test check_flags(() -> test_docstring_format(_ExLaterHeading))
             # Dropping the requirement drops the flag too.
-            test_docstring_format(_ExAtExample; require_examples = false)
+            @test !check_flags(
+                () -> test_docstring_format(
+                    _ExAtExample; require_examples = false
+                )
+            )
         end
 
         @testset "test_doctest runs docstring jldoctests" begin
@@ -329,8 +337,8 @@
 
         @testset "_docstring_content skips @template directives" begin
             # `DocStringExtensions.@template` wraps each docstring's text vector
-            # as `[directive, "<prose>", directive]`, so the authored prose is an
-            # interior element, not the last one. The reader must return the
+            # as `[directive, "<prose>", directive]`, so the authored prose is
+            # an interior element, not the last one. The reader must return the
             # prose, not a stringified directive. `_TemplateDirective` stands in
             # for a `Template` directive.
             ds = Base.Docs.DocStr(
@@ -358,6 +366,64 @@
             @test !isempty(doc)
             @test occursin("documented public submodule", doc)
             @test EpiAwarePackageTools._meaningful(doc, :SubUtils)
+        end
+
+        @testset "_docstring_content follows a re-export to its owner" begin
+            # `Owner` documents `thing`; `Reexporter` only imports and exports
+            # it, so its own meta holds nothing for the name.
+            owner = Module(:_KitDocOwner)
+            Core.eval(
+                owner, quote
+                    "A function documented in its owner."
+                    thing() = 1
+                end
+            )
+            isdefined(Main, :_KitDocOwner) ||
+                Core.eval(Main, :(const _KitDocOwner = $owner))
+            reexporter = Module(:_DocReexporter)
+            Core.eval(reexporter, :(import Main._KitDocOwner: thing))
+            Core.eval(reexporter, :(export thing))
+            doc = EpiAwarePackageTools._docstring_content(reexporter, :thing)
+            @test occursin("documented in its owner", doc)
+            # A method the re-exporter documents itself is found in its own
+            # meta.
+            Core.eval(
+                reexporter, quote
+                    "A method the re-exporter documents."
+                    thing(x::Int) = x
+                end
+            )
+            doc = EpiAwarePackageTools._docstring_content(reexporter, :thing)
+            @test occursin("re-exporter documents", doc)
+        end
+
+        @testset "_docstring_content follows a const alias" begin
+            owner = Module(:_KitAliasOwner)
+            Core.eval(
+                owner, quote
+                    "A function documented where it is defined."
+                    original() = 1
+                end
+            )
+            aliaser = Module(:_KitAliaser)
+            Core.eval(aliaser, :(const copy_of_original = $(owner.original)))
+            doc = EpiAwarePackageTools._docstring_content(
+                aliaser, :copy_of_original
+            )
+            @test occursin("documented where it is defined", doc)
+        end
+
+        @testset "_docstring_content reads a Union alias" begin
+            # `parentmodule` throws on a `Union`, which dropped the doc.
+            mod = Module(:_KitUnionAlias)
+            Core.eval(
+                mod, quote
+                    "A shape that is documented on a Union alias."
+                    const ModelShape = Union{Int, Tuple{Int, Int}}
+                end
+            )
+            doc = EpiAwarePackageTools._docstring_content(mod, :ModelShape)
+            @test occursin("documented on a Union alias", doc)
         end
 
         @testset "_docstring_content joins interpolated fragments" begin
@@ -496,7 +562,11 @@
             # satisfies the citation group, so a scaffolded package that carries
             # only the managed sections (no hand-authored License/Supporting)
             # passes the check out of the box (#201).
-            how_to_cite = replace(conforming, "## License\nMIT.\n" => "## How to cite\ncite it.\n")
+            how_to_cite = replace(
+                conforming,
+                "## License\nMIT.\n" => "## How " *
+                    "to cite\ncite it.\n"
+            )
             mktempdir() do dir
                 write(joinpath(dir, "README.md"), how_to_cite)
                 test_readme_sections(dir)
@@ -520,9 +590,9 @@
             # A package-owned `## License` sitting above the appended managed
             # block passes: the block is appended at the end of the README, so a
             # section that already lived at the bottom ends up above it. The kit
-            # guarantees only the order of the sections it manages, so an earlier
-            # package-owned License must not be mistaken for the managed citation
-            # section (#236).
+            # guarantees only the order of the sections it manages, so an
+            # earlier package-owned License must not be mistaken for the managed
+            # citation section (#236).
             license_above = """
             # MyPkg
 
@@ -647,7 +717,8 @@
                         managed_block(
                         [
                             "## How to cite\ncite it.",
-                            "## Contributing\nc.", "## Code of conduct\nbe kind.",
+                            "## Contributing\nc.", "## Code of conduct\nbe " *
+                                "kind.",
                         ]
                     )
                 )
@@ -676,12 +747,13 @@
             test_readme_sections(root)
 
             # A missing README skips rather than erroring (e.g. a
-            # freshly-`scaffold_generate`d package with no README yet); the function
-            # returns early with `nothing` rather than a testset.
+            # freshly-`scaffold_generate`d package with no README yet); the
+            # function returns early with `nothing` rather than a testset.
             mktempdir() do dir
-                @test test_readme_sections(
-                    joinpath(dir, "no-such-readme.md")
-                ) === nothing
+                r = Ref{Any}(missing)
+                absent = joinpath(dir, "no-such-readme.md")
+                @test !check_flags(() -> (r[] = test_readme_sections(absent)))
+                @test r[] === nothing
             end
 
             # A Related packages section is required, in the slot after Getting
@@ -811,9 +883,12 @@
 
             # A missing README skips rather than erroring.
             mktempdir() do dir
-                @test test_readme_placeholders(
-                    joinpath(dir, "no-such-readme.md")
-                ) === nothing
+                r = Ref{Any}(missing)
+                absent = joinpath(dir, "no-such-readme.md")
+                @test !check_flags(
+                    () -> (r[] = test_readme_placeholders(absent))
+                )
+                @test r[] === nothing
             end
         end
 
@@ -1048,9 +1123,10 @@
 
             # A missing README skips rather than erroring.
             mktempdir() do dir
-                @test test_readme_prose(
-                    joinpath(dir, "no-such-readme.md")
-                ) === nothing
+                r = Ref{Any}(missing)
+                absent = joinpath(dir, "no-such-readme.md")
+                @test !check_flags(() -> (r[] = test_readme_prose(absent)))
+                @test r[] === nothing
             end
         end
 
@@ -1208,9 +1284,10 @@
 
             # A missing README skips rather than erroring.
             mktempdir() do dir
-                @test test_readme_bullets(
-                    joinpath(dir, "no-such-readme.md")
-                ) === nothing
+                r = Ref{Any}(missing)
+                absent = joinpath(dir, "no-such-readme.md")
+                @test !check_flags(() -> (r[] = test_readme_bullets(absent)))
+                @test r[] === nothing
             end
         end
 
@@ -1247,13 +1324,21 @@
         end
 
         @testset "test_formatting skips missing dirs" begin
-            res = test_formatting([joinpath(tempdir(), "does-not-exist-xyz")])
-            @test res isa Test.AbstractTestSet
+            res = Ref{Any}(nothing)
+            @test !check_flags(
+                () -> (
+                    res[] = test_formatting(
+                        [joinpath(tempdir(), "does-not-exist-xyz")]
+                    )
+                )
+            )
+            @test res[] isa Test.AbstractTestSet
         end
 
         @testset "test_formatting env mode runs a subprocess runner" begin
-            # An isolated formatter env whose runner exits zero passes; a missing
-            # Project.toml / runtests.jl errors (cf. `test_jet`'s env path).
+            # An isolated formatter env whose runner exits zero passes; a
+            # missing Project.toml / runtests.jl errors (cf. `test_jet`'s env
+            # path).
             dir = mktempdir()
             @test_throws ErrorException test_formatting([]; env = dir)
             write(joinpath(dir, "Project.toml"), "")
@@ -1297,15 +1382,16 @@
         end
 
         @testset "test_doctest runs over self" begin
-            # EpiAwarePackageTools has no `jldoctest` blocks, so `doctest` passes
-            # trivially — this exercises the Documenter wiring end to end.
+            # EpiAwarePackageTools has no `jldoctest` blocks, so `doctest`
+            # passes trivially — this exercises the Documenter wiring end to
+            # end.
             test_doctest(EpiAwarePackageTools)
         end
 
         @testset "test_linting delegates to test_jet" begin
             # The managed QA testset runs `test_jet(EpiAwarePackageTools)`; here
-            # just assert the alias forwards to it (same method), without paying for
-            # a second full JET pass.
+            # just assert the alias forwards to it (same method), without paying
+            # for a second full JET pass.
             @test test_linting === test_jet ||
                 first(methods(test_linting)).name === :test_linting
         end
@@ -1313,8 +1399,9 @@
         @testset "test_explicit_imports forwards implicit_ignore" begin
             # `implicit_ignore` is a separate kwarg defaulting to `ignore`, so a
             # reexporting package can allow its bare module name in
-            # `check_no_implicit_imports`. The kit has no implicit imports, so the
-            # check passes; assert the kwarg is accepted and the testset returns.
+            # `check_no_implicit_imports`. The kit has no implicit imports, so
+            # the check passes; assert the kwarg is accepted and the testset
+            # returns.
             ts = test_explicit_imports(
                 EpiAwarePackageTools;
                 implicit_ignore = (:Nonexistent,)
@@ -1393,7 +1480,8 @@
                 @test !check_flags(() -> test_explicit_imports(Fix))
 
                 # Loading the trigger loads the extension, which imports the
-                # non-public `_secret` — the raw ExplicitImports check now fails.
+                # non-public `_secret` — the raw ExplicitImports check now
+                # fails.
                 Base.require(
                     Base.PkgId(
                         Base.UUID("2f01184e-e22b-5df5-ae63-d93ebab69eaf"),
@@ -1417,7 +1505,10 @@
                 # `find_submodules` skips it (only the loaded extension's
                 # `_secret` is folded into the ignore list).
                 SubMod = Fix.Sub
-                @test !EpiAwarePackageTools._is_package_extension(EI, SubMod, Fix)
+                @test !EpiAwarePackageTools._is_package_extension(
+                    EI, SubMod,
+                    Fix
+                )
                 @test !EpiAwarePackageTools._is_package_extension(EI, Fix, Fix)
                 ignored = Base.invokelatest(
                     EpiAwarePackageTools._extension_ignore_names, EI, Fix
@@ -1492,7 +1583,9 @@
                 # wrapper, so it is exempt via the nested-scope rule
                 # regardless of the `main_file` skip — the count is the
                 # same whether or not `main` is passed.
-                v_no_main = EpiAwarePackageTools._import_centralisation_violations(
+                import_violations =
+                    EpiAwarePackageTools._import_centralisation_violations
+                v_no_main = import_violations(
                     src
                 )
                 @test length(v_no_main) == 1
@@ -1585,7 +1678,9 @@
                 # inside the `@testset` body (same idiom as
                 # `test_readme_sections`'s missing-README skip), so the
                 # function returns `nothing`, not a testset.
-                @test test_jet(EpiAwarePackageTools) === nothing
+                r = Ref{Any}(missing)
+                @test !check_flags(() -> (r[] = test_jet(EpiAwarePackageTools)))
+                @test r[] === nothing
             end
         end
 
@@ -1599,19 +1694,43 @@
             # A name that does not resolve in the module (`getfield` throws)
             # is skipped rather than erroring, for both the type and the
             # function check.
-            EpiAwarePackageTools._check_type_docstring(
-                _Conforming, :NoSuchBinding123; require_field_docs = true
-            )
-            EpiAwarePackageTools._check_func_docstring(
-                _Conforming, :NoSuchBinding123; exported_only_examples = true,
-                require_arg_sections = true, require_examples = true
-            )
+            @test !check_flags() do
+                EpiAwarePackageTools._check_type_docstring(
+                    _Conforming, :NoSuchBinding123; require_field_docs = true
+                )
+                EpiAwarePackageTools._check_func_docstring(
+                    _Conforming, :NoSuchBinding123;
+                    exported_only_examples = true,
+                    require_arg_sections = true, require_examples = true
+                )
+            end
 
             # A type whose docstring is too short to count as "meaningful"
             # is skipped too.
-            EpiAwarePackageTools._check_type_docstring(
-                _ShortDoc, :Thingy; require_field_docs = true
-            )
+            @test !check_flags() do
+                EpiAwarePackageTools._check_type_docstring(
+                    _ShortDoc, :Thingy; require_field_docs = true
+                )
+            end
+            # With `require_docstrings` the same name fails instead of
+            # skipping, for a type and for a function.
+            @test check_flags() do
+                EpiAwarePackageTools._check_type_docstring(
+                    _ShortDoc, :Thingy; require_field_docs = true,
+                    require_docstrings = true
+                )
+            end
+            @test !check_flags() do
+                EpiAwarePackageTools._check_type_docstring(
+                    _ShortDoc, :Thingy; require_field_docs = true
+                )
+            end
+            @test check_flags() do
+                test_docstring_format(_ShortDoc; require_docstrings = true)
+            end
+            @test !check_flags() do
+                test_docstring_format(_ShortDoc)
+            end
         end
 
         @testset "_is_type fails closed on an unresolvable name" begin
@@ -1625,8 +1744,8 @@
         end
 
         @testset "ambiguity helpers error on unloaded extension" begin
-            # No extension named :NotAnExtension is loaded, so both query helpers
-            # error rather than silently passing.
+            # No extension named :NotAnExtension is loaded, so both query
+            # helpers error rather than silently passing.
             @test_throws ErrorException raw_ambiguity_count(
                 EpiAwarePackageTools, :NotAnExtension
             )
@@ -1746,3 +1865,275 @@
         end
     end # @testset "QA helpers"
 end # @testitem "QA helpers"
+
+@testitem "test_comment_history flags issue and PR references in comments" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: _comment_text, _comment_history_hits
+
+    # A testset that tallies Fail/Error and never throws, so the failing path
+    # of a check can run (see "QA helpers" above for the full note).
+    mutable struct CountingTestSet <: Test.AbstractTestSet
+        description::String
+        fails::Int
+    end
+    CountingTestSet(desc::String; kwargs...) = CountingTestSet(desc, 0)
+    function Test.record(ts::CountingTestSet, child::CountingTestSet)
+        ts.fails += child.fails
+        return child
+    end
+    function Test.record(ts::CountingTestSet, res::Test.Result)
+        (res isa Test.Fail || res isa Test.Error) && (ts.fails += 1)
+        return res
+    end
+    function Test.finish(ts::CountingTestSet)
+        Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
+        return ts
+    end
+    function failures(f)
+        ts = @testset CountingTestSet "failures" begin
+            f()
+        end
+        return ts.fails
+    end
+
+    @test _comment_text("x = 1") === nothing
+    @test _comment_text("x = \"#12\"  # note") == "# note"
+    @test _comment_text("c = '#'") === nothing
+
+    mktempdir() do dir
+        mkpath(joinpath(dir, "src"))
+        write(
+            joinpath(dir, "src", "ok.jl"),
+            "# Says what is true now.\ns = \"#123\"\nx = 1 # a note\n"
+        )
+        @test isempty(_comment_history_hits(dir))
+        # The public check passes on a clean package.
+        test_comment_history(dir)
+        for bad in (
+                "# fixes #123", "x = 1  # see Org/Repo#9", "# GH-12",
+                "# https://github.com/o/r/issues/12", "# issue 4", "# PR #7",
+            )
+            write(joinpath(dir, "src", "bad.jl"), bad * "\n")
+            hits = _comment_history_hits(dir)
+            @test length(hits) == 1
+            @test only(hits)[1] == "src/bad.jl"
+        end
+        # An ignored file is skipped, including an untyped empty list.
+        @test isempty(_comment_history_hits(dir; ignore = ["src/bad.jl"]))
+        @test length(_comment_history_hits(dir; ignore = [])) == 1
+        # A docstring is read whole, as prose.
+        write(
+            joinpath(dir, "src", "bad.jl"),
+            "\"\"\"\nOpening line.\n\nTracked in issue 12.\n\"\"\"\n" *
+                "f() = 1\ns = \"\"\"x\"\"\"  # fine\n"
+        )
+        @test only(_comment_history_hits(dir))[2] == 4
+        # The check itself fails, naming the file, when a comment has one.
+        @test failures(() -> test_comment_history(dir)) == 1
+        @test failures(
+            () -> test_comment_history(dir; ignore = ["src/bad.jl"])
+        ) == 0
+    end
+end
+
+@testitem "test_no_news_file flags a hand-kept changelog" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: _news_files
+
+    # A testset that tallies Fail/Error and never throws, so the failing path
+    # of a check can run (see "QA helpers" above for the full note).
+    mutable struct CountingTestSet <: Test.AbstractTestSet
+        description::String
+        fails::Int
+    end
+    CountingTestSet(desc::String; kwargs...) = CountingTestSet(desc, 0)
+    function Test.record(ts::CountingTestSet, child::CountingTestSet)
+        ts.fails += child.fails
+        return child
+    end
+    function Test.record(ts::CountingTestSet, res::Test.Result)
+        (res isa Test.Fail || res isa Test.Error) && (ts.fails += 1)
+        return res
+    end
+    function Test.finish(ts::CountingTestSet)
+        Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
+        return ts
+    end
+    function failures(f)
+        ts = @testset CountingTestSet "failures" begin
+            f()
+        end
+        return ts.fails
+    end
+
+    mktempdir() do dir
+        write(joinpath(dir, "README.md"), "x\n")
+        @test isempty(_news_files(dir))
+        test_no_news_file(dir)
+        for f in ("NEWS.md", "changelog.md", "CHANGES", "History.rst")
+            write(joinpath(dir, f), "x\n")
+            @test _news_files(dir) == [f]
+            @test failures(() -> test_no_news_file(dir)) == 1
+            rm(joinpath(dir, f))
+        end
+    end
+end
+
+@testitem "test_source_style flags long lines, trailing spaces, bare docstrings" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: _style_problems, _source_style_hits
+
+    # A testset that tallies Fail/Error and never throws, so the failing path
+    # of the check can run.
+    mutable struct CountingTestSet <: Test.AbstractTestSet
+        description::String
+        fails::Int
+    end
+    CountingTestSet(desc::String; kwargs...) = CountingTestSet(desc, 0)
+    function Test.record(ts::CountingTestSet, child::CountingTestSet)
+        ts.fails += child.fails
+        return child
+    end
+    function Test.record(ts::CountingTestSet, res::Test.Result)
+        (res isa Test.Fail || res isa Test.Error) && (ts.fails += 1)
+        return res
+    end
+    function Test.finish(ts::CountingTestSet)
+        Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
+        return ts
+    end
+    function failures(f)
+        ts = @testset CountingTestSet "failures" begin
+            f()
+        end
+        return ts.fails
+    end
+
+    long = "x = " * "1 + "^20 * "1"
+    @test length(long) > 80
+
+    # A long code line is flagged, once, with its rule.
+    @test _style_problems([long], 80) == [(1, :line_length)]
+    @test isempty(_style_problems(["x = 1"], 80))
+    @test isempty(_style_problems([long], 200))
+
+    # Exempt: a URL, a test item or set title, and anything inside a docstring.
+    url = "# see https://example.org/" * "a"^80
+    title = "@testitem \"" * "a very long title "^6 * "\" begin"
+    set = "    @testset \"" * "a very long title "^6 * "\" begin"
+    @test isempty(_style_problems([url, title, set], 80))
+    prose = ["@doc raw\"\"\"", "    f(x)", long, "\"\"\"", "f(x) = x"]
+    @test isempty(_style_problems(prose, 80))
+
+    # Trailing space or tab, in code or in a docstring.
+    @test _style_problems(["x = 1 "], 80) == [(1, :trailing_whitespace)]
+    @test _style_problems(["x = 1\t"], 80) == [(1, :trailing_whitespace)]
+    @test _style_problems(["@doc \"\"\"", "text ", "\"\"\""], 80) ==
+        [(2, :trailing_whitespace)]
+
+    # A bare triple quote opens a docstring written without `@doc`.
+    @test _style_problems(["\"\"\"", "text", "\"\"\"", "f() = 1"], 80) ==
+        [(1, :docstring_form)]
+    @test isempty(_style_problems(["@doc \"\"\"", "text", "\"\"\""], 80))
+    # A triple-quoted string that is an argument is not a docstring.
+    fixture = ["write(path,", "    \"\"\"", "    text", "    \"\"\")"]
+    @test isempty(_style_problems(fixture, 80))
+    fixture = ["write(", "    path, \"\"\"", "text", "\"\"\")"]
+    @test isempty(_style_problems(fixture, 80))
+
+    mktempdir() do dir
+        mkpath(joinpath(dir, "src"))
+        mkpath(joinpath(dir, "docs"))
+        write(joinpath(dir, "src", "ok.jl"), "x = 1\n")
+        write(joinpath(dir, "src", "bad.jl"), long * "\ny = 2 \n")
+        write(joinpath(dir, "docs", "other.jl"), long * "\n")
+        hits = _source_style_hits(
+            dir; dirs = ("src", "ext"), max_width = 80, ignore = String[]
+        )
+        expected = [
+            ("src/bad.jl", 1, :line_length),
+            ("src/bad.jl", 2, :trailing_whitespace),
+        ]
+        @test sort(hits) == expected
+        # `docs` is not scanned by default, `ignore` and `max_width` apply.
+        none = _source_style_hits(
+            dir; dirs = ("src",), max_width = 200, ignore = ["src/bad.jl"]
+        )
+        @test isempty(none)
+
+        # The public check passes on a clean package and fails on a bad one.
+        clean = joinpath(dir, "clean")
+        mkpath(joinpath(clean, "src"))
+        write(joinpath(clean, "src", "ok.jl"), "x = 1\n")
+        EpiAwarePackageTools.test_source_style(clean)
+        @test failures(() -> EpiAwarePackageTools.test_source_style(dir)) == 1
+    end
+
+    # What the kit generates and manages meets its own standard, so a fresh
+    # package passes the check on its first run.
+    for (ad, benchmarks) in ((true, true), (false, false))
+        mktempdir() do dir
+            pkg = joinpath(dir, "Wombat")
+            scaffold_generate(
+                pkg, "Wombat"; authors = ["Ada Lovelace"], ad, benchmarks
+            )
+            hits = _source_style_hits(
+                pkg; dirs = ("src", "ext", "test", "benchmark"),
+                max_width = 80, ignore = String[]
+            )
+            @test isempty(hits)
+        end
+    end
+end
+
+@testitem "test_source_paths flags an absolute [sources] path" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: _source_path_hits
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            """
+            name = "Wombat"
+
+            [sources]
+            Sibling = {path = "../Sibling"}
+            Remote = {url = "https://example.org/Remote.jl", rev = "main"}
+            """
+        )
+        mkpath(joinpath(dir, "docs"))
+        write(
+            joinpath(dir, "docs", "Project.toml"),
+            """
+            [sources]
+            Wombat = {path = "/home/user/Wombat.jl"}
+            Home = {path = "~/Home"}
+            Drive = {path = "C:\\\\work\\\\Drive"}
+            """
+        )
+        # A hidden directory and a vendored tree are not scanned.
+        mkpath(joinpath(dir, ".cache"))
+        write(
+            joinpath(dir, ".cache", "Project.toml"),
+            "[sources]\nHidden = {path = \"/tmp/x\"}\n"
+        )
+        mkpath(joinpath(dir, "node_modules", "pkg"))
+        write(
+            joinpath(dir, "node_modules", "pkg", "Project.toml"),
+            "[sources]\nVendored = {path = \"/tmp/y\"}\n"
+        )
+        hits = _source_path_hits(dir)
+        @test sort([(h[1], h[2]) for h in hits]) == [
+            ("docs/Project.toml", "Drive"),
+            ("docs/Project.toml", "Home"),
+            ("docs/Project.toml", "Wombat"),
+        ]
+        rm(joinpath(dir, "docs"); recursive = true)
+        @test isempty(_source_path_hits(dir))
+        EpiAwarePackageTools.test_source_paths(dir)
+    end
+end

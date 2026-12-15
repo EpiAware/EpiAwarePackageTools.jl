@@ -60,8 +60,32 @@ Optional accessors, which default to empty:
 - `broken_scenario_names()` for scenarios broken on every backend.
 - `backend_broken_scenarios()` for per-backend broken scenarios.
 - `backend_skip_scenarios()` for per-backend scenarios too unstable to run at all.
+- `reference_skip_scenarios()` for scenarios whose ForwardDiff reference is not cross-checked (see below).
 
-A broken scenario still runs through [`check_broken`](@ref), which asserts it fails, so a broken scenario that starts passing is flagged.
+Each is a `Dict` from scenario name to the reason it is broken, and the per-backend ones are keyed by backend name first.
+
+```julia
+backend_broken_scenarios() = Dict(
+    "Enzyme reverse" => Dict("AR" => "needs runtime activity: ..."),
+)
+```
+
+A broken or skipped scenario is an open failure, so it states its cause.
+`test_working_backend` fails an entry with no reason, and one that names a scenario or backend that no longer exists ([`test_ad_broken_reasons`](@ref)).
+It also fails an entry that now passes, naming the backend and scenario, so a fixed gap cannot stay on the list.
+Each backend's open failures are printed with their causes, and added to the GitHub Actions job summary, so the count is visible in the run.
+[`ad_backend_support_table`](@ref) shows the open-failure count and each cause.
+
+### Checking the reference
+
+Every backend is compared to the ForwardDiff reference, so an error specific to ForwardDiff would pass unseen.
+The ForwardDiff job therefore also checks each reference against finite differences ([`test_reference_gradients`](@ref)), for scenarios with at most 20 inputs, at `rtol = 1e-4`.
+The check calls `DifferentiationInterface.gradient` with the `AutoFiniteDifferences` backend (a 5-point central method from FiniteDifferences.jl), so it needs `FiniteDifferences` in the `test/ad` environment.
+`scaffold` seeds it, and `update` adds it to an existing `test/ad/Project.toml`.
+Where they are meaningless (a non-smooth scenario), name it in `reference_skip_scenarios()` with the reason.
+Where a scenario holds part of its computation out of differentiation, so that `f` is not what its gradient is of, name the function to difference instead in `reference_function_overrides()`, a `Dict` from scenario name to a function with the signature of `f`.
+A skipped reference is an open failure and is reported with the others, under the ForwardDiff backend.
+Pass `check_reference = false` to `test_working_backend` to turn the check off.
 
 ### Gradient tolerance
 
@@ -75,6 +99,15 @@ gradient_tolerance() = Dict("Enzyme reverse" => (; rtol = 1e-4, atol = 1e-6))
 
 Loosen it only for the backend that needs it, with a comment saying why.
 The match is on the whole gradient vector, so a loose `rtol` lets one large coordinate hide a wrong small one.
+
+## Checking that package extensions load
+
+The managed `test/ad/setup.jl` carries an "AD extensions load" test item, which runs once, in the first backend's job.
+It checks that each package extension whose trigger packages are all in the `test/ad` environment loads.
+Julia only logs a warning when an extension fails to load, and the package then falls back to its generic path, which the gradient tests can pass.
+A failure names the extension and the error from loading it.
+An extension whose triggers are not in that environment is not checked, and no test, skipped or otherwise, is recorded for it.
+[`test_extensions_load`](@ref) is the function behind it.
 
 ## Running AD tests locally
 
@@ -131,29 +164,44 @@ Check first whether the job is slow or hanging, since a higher cap only stops it
 
 :::
 
+### Strict and runtime-activity Enzyme
+
+The default backend set uses plain `Enzyme.Forward` and `Enzyme.Reverse`, so a bug in Enzyme's activity analysis fails the harness instead of reaching users.
+`enzyme_forward_runtime` and `enzyme_reverse_runtime` wrap the mode in `Enzyme.set_runtime_activity`, and are off by default.
+Do not wrap a strict row in `set_runtime_activity` inside the registry.
+A package that needs runtime activity lists the `*_runtime` backends in `ad_backends`, keeps the strict rows, and gives the strict failures a reason in `backend_broken_scenarios()`.
+The support table shows each variant on its own row.
+
 ### Running the backends on another Julia version
 
-The backends run on Julia `1`.
+The backends run on Julia `1`, except the Enzyme reverse backends, which run on Julia 1.12.
+Enzyme reverse segfaults in LLVM on Julia 1.13 ([Enzyme.jl#4153](https://github.com/EnzymeAD/Enzyme.jl/issues/4153)).
+The managed `ad.yaml` calls the reusable a second time for them, as the job `ad-enzyme-reverse`.
+Drop the pin once Enzyme or Julia fixes it.
+Enzyme forward and every other backend stay on the current release.
+The check names of these legs change from `ad / Enzyme reverse` to `ad-enzyme-reverse / Enzyme reverse`, so update any required status check on that name.
+`ad_julia_versions` does not apply to this job, and its package-owned inputs, such as `test_project`, are carried over from the `ad` job.
+
 `ad_julia_versions` runs each backend on each listed version.
 
 ```julia
 using EpiAwarePackageTools
-update("."; ad_julia_versions = ["1", "lts"])
+update("."; ad_julia_versions = ["1", "1.12"])
 ```
 
 ::: details Details and an alternative
 
 The value is written as `julia_versions` in the caller's `with:` block and kept by later syncs.
 Coverage is uploaded from the first listed version only, so each per-backend flag gets one report.
-With more than one version, each job name ends with the version, for example `ForwardDiff (Julia lts)`.
+With more than one version, each job name ends with the version, for example `ForwardDiff (Julia 1.12)`.
 
 Alternatively, add a second caller of your own beside the managed `ad.yaml`, which syncs leave alone.
 Turn coverage off in it, so each flag still gets one report.
 Copy `backends` from the managed `ad.yaml`.
 
 ```yaml
-# .github/workflows/ad-lts.yaml
-name: AD (Julia LTS)
+# .github/workflows/ad-112.yaml
+name: AD (Julia 1.12)
 
 on:
   push:
@@ -165,7 +213,7 @@ jobs:
     uses: EpiAware/.github/.github/workflows/ad.yml@24fcf1ef918d135df4a0675f57db15f6d572fd66
     with:
       backends: '...'
-      julia-version: 'lts'
+      julia-version: '1.12'
       coverage: false
 ```
 

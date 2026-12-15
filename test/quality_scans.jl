@@ -1,3 +1,34 @@
+@testsnippet Tally begin
+    using Test
+    # A testset that tallies Pass and Fail/Error and drops Broken, so a check
+    # that skips on purpose is asserted without adding to the suite's broken
+    # count. A nested set folds its tally into its parent; the outermost set is
+    # returned as it is, never throwing.
+    mutable struct TallySet <: Test.AbstractTestSet
+        description::String
+        fails::Int
+        passes::Int
+    end
+    TallySet(desc::String; kwargs...) = TallySet(desc, 0, 0)
+    function Test.record(ts::TallySet, child::TallySet)
+        ts.fails += child.fails
+        ts.passes += child.passes
+        return child
+    end
+    function Test.record(ts::TallySet, res::Test.Result)
+        res isa Test.Pass && (ts.passes += 1)
+        (res isa Test.Fail || res isa Test.Error) && (ts.fails += 1)
+        return res
+    end
+    function Test.finish(ts::TallySet)
+        Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
+        return ts
+    end
+    tally(f) = @testset TallySet "tally" begin
+        f()
+    end
+end
+
 # Quality-check behaviour: JET skip policy (#563), the managed formatting
 # item's isolated env (#519), git-ignored files in the README scans (#565),
 # and qualified cross-references (#535).
@@ -14,7 +45,7 @@
     @test skip(; version = v"1.12.1", experimental = "true") isa String
 end
 
-@testitem "test_jet skips when the JET env cannot be instantiated" begin
+@testitem "test_jet skips when the JET env is unbuildable" setup = [Tally] begin
     using Test
     using EpiAwarePackageTools
     mktempdir() do dir
@@ -28,15 +59,19 @@ end
         @test err isa String
         # Skipped (broken), not failed or errored.
         ts = withenv("JULIA_CI_EXPERIMENTAL" => "false") do
-            @testset "wrapper" begin
-                test_jet(EpiAwarePackageTools; env = dir, skip_experimental = false)
+            tally() do
+                test_jet(
+                    EpiAwarePackageTools; env = dir,
+                    skip_experimental = false
+                )
             end
         end
-        @test ts.n_passed == 0
+        @test ts.passes == 0
+        @test ts.fails == 0
     end
 end
 
-@testitem "README scans skip git-ignored files" begin
+@testitem "README scans skip git-ignored files" setup = [Tally] begin
     using Test
     using EpiAwarePackageTools
     git = Sys.which("git")
@@ -44,13 +79,15 @@ end
     mktempdir() do dir
         run(`$git -C $dir init -q`)
         write(joinpath(dir, ".gitignore"), "generated.md\n")
-        banned = "A comprehensive, robust tool that leverages a novel landscape.\n"
+        banned = "A comprehensive, robust tool that leverages a novel " *
+            "landscape.\n"
         write(joinpath(dir, "generated.md"), "# T\n\n$banned")
         write(joinpath(dir, "tracked.md"), "# T\n\nA small tool.\n")
         @test EpiAwarePackageTools._git_ignored(joinpath(dir, "generated.md"))
         @test !EpiAwarePackageTools._git_ignored(joinpath(dir, "tracked.md"))
         # Would fail on the banned words if scanned.
-        test_readme_prose(joinpath(dir, "generated.md"))
+        generated = joinpath(dir, "generated.md")
+        @test tally(() -> test_readme_prose(generated)).fails == 0
     end
     # Outside a git repository nothing is treated as ignored.
     mktempdir() do dir
@@ -76,7 +113,10 @@ end
     using Test
     using EpiAwarePackageTools
     root = pkgdir(EpiAwarePackageTools)
-    body = read(joinpath(root, "templates", "test", "package", "quality.jl"), String)
+    body = read(
+        joinpath(root, "templates", "test", "package", "quality.jl"),
+        String
+    )
     @test !occursin("in-process", body)
     @test occursin("\"formatter\"", body)
 end
