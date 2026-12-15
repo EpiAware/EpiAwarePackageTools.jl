@@ -6059,6 +6059,20 @@ end
         end
     end
 
+    @testset "workflow versions below the compat floor are raised" begin
+        using EpiAwarePackageTools: _raised_value
+        low = v"1.13"
+        @test _raised_value("[\"1.12\", \"1\", \"pre\"]", low) ==
+            "[\"1.13\", \"1\", \"pre\"]"
+        # `lts` goes once 1.10 is out of range, and repeats collapse.
+        @test _raised_value("[\"1.11\", \"1.12\", \"lts\"]", low) ==
+            "[\"1.13\"]"
+        @test _raised_value("1.12", low) == "1.13"
+        # A single entry that is not `X.Y` is the package's own.
+        @test _raised_value("1", low) == "1"
+        @test _raised_value("[\"1.13\", \"1\"]", low) == "[\"1.13\", \"1\"]"
+    end
+
     @testset "the downgrade caller is pinned above the floor" begin
         mktempdir() do dir
             _fake_pkg(dir)
@@ -8970,8 +8984,8 @@ end
         @test read(wf, String) == synced
     end
 
-    # Lists the kit cannot rebuild faithfully stay as written, and an emptied
-    # list falls back to the floor.
+    # A list that needs no change stays as written, whatever its spacing, and
+    # an emptied list falls back to the floor.
     mktempdir() do dir
         write(joinpath(dir, "Project.toml"), proj("1.13"))
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
@@ -8985,7 +8999,7 @@ end
         end
         write(wf, with_versions("[1.12, \"1\"]"))
         update(dir)
-        @test occursin("julia_versions: '[1.12, \"1\"]'", read(wf, String))
+        @test occursin("julia_versions: '[\"1.13\", \"1\"]'", read(wf, String))
         write(wf, with_versions("[\"1.13\",\"1\"]"))
         update(dir)
         @test occursin("julia_versions: '[\"1.13\",\"1\"]'", read(wf, String))
