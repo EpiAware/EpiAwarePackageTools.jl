@@ -9384,6 +9384,19 @@ end
         info = (; git_revision = rev, git_source = KIT_URL)
         @test _installed_pin(info) == (; url = KIT_URL, rev = rev)
         @test _installed_pin(nothing) === nothing
+        # A branch name resolves to its commit, since a branch moves.
+        mktempdir() do repo
+            git = `git -C $repo -c user.name=t -c user.email=t@example.com`
+            run(pipeline(`git init -q -b main $repo`; stdout = devnull))
+            run(pipeline(`$git commit -q --allow-empty -m x`; stdout = devnull))
+            sha = readchomp(`git -C $repo rev-parse HEAD`)
+            branch = (; git_revision = "main", git_source = repo)
+            @test _installed_pin(branch) == (; url = repo, rev = sha)
+            tip = (; git_revision = sha, git_source = repo)
+            @test _installed_pin(tip).rev == sha
+            gone = (; git_revision = "no-such-branch", git_source = repo)
+            @test _installed_pin(gone).rev == "no-such-branch"
+        end
         no_rev = (; git_revision = nothing, git_source = KIT_URL)
         @test _installed_pin(no_rev) === nothing
         no_url = (; git_revision = rev, git_source = nothing)

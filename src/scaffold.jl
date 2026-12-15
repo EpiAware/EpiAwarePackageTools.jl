@@ -983,7 +983,22 @@ function _installed_pin(info)
     info === nothing && return nothing
     (info.git_revision === nothing || info.git_source === nothing) &&
         return nothing
-    return (; url = String(info.git_source), rev = String(info.git_revision))
+    url = String(info.git_source)
+    return (; url, rev = _remote_commit(url, String(info.git_revision)))
+end
+
+# The commit `rev` names at `url`: `rev` itself when it is a commit already, or
+# what `git ls-remote` reports for a branch or tag. A pin must be a commit, and
+# a branch name moves. When the remote cannot be asked, `rev` is kept.
+function _remote_commit(url::AbstractString, rev::AbstractString)
+    occursin(r"^[0-9a-f]{40}$", rev) && return rev
+    listing = try
+        readchomp(pipeline(`git ls-remote $url $rev`; stderr = devnull))
+    catch
+        ""
+    end
+    sha = first(split(listing, '\t'))
+    return occursin(r"^[0-9a-f]{40}$", sha) ? String(sha) : rev
 end
 
 # Run `f` with the kit pin fixed to `pin` (`nothing` for a registered kit).
