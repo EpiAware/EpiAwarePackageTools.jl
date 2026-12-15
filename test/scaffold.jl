@@ -6246,7 +6246,7 @@ end
     using Pkg
     using EpiAwarePackageTools
     using EpiAwarePackageTools: KIT_NAME, KIT_COMPAT,
-        _detect_unregistered_sources, _kit_git_pin_gap, _SOURCES_ENVS, update
+        _detect_unregistered_sources, _SOURCES_ENVS, update
 
     function _fake_pkg(dir; name = "Wombat")
         write(
@@ -6307,33 +6307,26 @@ end
                     ) == KIT_COMPAT
                 end
             end
-            # A freshly scaffolded package therefore draws no pin warning, and
-            # is not read as needing the floor.
-            @test _kit_git_pin_gap(dir) === nothing
+            # A freshly scaffolded package is not read as needing the floor.
             @test !_detect_unregistered_sources(dir)
         end
     end
 
-    @testset "a leftover kit pin is warned about, or fixed if managed" begin
+    @testset "a leftover kit pin is dropped from every environment" begin
         mktempdir() do dir
             _fake_pkg(dir)
             scaffold(dir; ad = true)
-            # `test/jet/Project.toml` is MANAGED, `test/Project.toml` is not.
             _git_pin!(_p(dir, "test/jet/Project.toml"), KIT_NAME)
             _git_pin!(_p(dir, "test/Project.toml"), KIT_NAME)
             res = update(dir)
-            # The kit fixes what it owns ...
-            @test !occursin(
-                "rev = \"main\"", read(_p(dir, "test/jet/Project.toml"), String)
-            )
-            # ... and names what it cannot, with the bound to write instead.
-            warning = only(filter(w -> occursin(KIT_NAME, w), res.warnings))
-            @test occursin("test/Project.toml", warning)
-            @test !occursin("test/jet/Project.toml", warning)
-            @test occursin("$(KIT_NAME) = \"$(KIT_COMPAT)\"", warning)
-            @test occursin("blocks this package's own registration", warning)
-            # A pin on the kit is not itself a reason to hold the floor: the
-            # fix is to drop the pin, not to raise the package's compat.
+            for rel in ("test/jet/Project.toml", "test/Project.toml")
+                sources = get(
+                    Pkg.TOML.parsefile(_p(dir, rel)), "sources", Dict()
+                )
+                @test !haskey(sources, KIT_NAME)
+            end
+            @test !any(w -> occursin(KIT_NAME, w), res.warnings)
+            # A pin on the kit is not itself a reason to hold the floor.
             @test !_detect_unregistered_sources(dir)
         end
     end
@@ -9125,7 +9118,7 @@ end
         return dir
     end
     using EpiAwarePackageTools
-    using EpiAwarePackageTools: _add_sorted, _with_kit_source, _kit_spec
+    using EpiAwarePackageTools: _add_sorted, _kit_spec
     using EpiAwarePackageTools: _ensure_kit_sources!, _with_kit_pin, _kit_pin
     using EpiAwarePackageTools: KIT_URL, KIT_UUID, KIT_NAME, _kit_registered
     using Pkg
@@ -9151,20 +9144,6 @@ end
         @test !occursin(r"[^\r]\n", out)
         @test occursin("AdTypes = \"1\"\r\nFiniteDifferences = \"3\"\r\n", out)
         @test _add_sorted(text, "nope", "a = 1\n") == text
-    end
-
-    @testset "the kit's source line is added, replaced or created" begin
-        entry = "EpiAwarePackageTools = {url = \"u\", rev = \"r\"}"
-        bare = "[deps]\nA = \"1\"\n"
-        out = _with_kit_source(bare, entry)
-        @test endswith(out, "\n[sources]\n$entry\n")
-        table = "[sources]\nA = {path = \"..\"}\n\n[deps]\nA = \"1\"\n"
-        out = _with_kit_source(table, entry)
-        @test occursin("[sources]\nA = {path = \"..\"}\n$entry\n", out)
-        old = "[sources]\nEpiAwarePackageTools = {url = \"x\", rev = \"y\"}\n"
-        @test _with_kit_source(old, entry) == "[sources]\n$entry\n"
-        @test _with_kit_source(_with_kit_source(bare, entry), entry) ==
-            _with_kit_source(bare, entry)
     end
 
     @testset "only environments that depend on the kit are pinned" begin
@@ -9214,8 +9193,6 @@ end
                 bench = read(bench_yaml, String)
                 @test occursin("rev = \"$rev\"", bench)
                 @test !occursin("{{KIT_SPEC}}", bench)
-                # No warning about a leftover pin while the kit is unreleased.
-                @test EpiAwarePackageTools._kit_git_pin_gap(dir) === nothing
             end
         end
         mktempdir() do dir
