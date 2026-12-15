@@ -910,10 +910,7 @@ end
 # Whether every cell is a markdown alignment marker (`---`, `:---`, `:---:`),
 # i.e. the header separator row.
 _is_alignment_row(cells) = !isempty(cells) && all(
-    c -> occursin(
-        r"^:?-+:?$",
-        c
-    ), cells
+    c -> occursin(r"^:?-+:?$", c), cells
 )
 
 # Whether row `i` is a table header: a row immediately followed by an
