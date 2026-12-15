@@ -6981,80 +6981,10 @@ function _apply(
     # `force` reset the flag underneath.
     org_branding = (force && !managed_only) ? false :
         _detect_org_branding(target_dir)
-    # The AD/benchmarks/downgrade-compat flags are exposed as substitution
-    # values so the scheduled template-sync re-applies the standard with the
-    # same choices the package adopted. `_apply_pages` reads `AD` and
-    # `BENCHMARKS` back to write the "Benchmarks" nav group.
-    # The `benchmark-history.yaml` `on:` triggers preserve a package's parked
-    # state across a resync, detected from the committed workflow.
-    cairo = _ad_plot_cairo(target_dir)
-    inputs = merge(
-        inputs,
-        (
-            AD = string(ad), BENCHMARKS = string(benchmarks),
-            BENCHMARK_PAGE = string(benchmarks),
-            DOWNGRADE_COMPAT = string(downgrade_compat),
-            UNREGISTERED_SOURCES = string(unregistered_sources),
-            # `scaffold_inputs` seeds the full matrix; only here is it known
-            # whether this package's `[sources]` pins hold it above lts.
-            JULIA_TEST_VERSIONS = _julia_test_versions(
-                unregistered_sources, target_dir
-            ),
-            # The minimum-version resolve ignores `[sources]`, so it cannot
-            # resolve a dependency only available at a pinned commit.
-            DOWNGRADE_COMPAT_JOB = _downgrade_compat_job(
-                downgrade_compat && !unregistered_sources,
-                inputs.DOWNGRADE_TIMEOUT_LINE
-            ),
-            BENCHMARK_HISTORY_TRIGGERS = _benchmark_history_triggers(
-                _detect_benchmark_history_parked(target_dir),
-                inputs.BENCHMARK_HISTORY_TIERS != _BENCH_DEFAULT_TIER
-            ),
-            # The AD-comparison page's registration in the sibling
-            # `docs/src/benchmarks/` pipeline, not the Tutorials one; its nav
-            # entry is part of the "Benchmarks" group (`_docs_nav`).
-            AD_HEAVY_BENCHMARKS = _ad_heavy_benchmarks(ad),
-            AD_BENCHMARK_STUBS = _ad_benchmark_stubs(ad),
-            # The benchmark environment and suite seeds, so an AD
-            # package's first benchmark run publishes gradient numbers for
-            # the comparison page to read.
-            AD_BENCH_FIXTURES_DEP = _ad_bench_fixtures_dep(
-                ad, inputs.ADFIXTURES_UUID
-            ),
-            AD_BENCH_DI_DEP = _ad_bench_di_dep(ad),
-            AD_BENCH_SOURCES = _ad_bench_sources(ad),
-            AD_BENCH_COMPAT = _ad_bench_compat(ad),
-            AD_BENCH_SUITE = _ad_bench_suite(ad),
-            AD_DOCS_DEPS = _ad_docs_deps(
-                ad, inputs.ADFIXTURES_UUID
-            ),
-            AD_DOCS_SOURCES = _ad_docs_sources(ad),
-            AD_DOCS_COMPAT = _ad_docs_compat(ad),
-            _ad_plot_fragments(ad, cairo)...,
-            BENCH_DOCS_DEPS = _bench_docs_deps(benchmarks),
-            # `benchmark/` is not a workspace member, so dependabot needs it
-            # named, but only when it exists (a missing path fails the run).
-            DEPENDABOT_BENCHMARK_DIR = benchmarks ?
-                "      - \"/benchmark\"\n" : "",
-            BENCH_DOCS_COMPAT = _bench_docs_compat(benchmarks),
-            ORG_FOOTER_MESSAGE = _org_footer_message(org_branding),
-            # Recorded in `template-sync.yaml` and read back by
-            # `_detect_authorship_labels`.
-            AUTHORSHIP_LABELS = string(authorship_labels),
-            CONTRIBUTING_URL = _contributing_url(
-                target_dir, inputs.REPO, inputs.DOCS_URL
-            ),
-            CONTRIBUTING_GUIDE = _contributing_guide(
-                inputs.PACKAGE, inputs.ORG, org_branding
-            ),
-            CONTRIBUTING_AI_SEE_ALSO = _contributing_ai_see_also(
-                inputs.ORG, org_branding
-            ),
-        )
+    inputs = _apply_inputs(
+        target_dir, inputs; ad, benchmarks, downgrade_compat,
+        unregistered_sources, org_branding, authorship_labels
     )
-    # Read before the loop writes the first issue form.
-    authorship_state = _authorship_seed_state(target_dir)
-    src_dir = _templates_dir()
     created = String[]
     updated = String[]
     preserved = String[]
@@ -7068,188 +6998,42 @@ function _apply(
     else
         nothing
     end
-    # Read before the loop, which may re-lay `docs/docs_config.jl`.
-    dev_owned = _dev_owned_pages(target_dir)
-    dev_kept = String[]
-    for t in SCAFFOLD_TEMPLATES
-        _ad_selected(t, ad) || continue
-        _bench_selected(t, benchmarks) || continue
-        _authorship_selected(t, authorship_labels) || continue
-        to = _dest_path(target_dir, t.dest)
-        exists = isfile(to)
-        # `update` writes no package-owned file, except two kinds when
-        # missing: the developer overview, which the managed nav always
-        # names, and the authorship seeds, in a repo with none of its own
-        # (see `_authorship_seed_blocked`). One already there is not reported.
-        managed_only && !t.managed && (
-            exists || (
-                t.authorship === :always && t.dest != _DEV_OVERVIEW_DEST
-            )
-        ) && continue
-        from = joinpath(src_dir, _template_src(t, inputs))
-        isfile(from) || error("missing bundled template $(t.src) at $from")
-        # A developer page the package owns, by listing it or by having
-        # written it itself, is left alone, whatever `force` says.
-        if exists && t.dest in _DEV_MANAGED_DESTS
-            if basename(t.dest) in dev_owned
-                push!(preserved, to)
-                continue
-            elseif !_dev_page_is_kits(to, _render(from, t.substitute, inputs))
-                push!(preserved, to)
-                push!(dev_kept, t.dest)
-                continue
-            end
-        end
-        # A committed file carrying an ownership marker is preserved rather
-        # than overwritten; `force` still re-lays it. The fresh render
-        # is passed in so a template that itself carried the marker literal
-        # cannot hand every adopter a self-preserving file — see
-        # `_detect_managed_override`.
-        rendered = exists && !force && t.managed ?
-            _render(from, t.substitute, inputs) : nothing
-        if rendered !== nothing &&
-                _detect_managed_override(target_dir, t.dest, rendered)
-            push!(preserved, to)
-            continue
-        end
-        # An unmarked AD driver that diverges from a fresh render is probably
-        # a customisation nobody marked. It is still overwritten, like every
-        # managed file, but warns first: this is the one file where a clobber
-        # is silently fatal (a `MethodError` in every AD CI job).
-        #
-        # Deliberately not generalised: divergence is the normal state
-        # of a managed file on an adopter running an older kit, so a generic
-        # check cannot tell "customised" from "behind" and would warn on every
-        # file on every sync.
-        if rendered !== nothing && t.dest == _AD_SETUP_DEST
-            if read(to, String) != rendered
-                msg = string(
-                    _AD_SETUP_DEST,
-                    " differs from the managed driver but carries no ",
-                    "ownership marker — overwriting. If this divergence is ",
-                    "intentional, add a comment containing \"",
-                    _MANAGED_OVERRIDE_MARKER,
-                    "\" to keep it across future update calls."
-                )
-                push!(warnings, msg)
-            end
-        end
-        # A package still on the earlier layout keeps its overview where it
-        # is: seeding a second one would hide it from the nav.
-        if t.dest == _OVERVIEW_DEST && !exists && !force && isfile(
-                _dest_path(target_dir, "docs/src/" * _LEGACY_OVERVIEW)
-            )
-            continue
-        end
-        !exists && !force && _authorship_seed_blocked(t, authorship_state) &&
-            continue
-        # Package-owned files are written once and never overwritten (unless
-        # `force`); managed files are always (re)written to remove drift.
-        if exists && !t.managed && !force
-            push!(preserved, to)
-            continue
-        end
-        # `_emit` is about to drop the `with:` inputs of any caller job
-        # repointed at a repo-local reusable workflow.
-        exists && t.managed &&
-            _warn_local_caller_override!(warnings, to, t.dest)
-        _emit(from, to, t.substitute, inputs; freshener = freshener)
-        push!(exists ? updated : created, to)
-    end
-    isempty(dev_kept) ||
-        push!(warnings, _dev_owned_warning(dev_kept, dev_owned))
+    _apply_templates!(
+        created, updated, preserved, warnings, target_dir, inputs;
+        managed_only, force, ad, benchmarks, authorship_labels, freshener
+    )
     # The managed docs nav base, spliced with the package's own extension
-    # points read fresh from `docs/docs_config.jl` (already written above for
-    # a fresh/forced scaffold, package-owned and untouched otherwise) --
-    # see `_apply_pages`. Reported separately (`pages`), not mixed into
-    # `created`/`updated`/`preserved`, as for every bespoke applier below.
+    # points read fresh from `docs/docs_config.jl` -- see `_apply_pages`.
+    # Reported separately, not mixed into `created`/`updated`/`preserved`, as
+    # for every bespoke applier below.
     pages_action, pages_warning = _apply_pages(target_dir, inputs)
-    if pages_warning !== nothing
-        push!(warnings, pages_warning)
-    end
+    _push_gap!(warnings, pages_warning)
     # A package on the earlier docs layout: what to move, never moved here.
-    layout_gap = _docs_layout_migration(target_dir)
-    if layout_gap !== nothing
-        push!(warnings, layout_gap)
-    end
-    # The README body is package-owned, but the badge block between the markers
-    # is managed. Reported separately (`readme`) so the template manifest stays
-    # template-driven, as for every applier below.
-    readme = joinpath(target_dir, "README.md")
-    repo = inputs.REPO
-    pkg = inputs.PACKAGE
-    readme_action = :skipped
-    if repo !== nothing && pkg !== nothing
-        lic = String(inputs.LICENSE)
-        readme_action = first(
-            _apply_badges(
-                readme, repo, pkg; ad = ad, license = lic,
-                docs_url = inputs.DOCS_URL, doi = inputs.DOI,
-                zenodo_badge = inputs.ZENODO_BADGE,
-                ad_backends = _ad_select_backends(inputs.AD_BACKEND_TAGS)
-            )
-        )
-    end
-    # The README title's inline logo tag is managed like the badge block:
-    # added once a `docs/src/assets/logo.svg` exists, left alone otherwise.
-    logo_action = pkg === nothing ? :skipped : _apply_logo_title(target_dir, pkg)
+    _push_gap!(warnings, _docs_layout_migration(target_dir))
+    readme_action, logo_action = _apply_readme_parts(target_dir, inputs; ad)
     # Contributing / How to cite / Code of conduct, refreshed within their
     # markers so a package's own body sections are preserved.
     sections_action = first(
-        _apply_standard_sections(
-            target_dir, inputs;
-            org_branding = org_branding
-        )
+        _apply_standard_sections(target_dir, inputs; org_branding)
     )
     # CITATION.cff is package-owned and write-once, so a package's real
-    # citation metadata is preserved. Unlike LICENSE, `update` seeds it too
-    #: the managed "How to cite" section links to it on every sync, so
-    # an adopter predating citation seeding would otherwise carry a dangling
-    # link no `update` could ever resolve.
+    # citation metadata is preserved. Unlike LICENSE, `update` seeds it too:
+    # the managed "How to cite" section links to it on every sync, so an
+    # adopter predating citation seeding would otherwise carry a dangling link.
     citation_action = _apply_citation_cff(target_dir, inputs)
     # The per-extension docs pages are package-owned and write-once. Unlike
-    # CITATION.cff, `update` does not seed them, only `scaffold` does. Since
-    # `_apply_pages` now writes the `Extensions` nav group from the current
-    # `[extensions]` table on every sync, a package that declares one between
-    # scaffolds gets the nav entry from `update` before the page exists; the
-    # docs build's `_strip_extensions_nav` drops any such entry until the page
-    # is written, the same graceful handling any missing page gets.
+    # CITATION.cff, `update` does not seed them, only `scaffold` does; the docs
+    # build's `_strip_extensions_nav` drops a nav entry until its page exists.
     ext_created, ext_preserved = managed_only ? (String[], String[]) :
-        _apply_extension_pages(
-            target_dir, inputs; force = force
-        )
-    ext_unlinked = _extension_pages_unlinked(target_dir)
-    ext_unlinked === nothing || push!(warnings, ext_unlinked)
+        _apply_extension_pages(target_dir, inputs; force = force)
+    _push_gap!(warnings, _extension_pages_unlinked(target_dir))
     # LICENSE is package-owned and write-once: `update` never touches it, so a
     # deliberate licence stands.
     license_action = managed_only ? :skipped : _apply_license(target_dir, inputs)
-    # A Julia stdlib is not implicitly available in a test environment: it
-    # needs declaring as a dep, or reaching transitively. A `using <stdlib>`
-    # added without one makes the whole env fail to resolve with an opaque
-    # error, invisible until CI reds. test/Project.toml is
-    # package-owned, so a warning naming the exact stdlib is the durable fix.
-    stdlibs = _undeclared_test_stdlibs(target_dir)
-    isempty(stdlibs) || push!(
-        warnings,
-        string(
-            "test/ uses the standard librar",
-            length(stdlibs) == 1 ? "y " : "ies ", join(stdlibs, ", "),
-            " but ", length(stdlibs) == 1 ? "it is" : "they are",
-            " declared in neither test/Project.toml nor Project.toml. A Julia ",
-            "stdlib must be an explicit dep to load in the test environment, ",
-            "so the whole env fails to resolve on every platform with an ",
-            "opaque error. Add ", length(stdlibs) == 1 ? "it" : "them",
-            " to test/Project.toml `[deps]`."
-        )
-    )
-    jet_gap = _test_env_jet_gap(target_dir)
-    if jet_gap !== nothing
-        push!(warnings, jet_gap)
-    end
-    # Injected into the package-owned root Project.toml when absent, on both
-    # scaffold and update, and preserved thereafter. Any manifest on disk was
-    # resolved under the layout the root Project.toml declared before this
-    # call, so the stdlib scan above reads it under that same layout.
+    # The stdlib scan reads any manifest under the layout the root Project.toml
+    # declared before `_apply_workspace` injects the workspace, so it runs first.
+    _push_gap!(warnings, _undeclared_stdlibs_warning(target_dir))
+    _push_gap!(warnings, _test_env_jet_gap(target_dir))
     workspace_action = _apply_workspace(target_dir; ad)
     # The licence declaration the badge and later syncs read back.
     _apply_license_field(target_dir, String(inputs.LICENSE))
@@ -7261,73 +7045,10 @@ function _apply(
         )
         rel in updated || rel in created || push!(updated, rel)
     end
-    # What a package that declared `unregistered_sources` should know: pins that
-    # the downgrade job and any Julia leg below the floor cannot honour.
-    unregistered_sources && append!(
-        warnings, _unregistered_sources_warnings(target_dir, downgrade_compat)
+    _push_package_gaps!(
+        warnings, target_dir, inputs; ad, benchmarks, downgrade_compat,
+        unregistered_sources
     )
-    # A leftover git `[sources]` pin on the kit itself, now that the kit is
-    # registered. The managed jet env is already fixed by the loop
-    # above, so anything left is package-owned and only the package can drop it.
-    kit_pin = _kit_git_pin_gap(target_dir)
-    if kit_pin !== nothing
-        push!(warnings, kit_pin)
-    end
-    # An existing `ad = true` adopter's package-owned `docs/docs_config.jl`
-    # may predate the `ad-comparison.jl` split: `update` cannot
-    # add the missing HEAVY_BENCHMARKS/BENCHMARK_STUBS registration itself,
-    # so surface the gap instead of leaving the new page silently unbuilt.
-    gap = _ad_benchmarks_config_gap(target_dir, ad)
-    if gap !== nothing
-        push!(warnings, gap)
-    end
-    # A bespoke, preserved `docs/pages.jl` has the same gap for the
-    # "Benchmarks" entry — see `_benchmarks_nav_gap`. A managed one
-    # already carries it fresh from `_apply_pages`, above.
-    nav_gap = _benchmarks_nav_gap(target_dir, benchmarks, ad)
-    if nav_gap !== nothing
-        push!(warnings, nav_gap)
-    end
-    # `docs/Project.toml` is write-once too, so a dep this kit version drops
-    # from `_ad_docs_deps` stays in an existing adopter's env — see
-    # `_ad_docs_deps_gap`.
-    deps_gap = _ad_docs_deps_gap(
-        target_dir, ad, inputs.ADFIXTURES_UUID
-    )
-    if deps_gap !== nothing
-        push!(warnings, deps_gap)
-    end
-    # A backend added to `_AD_BACKENDS` since the package was scaffolded
-    # reaches the managed ad.yaml matrix but not the package-owned test items,
-    # so its CI job would report green on zero tests — see
-    # `_ad_backend_tag_gap`.
-    tag_gap = _ad_backend_tag_gap(
-        target_dir, ad, _ad_select_backends(inputs.AD_BACKEND_TAGS)
-    )
-    if tag_gap !== nothing
-        push!(warnings, tag_gap)
-    end
-    sel_bs = _ad_select_backends(inputs.AD_BACKEND_TAGS)
-    if ad && any(b -> b.tag == "reactant", sel_bs)
-        push!(warnings, _AD_REACTANT_WARNING)
-    end
-    deps_gap_ad = _ad_backend_deps_gap(target_dir, ad, sel_bs)
-    if deps_gap_ad !== nothing
-        push!(warnings, deps_gap_ad)
-    end
-    # The managed files converge on the current standard; the package's own
-    # prose about that standard does not, and nothing else reports it — see
-    # `_stale_prose_gap`.
-    prose_gap = _stale_prose_gap(target_dir)
-    if prose_gap !== nothing
-        push!(warnings, prose_gap)
-    end
-    # A comment in the package-owned Project.toml reads fine until the next
-    # Pkg-mediated rewrite silently drops it — see `_project_toml_comment_gap`.
-    toml_comment_gap = _project_toml_comment_gap(target_dir)
-    if toml_comment_gap !== nothing
-        push!(warnings, toml_comment_gap)
-    end
     # Managed between markers so package-owned additions below the block
     # survive `update`.
     gitignore_action = first(_apply_gitignore(target_dir, inputs))
@@ -7363,6 +7084,300 @@ function _apply(
         extension_pages = (created = ext_created, preserved = ext_preserved),
         pages = pages_action, warnings = warnings, suppressed = suppressed,
     )
+end
+
+# Push a warning onto `warnings` unless the check found nothing (`nothing`).
+function _push_gap!(warnings::Vector{String}, gap)
+    gap === nothing || push!(warnings, gap)
+    return warnings
+end
+
+# The README badge block and title logo tag, both managed. Each is
+# `:skipped` where the package has no `REPO`/`PACKAGE` to name.
+function _apply_readme_parts(
+        target_dir::AbstractString, inputs::NamedTuple; ad::Bool
+    )
+    repo = inputs.REPO
+    pkg = inputs.PACKAGE
+    readme_action = :skipped
+    if repo !== nothing && pkg !== nothing
+        readme_action = first(
+            _apply_badges(
+                joinpath(target_dir, "README.md"), repo, pkg; ad = ad,
+                license = String(inputs.LICENSE), docs_url = inputs.DOCS_URL,
+                doi = inputs.DOI, zenodo_badge = inputs.ZENODO_BADGE,
+                ad_backends = _ad_select_backends(inputs.AD_BACKEND_TAGS)
+            )
+        )
+    end
+    # The title's inline logo tag is managed like the badge block: added once
+    # a `docs/src/assets/logo.svg` exists, left alone otherwise.
+    logo_action = pkg === nothing ? :skipped : _apply_logo_title(target_dir, pkg)
+    return readme_action, logo_action
+end
+
+# A warning naming the standard libraries `test/` uses without declaring, or
+# `nothing`. A Julia stdlib is not implicitly available in a test environment:
+# a `using <stdlib>` added without a dep makes the whole env fail to resolve
+# with an opaque error, invisible until CI reds. test/Project.toml is
+# package-owned, so a warning naming the exact stdlib is the durable fix.
+function _undeclared_stdlibs_warning(target_dir::AbstractString)
+    stdlibs = _undeclared_test_stdlibs(target_dir)
+    isempty(stdlibs) && return nothing
+    return string(
+        "test/ uses the standard librar",
+        length(stdlibs) == 1 ? "y " : "ies ", join(stdlibs, ", "),
+        " but ", length(stdlibs) == 1 ? "it is" : "they are",
+        " declared in neither test/Project.toml nor Project.toml. A Julia ",
+        "stdlib must be an explicit dep to load in the test environment, ",
+        "so the whole env fails to resolve on every platform with an ",
+        "opaque error. Add ", length(stdlibs) == 1 ? "it" : "them",
+        " to test/Project.toml `[deps]`."
+    )
+end
+
+# The non-fatal gaps `update` can only report, because the file at fault is
+# package-owned. Each check is read-only and runs after the managed files
+# above are written.
+function _push_package_gaps!(
+        warnings::Vector{String}, target_dir::AbstractString,
+        inputs::NamedTuple; ad::Bool, benchmarks::Bool,
+        downgrade_compat::Bool, unregistered_sources::Bool
+    )
+    # Pins that the downgrade job and any Julia leg below the floor cannot
+    # honour.
+    unregistered_sources && append!(
+        warnings, _unregistered_sources_warnings(target_dir, downgrade_compat)
+    )
+    # A leftover git `[sources]` pin on the kit itself, now that the kit is
+    # registered. The managed jet env is already fixed, so anything left is
+    # package-owned and only the package can drop it.
+    _push_gap!(warnings, _kit_git_pin_gap(target_dir))
+    # A package-owned `docs/docs_config.jl` may predate the `ad-comparison.jl`
+    # split, and a bespoke `docs/pages.jl` may lack the "Benchmarks" entry.
+    _push_gap!(warnings, _ad_benchmarks_config_gap(target_dir, ad))
+    _push_gap!(warnings, _benchmarks_nav_gap(target_dir, benchmarks, ad))
+    # `docs/Project.toml` is write-once too, so a dep this kit version drops
+    # from `_ad_docs_deps` stays in an existing adopter's env.
+    _push_gap!(
+        warnings, _ad_docs_deps_gap(target_dir, ad, inputs.ADFIXTURES_UUID)
+    )
+    # A backend added to `_AD_BACKENDS` since the package was scaffolded
+    # reaches the managed ad.yaml matrix but not the package-owned test items,
+    # so its CI job would report green on zero tests.
+    backends = _ad_select_backends(inputs.AD_BACKEND_TAGS)
+    _push_gap!(warnings, _ad_backend_tag_gap(target_dir, ad, backends))
+    ad && any(b -> b.tag == "reactant", backends) &&
+        push!(warnings, _AD_REACTANT_WARNING)
+    _push_gap!(warnings, _ad_backend_deps_gap(target_dir, ad, backends))
+    # The managed files converge on the current standard; the package's own
+    # prose about that standard does not, and nothing else reports it.
+    _push_gap!(warnings, _stale_prose_gap(target_dir))
+    # A comment in the package-owned Project.toml reads fine until the next
+    # Pkg-mediated rewrite silently drops it.
+    _push_gap!(warnings, _project_toml_comment_gap(target_dir))
+    return warnings
+end
+
+# `inputs` plus the values only known once the run's flags are. The
+# AD/benchmarks/downgrade-compat flags are exposed as substitution values so
+# the scheduled template-sync re-applies the standard with the same choices the
+# package adopted; `_apply_pages` reads `AD` and `BENCHMARKS` back to write the
+# "Benchmarks" nav group.
+function _apply_inputs(
+        target_dir::AbstractString, inputs::NamedTuple; ad::Bool,
+        benchmarks::Bool, downgrade_compat::Bool, unregistered_sources::Bool,
+        org_branding::Bool, authorship_labels::Bool
+    )
+    cairo = _ad_plot_cairo(target_dir)
+    return merge(
+        inputs,
+        (
+            AD = string(ad), BENCHMARKS = string(benchmarks),
+            BENCHMARK_PAGE = string(benchmarks),
+            DOWNGRADE_COMPAT = string(downgrade_compat),
+            UNREGISTERED_SOURCES = string(unregistered_sources),
+            # `scaffold_inputs` seeds the full matrix; only here is it known
+            # whether this package's `[sources]` pins hold it above lts.
+            JULIA_TEST_VERSIONS = _julia_test_versions(
+                unregistered_sources, target_dir
+            ),
+            # The minimum-version resolve ignores `[sources]`, so it cannot
+            # resolve a dependency only available at a pinned commit.
+            DOWNGRADE_COMPAT_JOB = _downgrade_compat_job(
+                downgrade_compat && !unregistered_sources,
+                inputs.DOWNGRADE_TIMEOUT_LINE
+            ),
+            # The `benchmark-history.yaml` `on:` triggers preserve a package's
+            # parked state across a resync, detected from the committed
+            # workflow.
+            BENCHMARK_HISTORY_TRIGGERS = _benchmark_history_triggers(
+                _detect_benchmark_history_parked(target_dir),
+                inputs.BENCHMARK_HISTORY_TIERS != _BENCH_DEFAULT_TIER
+            ),
+            # The AD-comparison page's registration in the sibling
+            # `docs/src/benchmarks/` pipeline, not the Tutorials one; its nav
+            # entry is part of the "Benchmarks" group (`_docs_nav`).
+            AD_HEAVY_BENCHMARKS = _ad_heavy_benchmarks(ad),
+            AD_BENCHMARK_STUBS = _ad_benchmark_stubs(ad),
+            # The benchmark environment and suite seeds, so an AD
+            # package's first benchmark run publishes gradient numbers for
+            # the comparison page to read.
+            AD_BENCH_FIXTURES_DEP = _ad_bench_fixtures_dep(
+                ad, inputs.ADFIXTURES_UUID
+            ),
+            AD_BENCH_DI_DEP = _ad_bench_di_dep(ad),
+            AD_BENCH_SOURCES = _ad_bench_sources(ad),
+            AD_BENCH_COMPAT = _ad_bench_compat(ad),
+            AD_BENCH_SUITE = _ad_bench_suite(ad),
+            AD_DOCS_DEPS = _ad_docs_deps(ad, inputs.ADFIXTURES_UUID),
+            AD_DOCS_SOURCES = _ad_docs_sources(ad),
+            AD_DOCS_COMPAT = _ad_docs_compat(ad),
+            _ad_plot_fragments(ad, cairo)...,
+            BENCH_DOCS_DEPS = _bench_docs_deps(benchmarks),
+            # `benchmark/` is not a workspace member, so dependabot needs it
+            # named, but only when it exists (a missing path fails the run).
+            DEPENDABOT_BENCHMARK_DIR = benchmarks ?
+                "      - \"/benchmark\"\n" : "",
+            BENCH_DOCS_COMPAT = _bench_docs_compat(benchmarks),
+            ORG_FOOTER_MESSAGE = _org_footer_message(org_branding),
+            # Recorded in `template-sync.yaml` and read back by
+            # `_detect_authorship_labels`.
+            AUTHORSHIP_LABELS = string(authorship_labels),
+            CONTRIBUTING_URL = _contributing_url(
+                target_dir, inputs.REPO, inputs.DOCS_URL
+            ),
+            CONTRIBUTING_GUIDE = _contributing_guide(
+                inputs.PACKAGE, inputs.ORG, org_branding
+            ),
+            CONTRIBUTING_AI_SEE_ALSO = _contributing_ai_see_also(
+                inputs.ORG, org_branding
+            ),
+        )
+    )
+end
+
+# Render each selected template into `target_dir`, recording the destination in
+# `created`, `updated` or `preserved`.
+function _apply_templates!(
+        created::Vector{String}, updated::Vector{String},
+        preserved::Vector{String}, warnings::Vector{String},
+        target_dir::AbstractString, inputs::NamedTuple; managed_only::Bool,
+        force::Bool, ad::Bool, benchmarks::Bool, authorship_labels::Bool,
+        freshener
+    )
+    # Read before the loop writes the first issue form.
+    authorship_state = _authorship_seed_state(target_dir)
+    src_dir = _templates_dir()
+    # Read before the loop, which may re-lay `docs/docs_config.jl`.
+    dev_owned = _dev_owned_pages(target_dir)
+    dev_kept = String[]
+    for t in SCAFFOLD_TEMPLATES
+        _ad_selected(t, ad) || continue
+        _bench_selected(t, benchmarks) || continue
+        _authorship_selected(t, authorship_labels) || continue
+        to = _dest_path(target_dir, t.dest)
+        exists = isfile(to)
+        # `update` writes no package-owned file, except two kinds when
+        # missing: the developer overview, which the managed nav always
+        # names, and the authorship seeds, in a repo with none of its own
+        # (see `_authorship_seed_blocked`). One already there is not reported.
+        managed_only && !t.managed && (
+            exists || (
+                t.authorship === :always && t.dest != _DEV_OVERVIEW_DEST
+            )
+        ) && continue
+        from = joinpath(src_dir, _template_src(t, inputs))
+        isfile(from) || error("missing bundled template $(t.src) at $from")
+        decision = _template_decision!(
+            warnings, dev_kept, t, to, from, exists, inputs;
+            target_dir, force, dev_owned, authorship_state
+        )
+        decision === :skip && continue
+        if decision === :preserve
+            push!(preserved, to)
+            continue
+        end
+        # `_emit` is about to drop the `with:` inputs of any caller job
+        # repointed at a repo-local reusable workflow.
+        exists && t.managed &&
+            _warn_local_caller_override!(warnings, to, t.dest)
+        _emit(from, to, t.substitute, inputs; freshener = freshener)
+        push!(exists ? updated : created, to)
+    end
+    isempty(dev_kept) ||
+        push!(warnings, _dev_owned_warning(dev_kept, dev_owned))
+    return nothing
+end
+
+# What to do with one template: `:write`, `:preserve` (report it as
+# preserved) or `:skip` (say nothing). May add to `warnings` and `dev_kept`.
+function _template_decision!(
+        warnings::Vector{String}, dev_kept::Vector{String}, t, to::AbstractString,
+        from::AbstractString, exists::Bool, inputs::NamedTuple;
+        target_dir::AbstractString, force::Bool, dev_owned, authorship_state
+    )
+    # A developer page the package owns, by listing it or by having written it
+    # itself, is left alone, whatever `force` says.
+    if exists && t.dest in _DEV_MANAGED_DESTS
+        if basename(t.dest) in dev_owned
+            return :preserve
+        elseif !_dev_page_is_kits(to, _render(from, t.substitute, inputs))
+            push!(dev_kept, t.dest)
+            return :preserve
+        end
+    end
+    # A committed file carrying an ownership marker is preserved rather than
+    # overwritten; `force` still re-lays it. The fresh render is passed in so a
+    # template that itself carried the marker literal cannot hand every adopter
+    # a self-preserving file -- see `_detect_managed_override`.
+    rendered = exists && !force && t.managed ?
+        _render(from, t.substitute, inputs) : nothing
+    if rendered !== nothing &&
+            _detect_managed_override(target_dir, t.dest, rendered)
+        return :preserve
+    end
+    rendered === nothing || _warn_unmarked_ad_driver!(warnings, t, to, rendered)
+    # A package still on the earlier layout keeps its overview where it is:
+    # seeding a second one would hide it from the nav.
+    if t.dest == _OVERVIEW_DEST && !exists && !force && isfile(
+            _dest_path(target_dir, "docs/src/" * _LEGACY_OVERVIEW)
+        )
+        return :skip
+    end
+    !exists && !force && _authorship_seed_blocked(t, authorship_state) &&
+        return :skip
+    # Package-owned files are written once and never overwritten (unless
+    # `force`); managed files are always (re)written to remove drift.
+    exists && !t.managed && !force && return :preserve
+    return :write
+end
+
+# An unmarked AD driver that diverges from a fresh render is probably a
+# customisation nobody marked. It is still overwritten, like every managed
+# file, but warns first: this is the one file where a clobber is silently fatal
+# (a `MethodError` in every AD CI job).
+#
+# Deliberately not generalised: divergence is the normal state of a managed
+# file on an adopter running an older kit, so a generic check cannot tell
+# "customised" from "behind" and would warn on every file on every sync.
+function _warn_unmarked_ad_driver!(
+        warnings::Vector{String}, t, to::AbstractString, rendered::AbstractString
+    )
+    t.dest == _AD_SETUP_DEST || return warnings
+    read(to, String) == rendered && return warnings
+    push!(
+        warnings,
+        string(
+            _AD_SETUP_DEST,
+            " differs from the managed driver but carries no ",
+            "ownership marker — overwriting. If this divergence is ",
+            "intentional, add a comment containing \"",
+            _MANAGED_OVERRIDE_MARKER,
+            "\" to keep it across future update calls."
+        )
+    )
+    return warnings
 end
 
 # The non-JLL standard libraries shipped with the running Julia, read from
