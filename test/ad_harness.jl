@@ -693,9 +693,11 @@ end
     using Test
     import Pkg
 
-    kit = dirname(dirname(Base.find_package("EpiAwarePackageTools")))
+    # Forward slashes: a Windows path would put `\a` escapes in the TOML.
+    slashed(path) = replace(path, '\\' => '/')
+    kit = slashed(dirname(dirname(Base.find_package("EpiAwarePackageTools"))))
     mktempdir() do dir
-        trig = joinpath(dir, "Trig")
+        trig = slashed(joinpath(dir, "Trig"))
         pkg = joinpath(dir, "ExtPkg")
         env = joinpath(pkg, "test", "ad")
         for d in (joinpath(trig, "src"), joinpath(pkg, "src"))
