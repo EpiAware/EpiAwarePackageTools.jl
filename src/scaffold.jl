@@ -1526,72 +1526,14 @@ function scaffold_inputs(
     _validate_license(license)
     proj = joinpath(target_dir, "Project.toml")
     pkg, rp = _package_and_repo(target_dir, package, repo, org)
-    auth_vec = _project_authors(proj)
-    auth = authors === nothing ?
-        (isempty(auth_vec) ? nothing : join(_author_name.(auth_vec), ", ")) :
-        authors
-    hold = holder === nothing ? auth : holder
-    # The `reviewer` handle drives the CODEOWNERS line, the Dependabot
-    # `reviewers` and the version bump's assignee.
-    # It must be a username or `org/team` slug: GitHub cannot assign a bare
-    # org, so with no handle those owners are left empty rather than producing
-    # PRs that error with "can't assign <org> as a reviewer". With no
-    # `reviewer` passed, any handle persisted in the destination is recovered
-    # so a scheduled resync stays idempotent; `reviewer = ""` still omits.
-    resolved_reviewer = if reviewer !== nothing
-        reviewer
-    else
-        # An EpiAware package with no handle persisted gets the org's
-        # standard one; `reviewer = ""` still omits it.
-        detected = _detect_reviewer(target_dir)
-        # Only a repository in the EpiAware org, by its resolved slug.
-        in_org = startswith(something(rp, ""), DEFAULT_ORG * "/")
-        detected === nothing && in_org ? DEFAULT_REVIEWER : detected
-    end
-    has_reviewer = resolved_reviewer !== nothing && !isempty(resolved_reviewer)
-    rev = resolved_reviewer === nothing ? org : resolved_reviewer
-    # Active when a handle is given, else a commented placeholder.
-    codeowners_line = has_reviewer ? string("* @", resolved_reviewer) :
-        string(
-            "# * @", org, "/maintainers  # set the `reviewer` ",
-            "input to a GitHub handle to enable"
-        )
-    # The template carries the indent before the following `commit-message:`
-    # key, so this fragment supplies only the reviewers lines themselves.
-    dependabot_reviewers = has_reviewer ?
-        string(
-            "    reviewers:\n      - \"", resolved_reviewer,
-            "\"\n"
-        ) : ""
-    # A user/bot handle or empty, never the bare org: assigning an org fails
-    # the update-existing-PR path with `replaceActorsForAssignable`. So
-    # not `{{REVIEWER}}`, which is the org placeholder when none was given.
-    assignee_default = has_reviewer ? resolved_reviewer : ""
+    auth, hold = _authors_and_holder(proj, authors, holder)
+    owner = _owner_inputs(target_dir, rp, org, reviewer)
     yr = year === nothing ? Dates.year(Dates.now()) : year
     uuid = _project_string(proj, "uuid")
     # A fresh UUID for the seeded ADFixtures registry skeleton (a new path
     # package). Generated once per call; the author keeps it thereafter.
     adfix_uuid = string(UUIDs.uuid4())
-    # How the docs site is hosted. The default is a project-pages deploy
-    # (`deploy_url = nothing`), so DocumenterVitepress derives the base from
-    # the repo name and no DNS is wired. A custom subdomain (`true` for
-    # `<pkg>.epiaware.org`, or a bespoke host string) needs a DNS record and
-    # the repo's Pages custom domain. `DOCS_DEPLOY_URL` is the literal
-    # substituted into `docs/make.jl`; `DOCS_URL` is the bare host for badges.
-    #
-    # With no explicit value the committed choice is recovered so a resync
-    # never reverts a subdomain-hosted package and serves a CSS-less site
-    #. Only a never-scaffolded target falls back to the default: the kit
-    # dogfoods its own subdomain, every other package gets project-pages.
-    ds = if docs_subdomain !== nothing
-        docs_subdomain
-    else
-        detected = _detect_docs_subdomain(target_dir)
-        detected === :missing ? (pkg == KIT_NAME ? true : nothing) : detected
-    end
-    docs_sub = _resolve_docs_subdomain(ds, pkg)
-    docs_deploy_url = _docs_deploy_url(docs_sub)
-    docs_url = _docs_url(rp, docs_sub)
+    docs_deploy_url, docs_url = _docs_hosting(target_dir, docs_subdomain, pkg, rp)
     # Recover any DOI persisted in the README badge block so a scheduled
     # resync keeps it instead of stripping it.
     resolved_doi, resolved_zenodo = if doi === nothing && zenodo_badge === nothing
@@ -1599,22 +1541,7 @@ function scaffold_inputs(
     else
         (doi, zenodo_badge)
     end
-    # The managed JET env depends on the kit for its report filter. When the
-    # adopting package *is* the kit, `{{PACKAGE}}`'s own dep/source already
-    # cover it and a second one would make a duplicate/invalid env.
-    is_kit = pkg == KIT_NAME
-    kit_dep = is_kit ? "" : string(KIT_NAME, " = \"", KIT_UUID, "\"\n")
-    # The kit is registered in General, so a managed environment bounds it in
-    # `[compat]` rather than pinning it by git `[sources]`.
-    kit_compat = is_kit ? "" : string(KIT_NAME, " = \"", KIT_COMPAT, "\"\n")
-    # The seeded AD environments bound every dependency, the kit included
-    # outside the kit itself, so Dependabot widens a bound rather than
-    # inventing one at the current patch.
-    ad_test_extra = Dict(
-        "Test" => "1", "TestItemRunner" => "1.3", "TestItems" => "1",
-        "FiniteDifferences" => "0.12"
-    )
-    is_kit || (ad_test_extra[KIT_NAME] = KIT_COMPAT)
+    kit_dep, kit_compat, ad_test_extra = _kit_env_lines(pkg)
     bench_opts = _benchmark_options(
         target_dir, benchmark_julia_version, benchmark_threads,
         benchmark_layout, benchmark_split, benchmark_rounds,
@@ -1638,7 +1565,7 @@ function scaffold_inputs(
     return (
         PACKAGE = pkg, UUID = uuid, ADFIXTURES_UUID = adfix_uuid,
         AUTHORS = auth, HOLDER = hold, ORG = org, REPO = rp,
-        REVIEWER = rev, YEAR = string(yr), LICENSE = license,
+        REVIEWER = owner.reviewer, YEAR = string(yr), LICENSE = license,
         DOCS_DEPLOY_URL = docs_deploy_url, DOCS_URL = docs_url,
         DOCS_TIMEOUT_WITH = _docs_timeout_with(
             docs_timeout; split_deploy = _docs_split_deploy(target_dir),
@@ -1677,9 +1604,9 @@ function scaffold_inputs(
         AD_BACKEND_ENTRIES = _ad_backend_entries(ad_bs),
         AD_SCENARIO_TESTITEMS = _ad_scenario_testitems(ad_bs),
         AD_BACKEND_TAGS = join((b.tag for b in ad_bs), _AD_BACKEND_KEYS_SEP),
-        CODEOWNERS_LINE = codeowners_line,
-        DEPENDABOT_REVIEWERS = dependabot_reviewers,
-        ASSIGNEE_DEFAULT = assignee_default,
+        CODEOWNERS_LINE = owner.codeowners_line,
+        DEPENDABOT_REVIEWERS = owner.dependabot_reviewers,
+        ASSIGNEE_DEFAULT = owner.assignee_default,
         KIT_DEP_LINE = kit_dep, KIT_COMPAT_LINE = kit_compat,
         AD_ENV_COMPAT_SECTION = _ad_compat_section(ad_bs, ad_test_extra),
         ADFIXTURES_COMPAT_SECTION = _ad_compat_section(ad_bs),
@@ -1704,6 +1631,89 @@ function scaffold_inputs(
             bench_opts.regression_threshold
         ),
     )
+end
+
+# The package authors as the text the README and licence use, and the copyright
+# holder, which is the authors unless given.
+function _authors_and_holder(proj::AbstractString, authors, holder)
+    names = _author_name.(_project_authors(proj))
+    auth = authors === nothing ? (isempty(names) ? nothing : join(names, ", ")) : authors
+    return auth, holder === nothing ? auth : holder
+end
+
+# The `reviewer` handle drives the CODEOWNERS line, the Dependabot `reviewers`
+# and the version bump's assignee. It must be a username or `org/team` slug:
+# GitHub cannot assign a bare org, so with no handle those owners are left
+# empty rather than producing PRs that error with "can't assign <org> as a
+# reviewer". With no `reviewer` passed, any handle persisted in the destination
+# is recovered so a scheduled resync stays idempotent. An EpiAware package with
+# none persisted gets the org's standard one; `reviewer = ""` still omits it.
+function _owner_inputs(target_dir::AbstractString, rp, org, reviewer)
+    handle = if reviewer !== nothing
+        reviewer
+    else
+        detected = _detect_reviewer(target_dir)
+        in_org = startswith(something(rp, ""), DEFAULT_ORG * "/")
+        detected === nothing && in_org ? DEFAULT_REVIEWER : detected
+    end
+    has_handle = handle !== nothing && !isempty(handle)
+    # Active when a handle is given, else a commented placeholder.
+    codeowners_line = has_handle ? string("* @", handle) :
+        string(
+            "# * @", org, "/maintainers  # set the `reviewer` ",
+            "input to a GitHub handle to enable"
+        )
+    # The template carries the indent before the following `commit-message:`
+    # key, so this fragment supplies only the reviewers lines themselves.
+    dependabot_reviewers = has_handle ?
+        string("    reviewers:\n      - \"", handle, "\"\n") : ""
+    return (
+        # The org stands in for a missing handle in `{{REVIEWER}}`.
+        reviewer = handle === nothing ? org : handle,
+        codeowners_line = codeowners_line,
+        dependabot_reviewers = dependabot_reviewers,
+        # A user or bot handle or empty, never the bare org: assigning an org
+        # fails the update-existing-PR path with `replaceActorsForAssignable`.
+        assignee_default = has_handle ? handle : "",
+    )
+end
+
+# How the docs site is hosted, as the `DOCS_DEPLOY_URL` literal substituted into
+# `docs/make.jl` and the bare host `DOCS_URL` for badges. The default is a
+# project-pages deploy, so DocumenterVitepress derives the base from the repo
+# name and no DNS is wired. A custom subdomain (`true` for `<pkg>.epiaware.org`,
+# or a bespoke host string) needs a DNS record and the repo's Pages custom
+# domain. With no explicit value the committed choice is recovered, so a resync
+# never reverts a subdomain-hosted package and serves a CSS-less site. Only a
+# never-scaffolded target falls back to the default: the kit dogfoods its own
+# subdomain, every other package gets project-pages.
+function _docs_hosting(target_dir::AbstractString, docs_subdomain, pkg, rp)
+    choice = if docs_subdomain !== nothing
+        docs_subdomain
+    else
+        detected = _detect_docs_subdomain(target_dir)
+        detected === :missing ? (pkg == KIT_NAME ? true : nothing) : detected
+    end
+    sub = _resolve_docs_subdomain(choice, pkg)
+    return _docs_deploy_url(sub), _docs_url(rp, sub)
+end
+
+# The kit's own `[deps]` line and `[compat]` bound for a managed environment, and
+# the bounds the seeded AD environments carry for every dependency, so Dependabot
+# widens a bound rather than inventing one at the current patch. The kit is
+# registered in General, so it is bounded in `[compat]` rather than pinned by git
+# `[sources]`. When the adopting package is the kit, its own dep and source
+# already cover it and a second would make an invalid env.
+function _kit_env_lines(pkg)
+    is_kit = pkg == KIT_NAME
+    dep = is_kit ? "" : string(KIT_NAME, " = \"", KIT_UUID, "\"\n")
+    compat = is_kit ? "" : string(KIT_NAME, " = \"", KIT_COMPAT, "\"\n")
+    bounds = Dict(
+        "Test" => "1", "TestItemRunner" => "1.3", "TestItems" => "1",
+        "FiniteDifferences" => "0.12"
+    )
+    is_kit || (bounds[KIT_NAME] = KIT_COMPAT)
+    return dep, compat, bounds
 end
 
 # Apply placeholder substitution to `content`. A template may use any subset of
@@ -4644,66 +4654,69 @@ function _docs_layout_migration(
     edits = String[]
     subdir == _TUTORIALS_DIR ||
         push!(edits, "    const TUTORIALS_SUBDIR = \"$(_TUTORIALS_DIR)\"")
+    append!(edits, _plan_legacy_tutorials!(m, cfg))
+    subdir == _TUTORIALS_DIR || _plan_subdir_moves!(m, cfg, subdir, on_disk)
+    isempty(m.moves) && isempty(edits) && return nothing
+    return _layout_message(m, edits, _section_suggestions(cfg))
+end
+
+# Earlier-layout tutorials: a bare page joins Getting started, a sub-group gets
+# a folder of its own, and the FAQ moves to How-to guides. Records the moves on
+# `m` and returns the `docs_config.jl` edits they call for.
+function _plan_legacy_tutorials!(m, cfg)
     legacy = _docs_cfg_list(cfg, :PACKAGE_TUTORIALS)
     faq = _docs_cfg(cfg, :GETTING_STARTED_FAQ, nothing)
-    # Earlier-layout tutorials: a bare page joins Getting started, a
-    # sub-group gets a folder of its own.
     getting_started = Any[]
     tutorials = Any[]
     for entry in legacy
         if entry isa Pair && entry.second isa AbstractVector
             folder = _group_folder(String(entry.first))
-            push!(
-                tutorials,
-                String(entry.first) =>
-                    _plan_group_moves!(m, entry.second, folder)
-            )
+            moved = _plan_group_moves!(m, entry.second, folder)
+            push!(tutorials, String(entry.first) => moved)
         else
-            push!(
-                getting_started,
-                _plan_group_moves!(m, entry, _GETTING_STARTED_DIR)
-            )
+            push!(getting_started, _plan_group_moves!(m, entry, _GETTING_STARTED_DIR))
         end
     end
     isempty(getting_started) ||
         pushfirst!(tutorials, "Getting started" => getting_started)
+    edits = String[]
     isempty(tutorials) || push!(edits, _config_snippet("TUTORIALS", tutorials))
     if faq !== nothing
         page = basename(String(faq))
         push!(m.moves, String(faq) => "how-to/" * page)
         push!(edits, _config_snippet("HOW_TO_GUIDES", Any["FAQ" => page]))
     end
-    (isempty(legacy) && faq === nothing) || push!(
-        edits,
-        "    delete PACKAGE_TUTORIALS and GETTING_STARTED_FAQ"
+    (isempty(legacy) && faq === nothing) ||
+        push!(edits, "    delete PACKAGE_TUTORIALS and GETTING_STARTED_FAQ")
+    return edits
+end
+
+# Anything else in a custom tutorials folder keeps its relative path in the new
+# one: pages other groups name, and registered sources.
+function _plan_subdir_moves!(m, cfg, subdir::AbstractString, on_disk)
+    prefix = subdir * "/"
+    others = vcat(
+        _nav_leaves(_docs_cfg_list(cfg, :PACKAGE_SECTIONS)),
+        _nav_leaves(_docs_cfg(cfg, :DEVELOPMENT_EXTEND_PAGE, Any[]))
     )
-    # Anything else in the old tutorials folder keeps its relative path in
-    # the new one: pages other groups name, and registered sources.
-    if subdir != _TUTORIALS_DIR
-        prefix = subdir * "/"
-        others = vcat(
-            _nav_leaves(_docs_cfg_list(cfg, :PACKAGE_SECTIONS)),
-            _nav_leaves(_docs_cfg(cfg, :DEVELOPMENT_EXTEND_PAGE, Any[]))
-        )
-        for leaf in unique(others)
-            startswith(leaf, prefix) || continue
-            new = _plan_tutorial_move!(
-                m, leaf, leaf[(ncodeunits(prefix) + 1):end]
-            )
-            push!(m.renamed, leaf => string(_TUTORIALS_DIR, "/", new))
-        end
-        moved = Set(first.(m.moves))
-        for src in vcat(
-                _docs_cfg_list(cfg, :LIGHT_TUTORIALS),
-                _docs_cfg_list(cfg, :HEAVY_TUTORIALS)
-            )
-            old = prefix * String(src)
-            (old in moved || !on_disk(old)) && continue
-            push!(m.moves, old => string(_TUTORIALS_DIR, "/", src))
-        end
+    for leaf in unique(others)
+        startswith(leaf, prefix) || continue
+        new = _plan_tutorial_move!(m, leaf, leaf[(ncodeunits(prefix) + 1):end])
+        push!(m.renamed, leaf => string(_TUTORIALS_DIR, "/", new))
     end
-    isempty(m.moves) && isempty(edits) && return nothing
-    # PACKAGE_SECTIONS whose pages all sit in one standard group's folder.
+    moved = Set(first.(m.moves))
+    sources = vcat(_docs_cfg_list(cfg, :LIGHT_TUTORIALS), _docs_cfg_list(cfg, :HEAVY_TUTORIALS))
+    for src in sources
+        old = prefix * String(src)
+        (old in moved || !on_disk(old)) && continue
+        push!(m.moves, old => string(_TUTORIALS_DIR, "/", src))
+    end
+    return m
+end
+
+# PACKAGE_SECTIONS whose pages all sit in one standard group's folder, as text
+# suggesting each moves into that group.
+function _section_suggestions(cfg)
     suggestions = String[]
     for s in _docs_cfg_list(cfg, :PACKAGE_SECTIONS)
         s isa Pair || continue
@@ -4712,8 +4725,7 @@ function _docs_layout_migration(
         for (sym, label, dir) in _DOCS_GROUPS
             all(l -> startswith(l, dir * "/"), leaves) || continue
             value = _unprefix_nav(s.second, dir)
-            entries = value isa AbstractVector ? value :
-                Any[String(s.first) => value]
+            entries = value isa AbstractVector ? value : Any[String(s.first) => value]
             push!(
                 suggestions,
                 string(
@@ -4723,6 +4735,22 @@ function _docs_layout_migration(
             )
         end
     end
+    return suggestions
+end
+
+# `intro`, then one `"from" -> "to"` line for each distinct pair.
+function _print_renames(io::IO, intro::AbstractString, pairs)
+    isempty(pairs) && return
+    print(io, intro)
+    for (from, to) in unique(pairs)
+        print(io, "\n      \"", from, "\" -> \"", to, "\"")
+    end
+    return
+end
+
+# The text of the migration warning: what to move, what to change in
+# `docs_config.jl`, and what to update afterwards.
+function _layout_message(m, edits, suggestions)
     io = IOBuffer()
     print(
         io,
@@ -4744,28 +4772,24 @@ function _docs_layout_migration(
     for e in edits
         print(io, "\n", e)
     end
-    if !isempty(m.rekeys)
-        print(
-            io,
+    _print_renames(
+        io,
+        string(
             "\n    re-key these tutorial sources by their new relative ",
             "path wherever they are named (LIGHT_TUTORIALS, HEAVY_TUTORIALS, ",
             "FORCE_STUB_TUTORIALS, TUTORIAL_ENVIRONMENTS, and as .md in ",
             "TUTORIAL_STUBS):"
-        )
-        for (from, to) in unique(m.rekeys)
-            print(io, "\n      \"", from, "\" -> \"", to, "\"")
-        end
-    end
-    if !isempty(m.renamed)
-        print(
-            io,
+        ),
+        m.rekeys
+    )
+    _print_renames(
+        io,
+        string(
             "\n    name these pages by their new paths in PACKAGE_SECTIONS ",
             "or DEVELOPMENT_EXTEND_PAGE:"
-        )
-        for (from, to) in unique(m.renamed)
-            print(io, "\n      \"", from, "\" -> \"", to, "\"")
-        end
-    end
+        ),
+        m.renamed
+    )
     for s in suggestions
         print(io, "\n", s)
     end
