@@ -693,11 +693,9 @@ end
     using Test
     import Pkg
 
-    # Forward slashes: a Windows path would put `\a` escapes in the TOML.
-    slashed(path) = replace(path, '\\' => '/')
-    kit = slashed(dirname(dirname(Base.find_package("EpiAwarePackageTools"))))
+    kit = dirname(dirname(Base.find_package("EpiAwarePackageTools")))
     mktempdir() do dir
-        trig = slashed(joinpath(dir, "Trig"))
+        trig = joinpath(dir, "Trig")
         pkg = joinpath(dir, "ExtPkg")
         env = joinpath(pkg, "test", "ad")
         for d in (joinpath(trig, "src"), joinpath(pkg, "src"))
@@ -725,19 +723,8 @@ end
         )
         write(joinpath(pkg, "src", "ExtPkg.jl"), "module ExtPkg end\n")
         ext = joinpath(pkg, "ext", "ExtPkgTrigExt.jl")
-        write(
-            env * "/Project.toml", """
-            [deps]
-            EpiAwarePackageTools = "7aaea248-0d11-4a0d-a7dc-86da30abb951"
-            ExtPkg = "33333333-3333-3333-3333-333333333333"
-            Trig = "11111111-1111-1111-1111-111111111111"
-
-            [sources]
-            EpiAwarePackageTools = {path = "$kit"}
-            ExtPkg = {path = "../.."}
-            Trig = {path = "$trig"}
-            """
-        )
+        # `Pkg.develop` rather than `[sources]`, which Julia 1.10 ignores.
+        write(joinpath(env, "Project.toml"), "")
         script = joinpath(env, "check.jl")
         write(
             script, """
@@ -755,10 +742,13 @@ end
                 stdout = devnull, stderr = devnull
             )
         )
-        instantiate = "using Pkg; Pkg.instantiate()"
+        develop = "using Pkg; Pkg.develop([" *
+            "PackageSpec(path = ARGS[1]), PackageSpec(path = ARGS[2]), " *
+            "PackageSpec(path = ARGS[3])])"
+        julia = Base.julia_cmd()
         run(
             pipeline(
-                `$(Base.julia_cmd()) --project=$env -e $instantiate`;
+                `$julia --project=$env -e $develop $kit $trig $pkg`;
                 stdout = devnull, stderr = devnull
             )
         )
