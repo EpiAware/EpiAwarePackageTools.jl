@@ -1602,29 +1602,34 @@ function _comment_history_hits(
         ignore::AbstractVector = String[]
     )
     hits = Tuple{String, Int, String}[]
-    for dir in dirs
-        base = joinpath(root, dir)
-        isdir(base) || continue
-        for (path, _, files) in walkdir(base), f in files
-            endswith(f, ".jl") || continue
-            rel = replace(relpath(joinpath(path, f), root), '\\' => '/')
-            rel in ignore && continue
-            in_docstring = false
-            for (n, line) in enumerate(eachline(joinpath(path, f)))
-                fences = count("\"\"\"", line)
-                text = if in_docstring || isodd(fences)
-                    line
-                else
-                    _comment_text(line)
-                end
-                isodd(fences) && (in_docstring = !in_docstring)
-                text === nothing && continue
-                any(rx -> occursin(rx, text), _HISTORY_REFERENCE) &&
-                    push!(hits, (rel, n, strip(text)))
-            end
+    for (rel, file) in _jl_files(root, dirs, ignore)
+        lines = readlines(file)
+        in_string, _ = _triple_string_lines(lines)
+        for (n, line) in enumerate(lines)
+            text = in_string[n] ? line : _comment_text(line)
+            text === nothing && continue
+            any(rx -> occursin(rx, text), _HISTORY_REFERENCE) &&
+                push!(hits, (rel, n, strip(text)))
         end
     end
     return hits
+end
+
+# The `(relative path, path)` of each `.jl` file under `dirs` of `root` that is
+# not in `ignore`, shared by the source scanners.
+function _jl_files(root::AbstractString, dirs, ignore::AbstractVector)
+    files = Tuple{String, String}[]
+    for dir in dirs
+        base = joinpath(root, dir)
+        isdir(base) || continue
+        for (path, _, names) in walkdir(base), f in names
+            endswith(f, ".jl") || continue
+            file = joinpath(path, f)
+            rel = replace(relpath(file, root), '\\' => '/')
+            rel in ignore || push!(files, (rel, file))
+        end
+    end
+    return files
 end
 
 # --- source style: line width, trailing whitespace, docstring form -----------
@@ -1727,17 +1732,9 @@ function _source_style_hits(
         root::AbstractString; dirs, max_width::Integer, ignore::AbstractVector
     )
     hits = Tuple{String, Int, Symbol}[]
-    for dir in dirs
-        base = joinpath(root, dir)
-        isdir(base) || continue
-        for (path, _, files) in walkdir(base), f in files
-            endswith(f, ".jl") || continue
-            rel = replace(relpath(joinpath(path, f), root), '\\' => '/')
-            rel in ignore && continue
-            lines = readlines(joinpath(path, f))
-            for (n, rule) in _style_problems(lines, max_width)
-                push!(hits, (rel, n, rule))
-            end
+    for (rel, file) in _jl_files(root, dirs, ignore)
+        for (n, rule) in _style_problems(readlines(file), max_width)
+            push!(hits, (rel, n, rule))
         end
     end
     return hits
@@ -1773,11 +1770,15 @@ function test_no_news_file(root::AbstractString)
     end
 end
 
+# Whether a file name is a release-notes file: `NEWS.md`, `release-notes.md`,
+# `CHANGELOG` and the like, in any case or extension.
+function _is_news_file(name::AbstractString)
+    stem = uppercase(replace(first(splitext(name)), '-' => '_'))
+    return stem in _NEWS_FILES
+end
+
 # The release-notes files at the top of `root`.
 function _news_files(root::AbstractString)
-    return String[
-        f for f in readdir(root)
-            if isfile(joinpath(root, f)) &&
-            uppercase(first(splitext(f))) in _NEWS_FILES
-    ]
+    names = filter(f -> isfile(joinpath(root, f)), readdir(root))
+    return String[f for f in names if _is_news_file(f)]
 end
