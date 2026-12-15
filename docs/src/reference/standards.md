@@ -360,3 +360,15 @@ A committed manifest pins the versions of the day it was written and fails on a 
 The package's `[compat]` bounds are what users resolve against.
 
 :::
+
+### 28. `[sources]` paths are relative
+
+A `[sources]` entry with a `path` names a directory relative to its `Project.toml`, such as `path = ".."`.
+Enforced by the managed `test_source_paths` check, which flags a path that starts with `/`, `~`, a drive letter or a UNC share.
+
+::: details Why
+
+A `Pkg.develop` or `Pkg.resolve` run in a sandbox can rewrite a relative path to the absolute path of that checkout.
+A commit of that file breaks every other clone and every CI run.
+
+:::
