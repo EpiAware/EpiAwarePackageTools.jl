@@ -6045,15 +6045,16 @@ _minor_text(v::VersionNumber) = string(v.major, ".", v.minor)
 # entry, such as `"1"` or `"pre"`, is the package's own and stays.
 function _raised_value(value::AbstractString, lowest::VersionNumber)
     matrix = startswith(value, "[")
+    entries = String[m.match for m in eachmatch(r"[\w.]+", value)]
     raised = String[]
-    for m in eachmatch(r"[\w.]+", value)
-        entry = m.match
+    for entry in entries
         matrix && entry == "lts" && lowest > v"1.10" && continue
         v = _minor_version(entry)
         entry = v !== nothing && v < lowest ? _minor_text(lowest) : entry
         entry in raised || push!(raised, entry)
     end
     isempty(raised) && push!(raised, _minor_text(lowest))
+    raised == entries && return String(value)
     matrix || return only(raised)
     return string("[", join(("\"" * e * "\"" for e in raised), ", "), "]")
 end

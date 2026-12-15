@@ -9086,8 +9086,8 @@ end
         @test read(wf, String) == synced
     end
 
-    # Lists the kit cannot rebuild faithfully stay as written, and an emptied
-    # list falls back to the floor.
+    # A list that needs no change stays as written, whatever its spacing, and
+    # an emptied list falls back to the floor.
     mktempdir() do dir
         write(joinpath(dir, "Project.toml"), proj("1.13"))
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
@@ -9101,7 +9101,7 @@ end
         end
         write(wf, with_versions("[1.12, \"1\"]"))
         update(dir)
-        @test occursin("julia_versions: '[1.12, \"1\"]'", read(wf, String))
+        @test occursin("julia_versions: '[\"1.13\", \"1\"]'", read(wf, String))
         write(wf, with_versions("[\"1.13\",\"1\"]"))
         update(dir)
         @test occursin("julia_versions: '[\"1.13\",\"1\"]'", read(wf, String))
