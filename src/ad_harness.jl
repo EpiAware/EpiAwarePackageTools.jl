@@ -1095,8 +1095,8 @@ end
 # What loading extension `ext` of `mod` throws, or `""` when it loads. The
 # warning Julia logs when the triggers load names the extension but not why.
 function _extension_error(mod::Module, ext::AbstractString)
-    parent = Base.PkgId(mod)
-    id = Base.PkgId(Base.uuid5(parent.uuid, String(ext)), String(ext))
+    parent = something(Base.PkgId(mod).uuid)
+    id = Base.PkgId(Base.uuid5(parent, String(ext)), String(ext))
     try
         Base.require(id)
         return ""
@@ -1106,7 +1106,8 @@ function _extension_error(mod::Module, ext::AbstractString)
 end
 
 @doc raw"""
-    test_extensions_load(mod; root = pkgdir(mod), env = joinpath(root, "test", "ad"))
+    test_extensions_load(mod; root = pkgdir(mod),
+        env = joinpath(root, "test", "ad"))
 
 Assert every package extension that the environment at `env` can trigger loads.
 
@@ -1126,10 +1127,13 @@ EpiAwarePackageTools.test_extensions_load(MyPackage)
 ```
 """
 function test_extensions_load(
-        mod::Module; root::AbstractString = pkgdir(mod),
-        env::AbstractString = joinpath(root, "test", "ad")
+        mod::Module; root::Union{Nothing, AbstractString} = nothing,
+        env::Union{Nothing, AbstractString} = nothing
     )
-    loadable, weak = _loadable_extensions(root, env)
+    package_root = something(root, pkgdir(mod), "")
+    isempty(package_root) && error("$(nameof(mod)) is not a loaded package")
+    ad_env = something(env, joinpath(package_root, "test", "ad"))
+    loadable, weak = _loadable_extensions(package_root, ad_env)
     return @testset "Extensions load: $(nameof(mod))" begin
         for (ext, triggers) in loadable
             @testset "$ext" begin
