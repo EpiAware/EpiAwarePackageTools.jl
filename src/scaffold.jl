@@ -6024,27 +6024,8 @@ function _raise_env_floors!(target_dir::AbstractString)
     return changed
 end
 
-# The explicit Julia versions a package's `test.yaml` names that sit below the
-# lowest Julia its `[compat] julia` admits. Such a leg cannot resolve, so it
-# is stale rather than a choice: a package that moves its floor up (1.12 to
-# 1.13, say) would otherwise keep testing and downgrading on the old one until
-# someone edits the workflow by hand. The `julia_versions` matrix and the
-# downgrade job's `julia_version` are raised to the declared floor and any
-# `lts` leg is dropped once lts (1.10) is below it; every other entry, such as
-# `"1"` or `"pre"`, is the package's own and stays.
-function _raise_workflow_julia_versions!(target_dir::AbstractString)
-    return _raise_workflow_file_versions!(
-        target_dir, ".github/workflows/test.yaml"
-    )
-end
-
 # Group `i` of a regex match that is known to have taken part in it.
 _captured(m::RegexMatch, i::Integer) = String(something(m.captures[i]))
-
-# A matrix line (`julia_versions: '["1.12", "1"]'`) and a single-version line
-# (`julia_version: '1.12'`) of a workflow caller.
-const _MATRIX_LINE = r"(?m)^[ \t]*julia_versions:[ \t]*'\[[^\]\n]*\]'"
-const _VERSION_LINE = r"(?m)^[ \t]*julia_version:[ \t]*'\d+\.\d+'"
 
 # The version a workflow entry names as `X.Y`, or `nothing` for any other entry
 # (`"1"`, `"lts"`, `"pre"`, `"1.12.7"`).
@@ -6058,52 +6039,43 @@ end
 
 _minor_text(v::VersionNumber) = string(v.major, ".", v.minor)
 
-# `entries` with each `X.Y` below `lowest` raised to it, `lts` dropped once it
-# is out of range and repeats removed. Never empty.
-function _raised_entries(entries, lowest::VersionNumber)
+# The value of a `julia_versions` matrix (`["1.12", "1"]`) or a single
+# `julia_version` (`1.12`) with each `X.Y` below `lowest` raised to it. A matrix
+# also drops `lts` once lts (1.10) is out of range and any repeat. Every other
+# entry, such as `"1"` or `"pre"`, is the package's own and stays.
+function _raised_value(value::AbstractString, lowest::VersionNumber)
+    matrix = startswith(value, "[")
     raised = String[]
-    for entry in entries
-        entry == "lts" && lowest > v"1.10" && continue
+    for m in eachmatch(r"[\w.]+", value)
+        entry = m.match
+        matrix && entry == "lts" && lowest > v"1.10" && continue
         v = _minor_version(entry)
-        text = v !== nothing && v < lowest ? _minor_text(lowest) : entry
-        text in raised || push!(raised, text)
+        entry = v !== nothing && v < lowest ? _minor_text(lowest) : entry
+        entry in raised || push!(raised, entry)
     end
-    return isempty(raised) ? [_minor_text(lowest)] : raised
+    isempty(raised) && push!(raised, _minor_text(lowest))
+    matrix || return only(raised)
+    return string("[", join(("\"" * e * "\"" for e in raised), ", "), "]")
 end
 
-# A matrix line with its entries raised. A line the kit cannot rebuild from its
-# quoted entries (an unquoted token) or that needs no change is left as written.
-function _raise_matrix_line(line::AbstractString, lowest::VersionNumber)
-    m = match(
-        r"^([ \t]*julia_versions:[ \t]*')\[([^\]\n]*)\]'$", line
-    )::RegexMatch
-    body = _captured(m, 2)
-    entries = [_captured(x, 1) for x in eachmatch(r"\"([^\"]*)\"", body)]
-    length(split(body, ',')) == length(entries) || return String(line)
-    raised = _raised_entries(entries, lowest)
-    raised == entries && return String(line)
-    quoted = join(("\"" * e * "\"" for e in raised), ", ")
-    return string(_captured(m, 1), "[", quoted, "]'")
-end
-
-# A single-version line, raised to `lowest` when it sits below it.
-function _raise_version_line(line::AbstractString, lowest::VersionNumber)
-    m = match(r"^(.*')(\d+\.\d+)'$", line)::RegexMatch
-    v = _minor_version(_captured(m, 2))
-    v < lowest || return String(line)
-    return string(_captured(m, 1), _minor_text(lowest), "'")
-end
-
-function _raise_workflow_file_versions!(
-        target_dir::AbstractString, rel::AbstractString
-    )
+# The explicit Julia versions a package's `test.yaml` names that sit below the
+# lowest Julia its `[compat] julia` admits. Such a leg cannot resolve, so it
+# is stale rather than a choice: a package that moves its floor up (1.12 to
+# 1.13, say) would otherwise keep testing and downgrading on the old one until
+# someone edits the workflow by hand.
+function _raise_workflow_julia_versions!(target_dir::AbstractString)
+    rel = ".github/workflows/test.yaml"
     path = _dest_path(target_dir, rel)
     lowest = _target_julia_compat_lowest(target_dir)
     (isfile(path) && lowest !== nothing) || return String[]
+    line = r"(?m)^([ \t]*julia_versions?:[ \t]*')([^'\n]*)'"
     old = read(path, String)
-    new = replace(old, _MATRIX_LINE => line -> _raise_matrix_line(line, lowest))
     new = replace(
-        new, _VERSION_LINE => line -> _raise_version_line(line, lowest)
+        old, line => function (text)
+            m = match(line, text)::RegexMatch
+            value = _raised_value(_captured(m, 2), lowest)
+            return _captured(m, 1) * value * "'"
+        end
     )
     new == old && return String[]
     write(path, new)

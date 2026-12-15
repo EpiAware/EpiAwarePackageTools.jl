@@ -6105,6 +6105,20 @@ end
         end
     end
 
+    @testset "workflow versions below the compat floor are raised" begin
+        using EpiAwarePackageTools: _raised_value
+        low = v"1.13"
+        @test _raised_value("[\"1.12\", \"1\", \"pre\"]", low) ==
+            "[\"1.13\", \"1\", \"pre\"]"
+        # `lts` goes once 1.10 is out of range, and repeats collapse.
+        @test _raised_value("[\"1.11\", \"1.12\", \"lts\"]", low) ==
+            "[\"1.13\"]"
+        @test _raised_value("1.12", low) == "1.13"
+        # A single entry that is not `X.Y` is the package's own.
+        @test _raised_value("1", low) == "1"
+        @test _raised_value("[\"1.13\", \"1\"]", low) == "[\"1.13\", \"1\"]"
+    end
+
     @testset "the downgrade caller is pinned above the floor" begin
         mktempdir() do dir
             _fake_pkg(dir)
