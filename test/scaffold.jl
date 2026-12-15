@@ -8271,56 +8271,6 @@ end
     end
 end
 
-@testitem "ad_enzyme_reverse_julia unpins Enzyme reverse across a sync" begin
-    using Test
-    using EpiAwarePackageTools
-    using EpiAwarePackageTools: update, scaffold_inputs
-
-    mktempdir() do dir
-        write(
-            joinpath(dir, "Project.toml"),
-            "name = \"Wombat\"\n" *
-                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
-                "authors = [\"Ada Lovelace\"]\n"
-        )
-        ad_path = joinpath(dir, ".github", "workflows", "ad.yaml")
-        scaffold(dir; ad = true, ad_enzyme_reverse_julia = false)
-        ad = read(ad_path, String)
-        # One job carrying every backend, and a note that records the choice.
-        @test !occursin("ad-enzyme-reverse:", ad)
-        @test occursin("\"tag\":\"enzyme_reverse\"", ad)
-        @test occursin("# ad_enzyme_reverse_julia = false", ad)
-        # A bare resync keeps it, and an explicit version re-pins.
-        update(dir)
-        @test read(ad_path, String) == ad
-        update(dir; ad_enzyme_reverse_julia = "1.12")
-        pinned = read(ad_path, String)
-        @test occursin("ad-enzyme-reverse:", pinned)
-        @test occursin("julia-version: '1.12'", pinned)
-        @test !occursin("# ad_enzyme_reverse_julia = false: Enzyme", pinned)
-        # A different version is honoured and kept.
-        update(dir; ad_enzyme_reverse_julia = "1.11")
-        update(dir)
-        @test occursin("julia-version: '1.11'", read(ad_path, String))
-        @test_throws ErrorException scaffold_inputs(
-            dir; ad_enzyme_reverse_julia = "1'; x"
-        )
-        @test_throws ErrorException scaffold_inputs(
-            dir; ad_enzyme_reverse_julia = "true"
-        )
-        # A hand-edited, double-quoted or bare pin is read back, not reset.
-        for lit in ("\"1.10\"", "1.10")
-            text = replace(
-                read(ad_path, String),
-                r"julia-version: '1\.11'" => "julia-version: $lit"
-            )
-            write(ad_path, text)
-            update(dir)
-            @test occursin("julia-version: '1.10'", read(ad_path, String))
-        end
-    end
-end
-
 @testitem "unregistered_sources reads only the test and root environments" begin
     using Test
     using EpiAwarePackageTools
@@ -8392,7 +8342,6 @@ end
         @test occursin("\"tag\":\"enzyme_reverse\"", pinned)
         @test !occursin("mooncake", pinned)
         @test occursin("julia-version: '1.12'", pinned)
-        @test occursin("ad_enzyme_reverse_julia = false", ad)
         @test endswith(ad, "}}\n")
         # A resync keeps one block per job, so the pin never reaches `ad`.
         update(dir)

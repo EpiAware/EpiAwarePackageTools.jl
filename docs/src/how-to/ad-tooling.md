@@ -168,9 +168,6 @@ The support table shows each variant on its own row.
 The backends run on Julia `1`, except the Enzyme reverse backends, which run on Julia 1.12.
 Enzyme reverse segfaults in LLVM on Julia 1.13 ([Enzyme.jl#4153](https://github.com/EnzymeAD/Enzyme.jl/issues/4153)).
 The managed `ad.yaml` calls the reusable a second time for them, as the job `ad-enzyme-reverse`.
-Set `ad_enzyme_reverse_julia` to another version string to pin a different Julia, or to `false` to run Enzyme reverse unpinned.
-`false` is recorded as a comment in `ad.yaml`, so later syncs keep it.
-The pin, and an unpinned choice, appear in the open-failure report.
 Drop the pin once Enzyme or Julia fixes it.
 Enzyme forward and every other backend stay on the current release.
 The check names of these legs change from `ad / Enzyme reverse` to `ad-enzyme-reverse / Enzyme reverse`, so update any required status check on that name.
