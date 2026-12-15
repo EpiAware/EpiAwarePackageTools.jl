@@ -2255,82 +2255,6 @@ end
 const _EXTRAS_ENVS = r"[/\\]test[/\\]jet[/\\]Project\.toml$"
 const _EXTRAS_TABLES = ("deps", "sources", "compat")
 
-# --- package-local blocks in managed files ----------------------------------
-#
-# A package may need a few lines the template does not carry (a guard, an extra
-# step, a workaround). Fenced between the two marker lines below, in whatever
-# comment syntax the file uses, they survive a sync. The block is put back after
-# the line it followed in the committed file, found in the re-rendered text by
-# its stripped content; a block whose anchor line is gone goes at the end of the
-# file. Everything outside the markers stays the template's.
-const _LOCAL_BLOCK_START = "epiaware-local:start"
-const _LOCAL_BLOCK_END = "epiaware-local:end"
-
-# `(anchor, nth, lines)` for each local block in `text`: the nearest non-blank
-# line before it that is not itself in a block (`""` at the top of the file),
-# which occurrence of that line (by stripped content) the block followed, and
-# the block's lines, markers included. A start marker with no end keeps the
-# rest of the file, so nothing is silently dropped.
-function _local_blocks(text::AbstractString)
-    blocks = Tuple{String, Int, Vector{String}}[]
-    anchor = ""
-    seen = Dict{String, Int}()
-    open_block = nothing
-    open_anchor = ("", 0)
-    for raw in split(text, '\n')
-        line = String(rstrip(raw, '\r'))
-        if open_block === nothing
-            if occursin(_LOCAL_BLOCK_START, line)
-                open_block = String[line]
-                nth_seen = isempty(anchor) ? 0 : get(seen, anchor, 0)
-                open_anchor = (anchor, nth_seen)
-            elseif !isempty(strip(line))
-                anchor = String(strip(line))
-                seen[anchor] = get(seen, anchor, 0) + 1
-            end
-        else
-            push!(open_block, line)
-            if occursin(_LOCAL_BLOCK_END, line)
-                push!(blocks, (open_anchor..., open_block))
-                open_block = nothing
-            end
-        end
-    end
-    open_block === nothing || push!(blocks, (open_anchor..., open_block))
-    return blocks
-end
-
-function _preserve_local_blocks(content::AbstractString, dest::AbstractString)
-    isfile(dest) || return content
-    committed = read(dest, String)
-    occursin(_LOCAL_BLOCK_START, committed) || return content
-    blocks = _local_blocks(committed)
-    isempty(blocks) && return content
-    lines = split(String(content), '\n')
-    for (anchor, nth, block) in reverse(blocks)
-        # A block the template already carries is left, so a repeat is stable.
-        occursin(join(block, '\n'), content) && continue
-        at = 0
-        if !isempty(anchor)
-            hits = findall(l -> strip(l) == anchor, lines)
-            if length(hits) >= nth && nth > 0
-                at = hits[nth]
-            else
-                @warn(
-                    "A package-local block's anchor line is no longer in " *
-                        "the template, so the block was put at the end of " *
-                        "$dest",
-                    anchor
-                )
-                # Ahead of the trailing newline.
-                at = length(lines) - (isempty(last(lines)) ? 1 : 0)
-            end
-        end
-        splice!(lines, (at + 1):at, block)
-    end
-    return join(lines, '\n')
-end
-
 # Compat bounds the kit always sets itself in a managed environment.
 const _KIT_OWNED_COMPAT = ("Runic",)
 
@@ -2537,7 +2461,6 @@ function _emit(
     content = _preserve_caller_with_inputs(content, to)
     content = _preserve_downstreams(content, to)
     content = _preserve_project(content, to)
-    content = _preserve_local_blocks(content, to)
     write(to, content)
     _make_writable(to)
     return nothing

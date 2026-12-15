@@ -3541,69 +3541,6 @@
             end
         end
 
-        @testset "local blocks: the same line twice, no end marker, CRLF" begin
-            using EpiAwarePackageTools: _local_blocks
-            text = "a\nsteps:\nb\nsteps:\n# epiaware-local:start\nx\n" *
-                "# epiaware-local:end\n"
-            blocks = _local_blocks(text)
-            @test length(blocks) == 1
-            @test blocks[1][1] == "steps:" && blocks[1][2] == 2
-            # An unclosed block keeps the rest of the file.
-            open_text = "a\n# epiaware-local:start\nx\ny\n"
-            @test length(_local_blocks(open_text)[1][3]) >= 3
-            # CRLF is stripped from the block's lines.
-            crlf = "a\r\n# epiaware-local:start\r\nx\r\n" *
-                "# epiaware-local:end\r\n"
-            @test all(!endswith("\r"), _local_blocks(crlf)[1][3])
-        end
-
-        @testset "package-local blocks survive a sync" begin
-            mktempdir() do dir
-                _fake_pkg(dir; name = "Wombat")
-                scaffold(dir; ad = false)
-                path = joinpath(
-                    dir, ".github", "workflows", "template-sync.yaml"
-                )
-                lines = readlines(path)
-                # A local block after the `jobs:` line.
-                at = findfirst(startswith("jobs:"), lines)
-                insert!(lines, at + 1, "      # epiaware-local:start")
-                insert!(lines, at + 2, "      - run: echo local")
-                insert!(lines, at + 3, "      # epiaware-local:end")
-                write(path, join(lines, "\n") * "\n")
-                update(dir; ad = false)
-                txt = read(path, String)
-                @test occursin("- run: echo local", txt)
-                @test count("epiaware-local:start", txt) == 1
-                # Stable on a repeat sync.
-                update(dir; ad = false)
-                @test read(path, String) == txt
-                # A block whose anchor line the template no longer carries goes
-                # to the end of the file, with a warning, and an unclosed block
-                # keeps the rest of the file.
-                lines = readlines(path)
-                at = findfirst(l -> occursin("epiaware-local:start", l), lines)
-                lines[at - 1] = "      # a line the template does not have"
-                write(path, join(lines, "\n") * "\n")
-                @test_logs (:warn, r"anchor line is no longer") match_mode =
-                    :any update(dir; ad = false)
-                moved = read(path, String)
-                @test endswith(rstrip(moved), "# epiaware-local:end")
-                @test occursin("- run: echo local", moved)
-                text = read(path, String)
-                write(path, replace(text, "      # epiaware-local:end" => ""))
-                update(dir; ad = false)
-                @test occursin("- run: echo local", read(path, String))
-                write(path, txt)
-                update(dir; ad = false)
-                # Outside the block the template still wins.
-                write(path, replace(txt, "name: " => "name:  "; count = 1))
-                update(dir; ad = false)
-                @test !occursin("name:  ", read(path, String))
-                @test occursin("- run: echo local", read(path, String))
-            end
-        end
-
         @testset "CITATION.cff is package-owned and write-once (#67)" begin
             mktempdir() do dir
                 _fake_pkg(dir; name = "Fresh")
