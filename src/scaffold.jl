@@ -1210,9 +1210,11 @@ outside `SUPPORTED_LICENSES` throws, since the badge is rendered from it and
 the default would publish a licence claim the package never made. Pass
 `license` explicitly to relabel a package on purpose.
 
-With no field to read, the managed README badge supplies the value. The badge
-is kit output rather than a declaration, so a label naming no supported
-licence is warned about and ignored, leaving the sync free to rewrite it.
+With no field to read, a committed licence file whose text names a supported
+licence supplies the value, so the declaration written back agrees with the
+file. Failing that, the managed README badge supplies it. The badge is kit
+output rather than a declaration, so a label naming no supported licence is
+warned about and ignored, leaving the sync free to rewrite it.
 """
 function _detect_license(target_dir::AbstractString)
     proj = _project_string(joinpath(target_dir, "Project.toml"), "license")
@@ -1229,6 +1231,11 @@ function _detect_license(target_dir::AbstractString)
             "Project.toml declares license $(repr(declared)), $detail, or " *
                 "pass `license` explicitly to relabel the package."
         )
+    end
+    file = _license_file(target_dir)
+    if file !== nothing
+        spdx = _license_from_text(read(file, String))
+        spdx === nothing || return spdx
     end
     badge = _badge_license(target_dir)
     badge === nothing && return nothing
@@ -2673,13 +2680,11 @@ function _apply_license_field(target_dir::AbstractString, spdx::AbstractString)
     proj = joinpath(target_dir, "Project.toml")
     isfile(proj) || return :skipped
     occursin(r"(?m)^\s*license\s*=", _top_level_text(proj)) && return :preserved
-    # A committed licence file decides the identifier; one the kit does not
-    # recognise is left for the package to declare.
+    # A committed licence file the kit does not recognise, or one that names
+    # another licence, is left for the package to declare.
     file = _license_file(target_dir)
-    if file !== nothing
-        spdx = something(_license_from_text(read(file, String)), "")
-        isempty(spdx) && return :skipped
-    end
+    file === nothing || _license_from_text(read(file, String)) == spdx ||
+        return :skipped
     lines = split(read(proj, String), '\n')
     first_table = findfirst(l -> occursin(r"^\s*\[", l), lines)
     top = something(first_table, length(lines) + 1)

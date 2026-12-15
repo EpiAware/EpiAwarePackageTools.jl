@@ -4209,6 +4209,26 @@
             end
         end
 
+        @testset "_detect_license reads a committed licence file (S11)" begin
+            using EpiAwarePackageTools: _detect_license
+            mktempdir() do dir
+                _fake_pkg(dir; name = "Wombat")
+                badge = "[![License: MIT](https://img.shields.io/badge/" *
+                    "License-MIT-yellow.svg)](LICENSE)\n"
+                write(joinpath(dir, "README.md"), badge)
+                @test _detect_license(dir) == "MIT"
+                # The file wins over a badge that says otherwise.
+                write(
+                    joinpath(dir, "LICENSE"),
+                    "Apache License\nVersion 2.0, January 2004\n"
+                )
+                @test _detect_license(dir) == "Apache-2.0"
+                # A file the kit does not recognise falls through to the badge.
+                write(joinpath(dir, "LICENSE"), "Some other terms.\n")
+                @test _detect_license(dir) == "MIT"
+            end
+        end
+
         @testset "_detect_license recovers a supported GPL licence" begin
             using EpiAwarePackageTools: _detect_license, _license_badge
             # A GPL adopter (a port of GPL'd code, whose licence is inherited
@@ -8312,7 +8332,10 @@ end
             joinpath(dir, "LICENSE"),
             "Apache License\n Version 2.0, January 2004\n"
         )
-        @test _apply_license_field(dir, "MIT") === :injected
+        # The licence the sync resolves agrees with the file, so it is written;
+        # one that names another licence is left for the package to declare.
+        @test _apply_license_field(dir, "MIT") === :skipped
+        @test _apply_license_field(dir, "Apache-2.0") === :injected
         project = read(joinpath(dir, "Project.toml"), String)
         @test occursin("license = \"Apache-2.0\"", project)
     end
