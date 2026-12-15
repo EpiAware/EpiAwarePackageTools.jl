@@ -209,7 +209,8 @@ A new package is generated with `julia = "1.12"`, and its `tests.yml` matrix is 
 The managed `[workspace]` layout also needs 1.12, where workspace loading starts.
 
 A package that still declares an older Julia keeps working.
-Its `[compat] julia` is its own, and `update` seeds the matrix with `lts` when that compat reaches below 1.12.
+Its `[compat] julia` is its own, and `update` seeds the matrix with the lowest Julia that compat admits, or 1.12 when that is lower.
+The seed never has an `lts` leg.
 A `julia_versions` value you committed is kept, with one exception: an entry below the lowest Julia that `[compat] julia` admits cannot resolve, so `update` raises it to that version and drops `lts` once 1.10 is out of range.
 The downgrade job's `julia_version` is raised the same way.
 A package that declares `julia = "1.13"` therefore moves its test matrix and downgrade job to 1.13 with `update`, and a new scaffold seeds `["1.13", "1", "pre"]`.
@@ -231,16 +232,14 @@ It changes four things for you:
 Do these yourself: set `julia = "1.12"` in `Project.toml` and drop `lts` from `julia_versions`.
 The docs and benchmark builds run on the current release, so a backend that crashes there is fixed in the package with a rule, not by pinning the Julia version.
 
-## Unregistered `[sources]` pins and the older Julia floor
+## Unregistered `[sources]` pins
 
-`[sources]` needs Julia 1.11.
-Earlier versions ignore it without error.
+If your package pins a dependency by git `[sources]`, the kit does not write the `downgrade-compat` job, and `update` warns that it was skipped.
+The minimum-version resolve ignores `[sources]`, so it cannot resolve a dependency that exists only at a pinned commit.
+The job returns once the pins are replaced by registered releases.
 
-If your package pins a dependency by git `[sources]`, the kit holds it to Julia 1.11.
-It detects the pin from the root `Project.toml` and `test/Project.toml`, the environments the test and downgrade jobs resolve, or you pass `unregistered_sources = true` to `scaffold` or `update`.
+The kit detects the pin from the root `Project.toml` and `test/Project.toml`, the environments the test and downgrade jobs resolve, or you pass `unregistered_sources = true` to `scaffold` or `update`.
 A pin in `docs`, `benchmark`, `test/jet` or `test/ad` does not count, and `unregistered_sources = false` is honoured when passed.
-It then warns about any `[compat]` bound or CI leg below 1.11.
-Other packages that declare Julia 1.10 keep an `lts` leg in their `tests.yml` matrix.
 
 Every `[compat]` bound in `test/Project.toml` must resolve on every matrix leg.
 JET has nothing past 0.9.18 for Julia 1.10, so its seeded bound reaches back to 0.9.
