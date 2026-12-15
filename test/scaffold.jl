@@ -9425,3 +9425,16 @@ end
         end
     end
 end
+
+@testitem "the managed README sections put one sentence on each line" begin
+    using EpiAwarePackageTools: _render_standard_sections
+    for branding in (false, true)
+        text = _render_standard_sections(
+            "Wombat", "Org/Wombat.jl"; doi = "10.5281/zenodo.1",
+            org_branding = branding
+        )
+        for line in split(text, '\n')
+            @test !occursin(r"[a-z)`\]][.!?] [A-Z\[`]", line)
+        end
+    end
+end

@@ -5615,8 +5615,8 @@ function _org_branding_section(pkg::AbstractString)
     return string(
         "## Part of the EpiAware ecosystem\n\n",
         pkg, " is part of [EpiAware](", _ORG_SITE, "), a set of composable ",
-        "tools for infectious disease modelling. See the [other packages](",
-        _ORG_GITHUB, ") in the ecosystem.\n"
+        "tools for infectious disease modelling.\n",
+        "See the [other packages](", _ORG_GITHUB, ") in the ecosystem.\n"
     )
 end
 
@@ -5730,21 +5730,22 @@ function _render_standard_sections(
     return string(
         branding,
         "## Contributing\n\n",
-        "We welcome contributions and new contributors! Please open an issue ",
-        "or pull request on [GitHub](https://github.com/", repo, "). This ",
-        "package follows [ColPrac](https://github.com/SciML/ColPrac) and is ",
-        "formatted with [Runic](https://github.com/fredrikekre/Runic.jl).\n\n",
+        "We welcome contributions and new contributors!\n",
+        "Please open an issue or pull request on ",
+        "[GitHub](https://github.com/", repo, ").\n",
+        "This package follows [ColPrac](https://github.com/SciML/ColPrac) and ",
+        "is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).\n\n",
         "## How to cite\n\n",
-        "If you use ", pkg, " in your work, please cite it. Citation metadata ",
-        "lives in [`CITATION.cff`](https://github.com/", repo,
+        "If you use ", pkg, " in your work, please cite it.\n",
+        "Citation metadata lives in [`CITATION.cff`](https://github.com/", repo,
         "/blob/main/CITATION.cff), which GitHub renders as a ",
         "\"Cite this repository\" button on the repository page.\n",
         doi_line,
         "\n",
         "## Code of conduct\n\n",
         "Please note that the ", pkg, " project is released with a ",
-        "[Contributor Code of Conduct](", _coc_url(), "). By contributing, ",
-        "you agree to abide by its terms.\n"
+        "[Contributor Code of Conduct](", _coc_url(), ").\n",
+        "By contributing, you agree to abide by its terms.\n"
     )
 end
 
