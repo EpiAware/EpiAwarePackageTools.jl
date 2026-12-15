@@ -30,8 +30,9 @@ import ..Benchmarks: _is_regression
 import Downloads
 import Statistics
 
-export build_docs, deploy_built_docs, build_index, build_release_notes, build_benchmark_page,
-    build_api_pages, build_llms_txt, api_bindings, api_owning_modules, api_remotes
+export build_docs, deploy_built_docs, build_index, build_release_notes
+export build_benchmark_page, build_api_pages, build_llms_txt
+export api_bindings, api_owning_modules, api_remotes
 export ADBenchmarkResults, load_ad_benchmarks, ad_benchmark_note,
     ad_benchmark_results_path, published_ad_benchmark_results,
     history_results_path, published_benchmark_results,
@@ -45,10 +46,16 @@ function _documenter()
     return _require_pkg("e30172f5-a6a5-5a46-863b-614d45cd2de4", "Documenter")
 end
 function _vitepress()
-    return _require_pkg("4710194d-e776-4893-9690-8d956a29c365", "DocumenterVitepress")
+    return _require_pkg(
+        "4710194d-e776-4893-9690-8d956a29c365",
+        "DocumenterVitepress"
+    )
 end
 function _citations()
-    return _require_pkg("daee34ce-89f3-4625-b898-19384cb65244", "DocumenterCitations")
+    return _require_pkg(
+        "daee34ce-89f3-4625-b898-19384cb65244",
+        "DocumenterCitations"
+    )
 end
 function _literate()
     return _require_pkg("98b081ad-f1c9-55d3-8b20-4c87d4299306", "Literate")
@@ -112,7 +119,8 @@ function _empty_anchor_writer()
                 if isempty(anchor.id)
                     # Patched by EpiAwarePackageTools.
                     @warn "Skipping inventory entry: anchored header has " *
-                        "an empty anchor id" page = page.source heading = heading_text
+                        "an empty anchor id" page = page.source heading =
+                        heading_text
                 else
                     item = InventoryItem(
                         name = anchor.id,
@@ -290,7 +298,10 @@ end
 # text between spans, threading `in_comment` across those gaps.
 const _INLINE_CODE_SPAN = r"`[^`]*`"
 
-function _strip_line_comments_outside_code_spans(line::AbstractString, in_comment::Bool)
+function _strip_line_comments_outside_code_spans(
+        line::AbstractString,
+        in_comment::Bool
+    )
     out = IOBuffer()
     pos = firstindex(line)
     for m in eachmatch(_INLINE_CODE_SPAN, line)
@@ -368,7 +379,8 @@ function build_index(;
             if strip_level > 0 && level <= strip_level
                 strip_level = 0
             end
-            if strip_level == 0 && strip(something(m.captures[2])) in strip_sections
+            title = strip(something(m.captures[2]))
+            if strip_level == 0 && title in strip_sections
                 strip_level = level
                 continue
             end
@@ -393,7 +405,8 @@ function build_index(;
                 line = replace(line, from => to)
             end
             if !was_in_fence && !in_indented_code
-                line, in_comment = _strip_line_comments_outside_code_spans(line, false)
+                line, in_comment =
+                    _strip_line_comments_outside_code_spans(line, false)
             end
             println(buf, line)
         end
@@ -839,9 +852,12 @@ function _benchmarks_ref(project_root::AbstractString; fetch::Bool = true)
                 )
             )
         catch err
-            @info "benchmark history: could not fetch the `benchmarks` " *
-                "branch (offline, or it does not exist yet); the page " *
-                "will use any locally present ref or the fallback link" exception = err
+            @info(
+                "benchmark history: could not fetch the `benchmarks` " *
+                    "branch (offline, or it does not exist yet); the page " *
+                    "will use any locally present ref or the fallback link",
+                exception = err
+            )
         end
     end
     for ref in ("origin/benchmarks", "benchmarks")
@@ -893,7 +909,12 @@ end
 
 # Whether every cell is a markdown alignment marker (`---`, `:---`, `:---:`),
 # i.e. the header separator row.
-_is_alignment_row(cells) = !isempty(cells) && all(c -> occursin(r"^:?-+:?$", c), cells)
+_is_alignment_row(cells) = !isempty(cells) && all(
+    c -> occursin(
+        r"^:?-+:?$",
+        c
+    ), cells
+)
 
 # Whether row `i` is a table header: a row immediately followed by an
 # alignment row. benchpkgtable's `--mode time,memory` output is two stacked
@@ -1497,9 +1518,10 @@ end
 # per-benchmark plot wall ([`_embed_history_plots`](@ref), still collapsed --
 # a wall of images, not a section read top to bottom). The per-suite tables
 # are not hidden behind a `<details>`, as that would hide every measurement
-# the page exists to show. An unparseable `table.md` falls back to the unreshaped
-# splice so a format change never blanks the page. `plot_dest === nothing`
-# skips plot generation. Reshapes `table.md` once and reuses the result.
+# the page exists to show. An unparseable `table.md` falls back to the
+# unreshaped splice so a format change never blanks the page. `plot_dest ===
+# nothing` skips plot generation. Reshapes `table.md` once and reuses the
+# result.
 function _render_benchmark_overview(
         io, md::AbstractString,
         project_root::AbstractString, pngs, repo::AbstractString;
@@ -1833,7 +1855,10 @@ end
 
 function _write_api_page(
         path, title, anchor, page, intro, api_heading,
-        mod, names; own_docstring_entry::Union{Nothing, AbstractString} = nothing
+        mod, names; own_docstring_entry::Union{
+            Nothing,
+            AbstractString,
+        } = nothing
     )
     mkpath(dirname(path))
     open(path, "w") do io
@@ -1891,7 +1916,10 @@ docstring, which that split excludes, is prepended to `public.md` as its own
 """
 function build_api_pages(mod::Module, lib_dir::AbstractString)
     public, private = api_bindings(mod)
-    own_docstring = _has_own_docstring(mod) ? string(mod, ".", nameof(mod)) : nothing
+    own_docstring = _has_own_docstring(mod) ? string(
+            mod, ".",
+            nameof(mod)
+        ) : nothing
     _write_api_page(
         joinpath(lib_dir, "public.md"),
         "Public Documentation", "public-api", "public.md",
@@ -2579,7 +2607,10 @@ end
 # body should not appear in cleaned agent-readable Markdown.
 function _is_documenter_skip_fence(line::AbstractString)::Bool
     s = lstrip(line)
-    for prefix in ("```@meta", "```@raw", "```@setup", "```@contents", "```@index")
+    for prefix in (
+            "```@meta", "```@raw", "```@setup", "```@contents",
+            "```@index",
+        )
         startswith(s, prefix) && return true
     end
     return false
@@ -2605,7 +2636,10 @@ function _strip_html_tags_outside_code_spans(line::AbstractString)::String
         upto < seg_start && return
         seg = work[seg_start:upto]
         seg = replace(seg, r"<((?:https?|ftp|mailto):[^>\s]+)>"i => s"\1")
-        seg = replace(seg, r"</?[A-Za-z][A-Za-z0-9:-]*(?:\s+[^>]*)?\s*/?>" => "")
+        seg = replace(
+            seg,
+            r"</?[A-Za-z][A-Za-z0-9:-]*(?:\s+[^>]*)?\s*/?>" => ""
+        )
         print(out, seg)
         return
     end
@@ -2804,7 +2838,8 @@ function _first_summary_sentence(cleaned_md::AbstractString)::String
     isempty(para_lines) && return ""
     para = replace(join(para_lines, " "), r"\s+" => " ")
     # Stop at the first sentence-ending punctuation followed by whitespace or
-    # end-of-string so package names like `CensoredDistributions.jl` stay intact.
+    # end-of-string so package names like `CensoredDistributions.jl` stay
+    # intact.
     m = match(r"^(.+?[.!?])(?:\s|$)", para)
     return m === nothing ? para : strip(String(something(m.captures[1])))
 end
@@ -2852,7 +2887,8 @@ end
 
 # Opening prose sentence from a docstring, skipping any leading indented
 # signature block (including interpolated continuation lines before the first
-# blank line) or fenced code signature, and unwrapping Documenter `(@ref)` links.
+# blank line) or fenced code signature, and unwrapping Documenter `(@ref)`
+# links.
 function _docstring_one_liner(raw_doc::AbstractString)::String
     isempty(raw_doc) && return ""
     lines = split(replace(String(raw_doc), "\r\n" => "\n"), '\n')
@@ -2888,7 +2924,10 @@ function _docstring_one_liner(raw_doc::AbstractString)::String
         push!(prose, s)
     end
     isempty(prose) && return ""
-    joined = replace(join(prose, " "), r"\[([^\]]+)\]\(@ref(?:\s+[^)]*)?\)" => s"\1")
+    joined = replace(
+        join(prose, " "),
+        r"\[([^\]]+)\]\(@ref(?:\s+[^)]*)?\)" => s"\1"
+    )
     return _first_summary_sentence(joined)
 end
 
@@ -2918,8 +2957,8 @@ function _render_public_api_md(mod::Module)::String
     return strip(String(take!(buf))) * "\n"
 end
 
-# Flatten a Documenter `pages` specification into `(section_name, Vector{(title, rel_path)})`
-# groups preserving top-level section order.
+# Flatten a Documenter `pages` specification into `(section_name, Vector{(title,
+# rel_path)})` groups preserving top-level section order.
 function _collect_llms_sections(pages)
     sections = Pair{String, Vector{Tuple{String, String}}}[]
     top_leaves = Tuple{String, String}[]
@@ -2990,7 +3029,12 @@ function build_llms_txt(
     # the module docstring.
     pkg_summary = get(page_summaries, "index.md", "")
     if isempty(pkg_summary)
-        pkg_summary = _docstring_one_liner(_binding_doc_markdown(mod, nameof(mod)))
+        pkg_summary = _docstring_one_liner(
+            _binding_doc_markdown(
+                mod,
+                nameof(mod)
+            )
+        )
     end
 
     public_names, _ = api_bindings(mod)
@@ -3198,7 +3242,10 @@ function _emit_llms_to_build(
             )
             touch(joinpath(target_dir, ".nojekyll"))
         end
-        println("Generated llms.txt in $(length(emitted)) build output directory(ies)")
+        println(
+            "Generated llms.txt in $(length(emitted)) build output " *
+                "directory(ies)"
+        )
     catch err
         strict && rethrow()
         @warn "Failed to generate llms.txt; continuing docs build" exception =
@@ -3230,27 +3277,44 @@ function _ensure_gh_pages_nojekyll(
     end
     return try
         mktempdir() do tmp
-            clone_cmd = `git clone --quiet --depth 1 --branch $branch --single-branch $url $tmp`
+            flags = `--quiet --depth 1 --branch $branch --single-branch`
+            clone_cmd = `git clone $flags $url $tmp`
             if !success(pipeline(clone_cmd; stdout = devnull, stderr = devnull))
                 return false
             end
             nojekyll = joinpath(tmp, ".nojekyll")
             isfile(nojekyll) && return false
             touch(nojekyll)
-            run(pipeline(`git -C $tmp add .nojekyll`; stdout = devnull, stderr = devnull))
+            name = "user.name=github-actions[bot]"
+            noreply = "users.noreply.github.com"
+            email = "user.email=41898282+github-actions[bot]@$noreply"
+            message = "chore: add .nojekyll for GitHub Pages Markdown serving"
             run(
                 pipeline(
-                    `git -C $tmp -c 'user.name=github-actions[bot]' -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' commit -q -m "chore: add .nojekyll for GitHub Pages Markdown serving"`;
+                    `git -C $tmp add .nojekyll`; stdout = devnull,
+                    stderr = devnull
+                )
+            )
+            run(
+                pipeline(
+                    `git -C $tmp -c $name -c $email commit -q -m $message`;
                     stdout = devnull, stderr = devnull
                 )
             )
-            run(pipeline(`git -C $tmp push --quiet origin $branch`; stdout = devnull, stderr = devnull))
+            run(
+                pipeline(
+                    `git -C $tmp push --quiet origin $branch`;
+                    stdout = devnull, stderr = devnull
+                )
+            )
             return true
         end
     catch err
         strict && rethrow()
-        @warn "Could not ensure .nojekyll at $(branch) root; continuing" exception =
-            (err, catch_backtrace())
+        @warn(
+            "Could not ensure .nojekyll at $(branch) root; continuing",
+            exception = (err, catch_backtrace())
+        )
         return false
     end
 end
@@ -3270,7 +3334,12 @@ function _strip_extensions_nav(pages, src_dir::AbstractString)
         if entry isa Pair && entry.second isa AbstractString
             target = entry.second
             # `extensions.md` is the single-page shape.
-            if (startswith(target, "extensions/") || target == "extensions.md") &&
+            if (
+                    startswith(
+                        target,
+                        "extensions/"
+                    ) || target == "extensions.md"
+                ) &&
                     endswith(target, ".md") &&
                     !isfile(joinpath(src_dir, split(target, '/')...))
                 continue

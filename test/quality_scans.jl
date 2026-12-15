@@ -60,7 +60,10 @@ end
         # Skipped (broken), not failed or errored.
         ts = withenv("JULIA_CI_EXPERIMENTAL" => "false") do
             tally() do
-                test_jet(EpiAwarePackageTools; env = dir, skip_experimental = false)
+                test_jet(
+                    EpiAwarePackageTools; env = dir,
+                    skip_experimental = false
+                )
             end
         end
         @test ts.passes == 0
@@ -76,7 +79,8 @@ end
     mktempdir() do dir
         run(`$git -C $dir init -q`)
         write(joinpath(dir, ".gitignore"), "generated.md\n")
-        banned = "A comprehensive, robust tool that leverages a novel landscape.\n"
+        banned = "A comprehensive, robust tool that leverages a novel " *
+            "landscape.\n"
         write(joinpath(dir, "generated.md"), "# T\n\n$banned")
         write(joinpath(dir, "tracked.md"), "# T\n\nA small tool.\n")
         @test EpiAwarePackageTools._git_ignored(joinpath(dir, "generated.md"))
@@ -109,7 +113,10 @@ end
     using Test
     using EpiAwarePackageTools
     root = pkgdir(EpiAwarePackageTools)
-    body = read(joinpath(root, "templates", "test", "package", "quality.jl"), String)
+    body = read(
+        joinpath(root, "templates", "test", "package", "quality.jl"),
+        String
+    )
     @test !occursin("in-process", body)
     @test occursin("\"formatter\"", body)
 end

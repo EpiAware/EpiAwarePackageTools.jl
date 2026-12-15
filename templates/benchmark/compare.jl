@@ -2,8 +2,9 @@
 # MANAGED by EpiAwarePackageTools.scaffold — do not edit by hand.
 #
 # Compare two benchmark result files and write a Markdown PR comment, via the
-# shared EpiAwarePackageTools benchmark harness. Per-(scenario x backend) AD rows
-# are folded into a compact matrix using the `"AD gradients"` group convention.
+# shared EpiAwarePackageTools benchmark harness. Per-(scenario x backend) AD
+# rows are folded into a compact matrix using the `"AD gradients"` group
+# convention.
 #
 #   julia --project=benchmark benchmark/compare.jl pr.json base.json out.md
 #
@@ -44,9 +45,9 @@ if threshold !== nothing
     regressed = EpiAwarePackageTools.Benchmarks.regressions(
         pr_file, base_file, threshold
     )
+    entry((n, r)) = string(n, " (", round(r; digits = 3), "x)\n")
     write(
-        joinpath(dirname(out_file), "regressions.txt"),
-        join((string(n, " (", round(r; digits = 3), "x)\n") for (n, r) in regressed))
+        joinpath(dirname(out_file), "regressions.txt"), join(entry.(regressed))
     )
 end
 write(out_file, comment)

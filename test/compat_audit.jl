@@ -189,7 +189,10 @@ end
         mf = joinpath(dir, "Manifest.toml")
         write(
             mf,
-            replace(read(mf, String), "[[deps.D]]\n" => "[[deps.D]]\npath = \"D\"\n")
+            replace(
+                read(mf, String), "[[deps.D]]\n" => "[[deps.D]]\npath = " *
+                    "\"D\"\n"
+            )
         )
         audit = compat_audit(dir; registry = FAKE_REGISTRY)
         a = only(filter(h -> h.name == "A", audit.held_back))

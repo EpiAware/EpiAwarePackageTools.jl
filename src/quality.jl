@@ -1627,6 +1627,122 @@ function _comment_history_hits(
     return hits
 end
 
+# --- source style: line width, trailing whitespace, docstring form -----------
+
+# A line that leaves its statement open, so a string on the next line is an
+# argument or an operand, not a docstring.
+function _leaves_open(line::AbstractString)
+    return occursin(r"(?:[(\[{,=*]|&&|\|\||\|>)$", line)
+end
+
+# For each line of a file: whether it sits in a triple-quoted string (its
+# opening and closing lines included), and the lines where a bare triple quote
+# starts a docstring written without `@doc`.
+function _triple_string_lines(lines::AbstractVector{<:AbstractString})
+    in_string = falses(length(lines))
+    bare_openers = Int[]
+    inside = false
+    previous = ""
+    for (n, line) in enumerate(lines)
+        fences = count("\"\"\"", line)
+        in_string[n] = inside || fences > 0
+        if !inside && strip(line) == "\"\"\"" && !_leaves_open(previous)
+            push!(bare_openers, n)
+        end
+        isodd(fences) && (inside = !inside)
+        s = strip(line)
+        inside || isempty(s) || startswith(s, "#") || (previous = String(s))
+    end
+    return in_string, bare_openers
+end
+
+# A line over `max_width` characters that is not exempt. Prose in a docstring or
+# string is held to one sentence per line instead, a URL cannot be wrapped, and
+# a test item's or test set's title is one string.
+function _is_long_line(
+        line::AbstractString, in_string::Bool, max_width::Integer
+    )
+    length(line) > max_width || return false
+    in_string && return false
+    occursin("://", line) && return false
+    return !occursin(r"^\s*@test(?:item|set) \"", line)
+end
+
+# The `(line, rule)` of every style problem in the lines of one file.
+function _style_problems(
+        lines::AbstractVector{<:AbstractString}, max_width::Integer
+    )
+    in_string, bare_openers = _triple_string_lines(lines)
+    problems = Tuple{Int, Symbol}[(n, :docstring_form) for n in bare_openers]
+    for (n, line) in enumerate(lines)
+        _is_long_line(line, in_string[n], max_width) &&
+            push!(problems, (n, :line_length))
+        occursin(r"[ \t]$", line) && push!(problems, (n, :trailing_whitespace))
+    end
+    return sort!(problems)
+end
+
+@doc raw"""
+    test_source_style(root; dirs = ("src", "ext", "test", "benchmark"),
+        max_width = 80, ignore = String[])
+
+Assert the Julia source of the package at `root` follows the line and docstring
+standards.
+
+Each `.jl` file under `dirs` is checked for three things:
+
+  - A line over `max_width` characters. A line inside a docstring or other
+    triple-quoted string is exempt (prose is one sentence per line), and so is a
+    line with a URL and a `@testitem` or `@testset` title line.
+  - A space or tab at the end of a line.
+  - A docstring opened by a bare triple quote. Write it as `@doc raw` followed
+    by the triple quote, or as `@doc` with the triple quote where the docstring
+    interpolates with `$`.
+
+# Keyword Arguments
+  - `dirs`: directories under `root` to scan.
+  - `max_width`: the longest line, in characters.
+  - `ignore`: file paths, relative to `root`, to skip.
+
+```julia
+EpiAwarePackageTools.test_source_style(pkgdir(MyPackage))
+```
+"""
+function test_source_style(
+        root::AbstractString; dirs = ("src", "ext", "test", "benchmark"),
+        max_width::Integer = 80, ignore::AbstractVector = String[]
+    )
+    return @testset "Source style: $(basename(abspath(root)))" begin
+        hits = _source_style_hits(root; dirs, max_width, ignore)
+        for (file, line, rule) in hits
+            @error "Source style" file line rule
+        end
+        @test isempty(hits)
+    end
+end
+
+# The `(file, line, rule)` of every style problem in the `.jl` files under
+# `dirs`.
+function _source_style_hits(
+        root::AbstractString; dirs, max_width::Integer, ignore::AbstractVector
+    )
+    hits = Tuple{String, Int, Symbol}[]
+    for dir in dirs
+        base = joinpath(root, dir)
+        isdir(base) || continue
+        for (path, _, files) in walkdir(base), f in files
+            endswith(f, ".jl") || continue
+            rel = replace(relpath(joinpath(path, f), root), '\\' => '/')
+            rel in ignore && continue
+            lines = readlines(joinpath(path, f))
+            for (n, rule) in _style_problems(lines, max_width)
+                push!(hits, (rel, n, rule))
+            end
+        end
+    end
+    return hits
+end
+
 # The release-note files a package keeps by hand. Release notes live on the
 # GitHub release, so a file in the repository is a second copy that drifts.
 const _NEWS_FILES = (

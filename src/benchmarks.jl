@@ -770,7 +770,8 @@ end
 # Registries are depot-level (visible everywhere), so the fix is a
 # throwaway registry of the pinned revisions, built by
 # [`bootstrap_sources_registry`] via `LocalRegistry` (lazily loaded). Path
-# sources resolve relative to the environment or are staged in place, and are not registered. No-op when `[sources]` has only those.
+# sources resolve relative to the environment or are staged in place, and are
+# not registered. No-op when `[sources]` has only those.
 
 @doc raw"""
 The scratch registry the benchmark CI bootstraps into the runner's depot.

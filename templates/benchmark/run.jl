@@ -2,8 +2,8 @@
 # MANAGED by EpiAwarePackageTools.scaffold — do not edit by hand.
 #
 # Run this checkout's benchmark suite and save the results to JSON, via the
-# shared EpiAwarePackageTools benchmark harness. The package owns `benchmarks.jl`
-# (which defines `SUITE`); this runner is standard.
+# shared EpiAwarePackageTools benchmark harness. The package owns
+# `benchmarks.jl` (which defines `SUITE`); this runner is standard.
 #
 #   julia --project=benchmark benchmark/run.jl [out.json]
 

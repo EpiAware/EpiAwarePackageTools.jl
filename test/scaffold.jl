@@ -20,8 +20,8 @@
     # separator, so these assertions mean the same thing on every OS.
     _dest(dir, rel) = joinpath(dir, split(rel, '/')...)
 
-    # Build a minimal package root with a Project.toml so placeholder substitution
-    # (name, authors) has values to resolve.
+    # Build a minimal package root with a Project.toml so placeholder
+    # substitution (name, authors) has values to resolve.
     function _fake_pkg(
             dir; name = "FakePkg",
             authors = "[\"Ada Lovelace\", \"FakeOrg contributors\"]"
@@ -99,8 +99,8 @@
     # benchmark-gated variants writing to the same `dest` collapse to one entry.
     # The bulk of the suite exercises the full standard (ad = true,
     # benchmarks = true); the opt-in benchmark gating (on/off) is covered
-    # separately in the `benchmarks_gating` testitem, so tests here scaffold with
-    # `benchmarks = true` where they assert the benchmark surface.
+    # separately in the `benchmarks_gating` testitem, so tests here scaffold
+    # with `benchmarks = true` where they assert the benchmark surface.
     function _selected(ad, benchmarks)
         return [
             t
@@ -175,8 +175,9 @@
                 @test occursin("downgrade.yml", test_yaml)
                 @test !occursin("{{ORG}}", test_yaml)
 
-                # Every managed workflow + dependabot + CODEOWNERS self-identifies
-                # with the managed-by header so an adopter never edits it by hand.
+                # Every managed workflow + dependabot + CODEOWNERS
+                # self-identifies with the managed-by header so an adopter never
+                # edits it by hand.
                 hdr = "MANAGED by EpiAwarePackageTools.scaffold"
                 for f in (
                         ".github/workflows/test.yaml",
@@ -191,7 +192,8 @@
                         ".github/workflows/release-nudge.yaml",
                         ".github/workflows/try-this-pr.yaml",
                         ".github/dependabot.yml", ".github/CODEOWNERS",
-                        "codecov.yml", ".pre-commit-config.yaml", "Taskfile.yml",
+                        "codecov.yml", ".pre-commit-config.yaml",
+                        "Taskfile.yml",
                     )
                     @test occursin(
                         hdr,
@@ -213,7 +215,8 @@
                     String
                 )
                 @test occursin(
-                    "EpiAware/.github/.github/workflows/cancel-on-close.yml", coc
+                    "EpiAware/.github/.github/workflows/cancel-on-close.yml",
+                    coc
                 )
                 # The registrability caller invokes the org reusable, pins it
                 # by SHA (like the other callers, so Dependabot can bump it),
@@ -332,7 +335,8 @@
                     )
                     @test isfile(joinpath(dir, f))
                 end
-                # codecov has the unit + ad-* flags; ad caller invokes the reusable.
+                # codecov has the unit + ad-* flags; ad caller invokes the
+                # reusable.
                 cov = read(joinpath(dir, "codecov.yml"), String)
                 @test occursin("ad-forwarddiff", cov)
                 @test occursin("carryforward", cov)
@@ -344,7 +348,10 @@
                 @test occursin("target: auto", cov)
                 @test !occursin("{{", cov)
                 adyaml = read(_dest(dir, ".github/workflows/ad.yaml"), String)
-                @test occursin("EpiAware/.github/.github/workflows/ad.yml", adyaml)
+                @test occursin(
+                    "EpiAware/.github/.github/workflows/ad.yml",
+                    adyaml
+                )
                 # Docs-only changes skip the heavy 7-backend AD sweep on both
                 # push and pull_request (a mixed docs+src PR still runs it).
                 @test count("paths-ignore:", adyaml) == 2
@@ -352,7 +359,8 @@
                 @test occursin("'**/*.md'", adyaml)
                 @test occursin("'LICENSE'", adyaml)
 
-                # The seeded ADFixtures registry and the AD env agree on its UUID.
+                # The seeded ADFixtures registry and the AD env agree on its
+                # UUID.
                 reg = read(_dest(dir, "test/ADFixtures/Project.toml"), String)
                 adenv = read(_dest(dir, "test/ad/Project.toml"), String)
                 m = match(r"uuid = \"([^\"]+)\"", reg)
@@ -453,16 +461,21 @@
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")
                 scaffold(dir)
-                # The standard org docs build (Documenter + DocumenterVitepress).
+                # The standard org docs build (Documenter +
+                # DocumenterVitepress).
                 for f in (
                         "docs/make.jl", "docs/Project.toml", "docs/pages.jl",
                         "docs/package.json", "docs/versions.js",
                         "docs/src/.vitepress/config.mts",
                         "docs/src/.vitepress/theme/index.ts",
                         "docs/src/.vitepress/theme/style.css",
-                        "docs/src/components/VersionPicker.vue",                 # The GitHub-stars navbar widget + its star-count loader.
+                        "docs/src/components/VersionPicker.vue",
+                        # The GitHub-stars navbar widget + its star-count
+                        # loader.
                         "docs/src/components/StarUs.vue",
-                        "docs/src/components/stargazers.data.ts",                 # The Tutorials overview, the authored quickstart (#569).
+                        "docs/src/components/stargazers.data.ts",
+                        # The Tutorials overview, the authored quickstart
+                        # (#569).
                         "docs/src/tutorials/index.md",
                     )
                     @test isfile(joinpath(dir, f))
@@ -667,7 +680,8 @@
                         "        include(joinpath(@__DIR__, _f))\n" *
                         "end\n" *
                         "_cfg(sym, default) = isdefined(@__MODULE__, sym) ?\n" *
-                        "                     getfield(@__MODULE__, sym) : default\n"
+                        "                     getfield(@__MODULE__, sym) : " *
+                        "default\n"
                 )
                 m = Module()
                 Base.include(m, prelude)
@@ -956,8 +970,8 @@
                 @test occursin("docs/node_modules", txt)
                 # Both worktree layouts: the sibling `worktree-*` glob and the
                 # nested `worktrees/<name>/` convention these repos actually use
-                # (#247), so a live worktree is never one `git add -A` from being
-                # committed.
+                # (#247), so a live worktree is never one `git add -A` from
+                # being committed.
                 @test occursin("worktree-*", txt)
                 @test occursin(r"(?m)^worktrees/\s*$", txt)
                 # Generated docs pages: the release-notes page is generic; a
@@ -1021,7 +1035,12 @@
                 gi = joinpath(dir, ".gitignore")
                 # A package adds its own ignore rule after the managed block.
                 keep = "!docs/src/getting-started/tutorials/data/**"
-                write(gi, read(gi, String) * "\n# Keep bundled data.\n" * keep * "\n")
+                write(
+                    gi, read(
+                        gi,
+                        String
+                    ) * "\n# Keep bundled data.\n" * keep * "\n"
+                )
                 res2 = update(dir)
                 @test res2.gitignore === :refreshed
                 txt = read(gi, String)
@@ -1046,11 +1065,13 @@
                 keep = "!docs/src/getting-started/tutorials/data/**"
                 write(
                     joinpath(dir, ".gitignore"),
-                    "# MANAGED by EpiAwarePackageTools.scaffold — do not edit by hand.\n" *
+                    "# MANAGED by EpiAwarePackageTools.scaffold — do not " *
+                        "edit by hand.\n" *
                         "Manifest.toml\n" *
                         "docs/src/release-notes.md\n" *
                         "docs/src/getting-started/tutorials/*.md\n" *
-                        "# Keep the bundled tutorial data (redistributed with the docs).\n" *
+                        "# Keep the bundled tutorial data (redistributed " *
+                        "with the docs).\n" *
                         keep * "\n"
                 )
                 res = update(dir)
@@ -1159,7 +1180,8 @@
                 _fake_pkg(dir; name = "Wombat")
                 scaffold(dir)
                 path = joinpath(dir, "AGENTS.md")
-                notes = "## Wombat notes\n\nThe kernel cache is not thread-safe."
+                notes = "## Wombat notes\n\nThe kernel cache is not " *
+                    "thread-safe."
                 write(path, read(path, String) * "\n" * notes * "\n")
                 res = update(dir)
                 @test res.agents === :refreshed
@@ -1309,7 +1331,7 @@
                 @test occursin("using Wombat", cfg)
                 @test !occursin("{{PACKAGE}}", cfg)
                 jet = read(_dest(dir, "test/jet/runtests.jl"), String)
-                @test occursin("JET.test_package(Wombat", jet)
+                @test occursin(r"JET\.test_package\(\s*Wombat", jet)
             end
         end
 
@@ -1506,9 +1528,9 @@
 
         @testset "no managed template hardcodes a person or owner" begin
             # The templates are the source of truth; none may carry a literal
-            # person/owner name. (The kit's own name `EpiAwarePackageTools` and the
-            # `EpiAware` org appear only via the `{{ORG}}`/`using EpiAwarePackageTools`
-            # references, which are checked separately.)
+            # person/owner name. (The kit's own name `EpiAwarePackageTools` and
+            # the `EpiAware` org appear only via the `{{ORG}}`/`using
+            # EpiAwarePackageTools` references, which are checked separately.)
             forbidden = ("seabbs", "Sam Abbott")
             tdir = _templates_dir()
             for (root, _, files) in walkdir(tdir), f in files
@@ -1526,7 +1548,8 @@
                 _fake_pkg(dir)
                 scaffold(dir; benchmarks = true)
 
-                # Mutate a package-owned file and a managed file to simulate drift.
+                # Mutate a package-owned file and a managed file to simulate
+                # drift.
                 owned = _dest(dir, "test/package/qa_config.jl")
                 managed = _dest(dir, "test/package/quality.jl")
                 owned_marker = "# PACKAGE EDIT — keep me\n"
@@ -1534,8 +1557,8 @@
                 write(managed, "# drifted\n")
 
                 res = update(dir; benchmarks = true)
-                # Only managed files are touched; all of them already existed, so
-                # they are `updated`, none `created`, none `preserved`.
+                # Only managed files are touched; all of them already existed,
+                # so they are `updated`, none `created`, none `preserved`.
                 @test isempty(res.created)
                 @test Set(res.updated) ==
                     Set(_dest(dir, d) for d in MANAGED_DESTS)
@@ -1574,14 +1597,15 @@
                     ".github/actions/increment-version/action.yaml"
                 )
 
-                # scaffold writes the handle into every managed reviewer surface.
+                # scaffold writes the handle into every managed reviewer
+                # surface.
                 @test occursin("* @octocat", read(codeowners, String))
                 @test occursin("- \"octocat\"", read(dependabot, String))
                 @test occursin("default: 'octocat'", read(action, String))
 
-                # A scheduled resync does not re-pass `reviewer`; the handle must
-                # be recovered from the destination (#72), not reverted to the org
-                # placeholder. Two updates confirm it stays put.
+                # A scheduled resync does not re-pass `reviewer`; the handle
+                # must be recovered from the destination (#72), not reverted to
+                # the org placeholder. Two updates confirm it stays put.
                 update(dir)
                 update(dir)
 
@@ -1656,12 +1680,13 @@
                 # The non-AD infra is still written.
                 for f in (
                         "Taskfile.yml", "codecov.yml", "test/Project.toml",
-                        ".github/workflows/test.yaml", "test/package/quality.jl",
+                        ".github/workflows/test.yaml",
+                        "test/package/quality.jl",
                     )
                     @test isfile(joinpath(dir, f))
                 end
-                # The no-AD variants are emitted: no per-backend codecov flags, no
-                # test-ad task, no AD deps in the test env.
+                # The no-AD variants are emitted: no per-backend codecov flags,
+                # no test-ad task, no AD deps in the test env.
                 cov = read(joinpath(dir, "codecov.yml"), String)
                 @test occursin("unit:", cov)
                 @test !occursin("ad-forwarddiff", cov)
@@ -1718,7 +1743,8 @@
                 for f in (
                         ".github/workflows/ad.yaml", "test/ad/setup.jl",
                         "test/ad/run_selected.jl",
-                        "test/ad/scenarios.jl", "test/ADFixtures/src/ADFixtures.jl",
+                        "test/ad/scenarios.jl",
+                        "test/ADFixtures/src/ADFixtures.jl",
                     )
                     @test isfile(joinpath(dir, f))
                 end
@@ -1788,7 +1814,10 @@
                 @test !occursin("ad-backends.jl", cfg)
                 @test !occursin("\"ad-backends.md\" =>", cfg)
                 @test occursin("const HEAVY_TUTORIALS = String[]", cfg)
-                @test occursin("const TUTORIAL_STUBS = Pair{String, String}[]", cfg)
+                @test occursin(
+                    "const TUTORIAL_STUBS = Pair{String, String}[]",
+                    cfg
+                )
                 pgs = read(_dest(dir, "docs/pages.jl"), String)
                 @test !occursin("getting-started/tutorials/ad-backends", pgs)
                 # Tutorials holds the overview alone: no AD tutorial (#569).
@@ -2094,7 +2123,10 @@
                 setup = _dest(dir, "test/ad/setup.jl")
                 write(setup, "# hand-edited, no marker\n")
                 local res
-                @test_logs (:warn, r"test/ad/setup\.jl.*no.*marker"i) match_mode = :any begin
+                @test_logs (
+                    :warn,
+                    r"test/ad/setup\.jl.*no.*marker"i,
+                ) match_mode = :any begin
                     res = update(dir)
                 end
                 @test !isempty(res.warnings)
@@ -2140,10 +2172,10 @@
         @testset "update warns when docs_config.jl lacks HEAVY_BENCHMARKS (#305)" begin
             # An `ad = true` adopter who synced before the ad-comparison.jl
             # split (#299/#305) has no HEAVY_BENCHMARKS/BENCHMARK_STUBS
-            # consts at all (they did not exist yet). `update` cannot add the missing registration itself
-            # (docs_config.jl is package-owned), so it should warn that the
-            # new managed page it just wrote is never rendered rather than
-            # leaving the gap undiscovered.
+            # consts at all (they did not exist yet). `update` cannot add the
+            # missing registration itself (docs_config.jl is package-owned), so
+            # it should warn that the new managed page it just wrote is never
+            # rendered rather than leaving the gap undiscovered.
             mktempdir() do dir
                 _fake_pkg(dir; name = "PreSplit")
                 scaffold(dir)
@@ -2152,7 +2184,8 @@
                 txt = replace(
                     txt,
                     "const HEAVY_BENCHMARKS = String[\n" *
-                        "    \"ad-comparison.jl\",\n]" => "const HEAVY_BENCHMARKS = String[]"
+                        "    \"ad-comparison.jl\",\n]" => "const " *
+                        "HEAVY_BENCHMARKS = String[]"
                 )
                 # Matched by regex rather than by the literal seeded text:
                 # the stub heading carries two anchors now (ad-comparison and
@@ -2165,7 +2198,10 @@
                 )
                 write(cfg, txt)
                 local res
-                @test_logs (:warn, r"ad-comparison\.jl"i) match_mode = :any begin
+                @test_logs (
+                    :warn,
+                    r"ad-comparison\.jl"i,
+                ) match_mode = :any begin
                     res = update(dir)
                 end
                 @test !isempty(res.warnings)
@@ -2230,7 +2266,10 @@
                 @test any(
                     w -> occursin(":reversediff_compiled", w), res.warnings
                 )
-                @test any(w -> occursin("behind a public README badge", w), res.warnings)
+                @test any(
+                    w -> occursin("behind a public README badge", w),
+                    res.warnings
+                )
             end
             # The same boundary the other way round. Dropping `:reversediff`
             # while the `:reversediff_compiled` items remain must still warn,
@@ -2411,7 +2450,10 @@
                         read(proj, String), r"Chairmarks = \"[^\"]*\"\n" => ""
                     )
                 )
-                @test_logs (:warn, r"missing Chairmarks"i) match_mode = :any begin
+                @test_logs (
+                    :warn,
+                    r"missing Chairmarks"i,
+                ) match_mode = :any begin
                     global res = update(dir)
                 end
                 @test any(w -> occursin("Chairmarks", w), res.warnings)
@@ -2503,7 +2545,10 @@
             using EpiAwarePackageTools: _MANAGED_PAGES_MARKER
             # Strip the managed marker line, turning a freshly scaffolded
             # `pages.jl` into the bespoke, pre-redesign shape this test needs.
-            _unmark(txt) = replace(txt, "# " * _MANAGED_PAGES_MARKER * "\n" => "")
+            _unmark(txt) = replace(
+                txt,
+                "# " * _MANAGED_PAGES_MARKER * "\n" => ""
+            )
             mktempdir() do dir
                 _fake_pkg(dir; name = "PreSplitNav")
                 scaffold(dir)
@@ -2543,7 +2588,8 @@
                 txt = replace(
                     txt,
                     "\"Benchmarks\" => [\n        \"Performance over time\"" *
-                        " => \"benchmarks/over-time.md\",\n    ]" => "\"Benchmarks\" => \"benchmarks.md\""
+                        " => \"benchmarks/over-time.md\",\n    ]" =>
+                        "\"Benchmarks\" => \"benchmarks.md\""
                 )
                 write(pages, _unmark(txt))
                 local res
@@ -2765,9 +2811,8 @@
                 # `test/ad/setup.jl`'s `using` line covers every distinct
                 # package a backend needs.
                 setup = read(_dest(dir, "test/ad/setup.jl"), String)
-                for pkg in unique(
-                        b.pkg for b in EpiAwarePackageTools._ad_default_backends()
-                    )
+                default_backends = EpiAwarePackageTools._ad_default_backends()
+                for pkg in unique(b.pkg for b in default_backends)
                     @test occursin(pkg, setup)
                 end
 
@@ -2818,8 +2863,10 @@
                         proj,
                         read(proj, String) *
                             "\n[weakdeps]\n" *
-                            "Enzyme = \"7da242da-08ed-463a-9acd-ee780be4f1d9\"\n" *
-                            "Plots = \"91a5bcdd-55d7-5caf-9e0b-520d859cae80\"\n" *
+                            "Enzyme = " *
+                            "\"7da242da-08ed-463a-9acd-ee780be4f1d9\"\n" *
+                            "Plots = " *
+                            "\"91a5bcdd-55d7-5caf-9e0b-520d859cae80\"\n" *
                             "\n[extensions]\n" *
                             "NumericEnzymeEnzymeExt = \"Enzyme\"\n" *
                             "NumericEnzymePlotsExt = \"Plots\"\n"
@@ -2859,10 +2906,13 @@
                         proj,
                         read(proj, String) *
                             "\n[weakdeps]\n" *
-                            "Enzyme = \"7da242da-08ed-463a-9acd-ee780be4f1d9\"\n" *
-                            "ChainRulesCore = \"d360d2e6-b24c-11e9-a2a3-2a2ae2dbcce4\"\n" *
+                            "Enzyme = " *
+                            "\"7da242da-08ed-463a-9acd-ee780be4f1d9\"\n" *
+                            "ChainRulesCore = " *
+                            "\"d360d2e6-b24c-11e9-a2a3-2a2ae2dbcce4\"\n" *
                             "\n[extensions]\n" *
-                            "NumericMultiRulesExt = [\"ChainRulesCore\", \"Enzyme\"]\n"
+                            "NumericMultiRulesExt = [\"ChainRulesCore\", " *
+                            "\"Enzyme\"]\n"
                     )
                     scaffold(dir)
                     cov = read(joinpath(dir, "codecov.yml"), String)
@@ -3042,14 +3092,25 @@
                     @test occursin("ad-enzyme-reverse-runtime", cov)
                     @test occursin("after_n_builds: 4", cov)
                     readme = read(joinpath(dir, "README.md"), String)
-                    @test occursin("| ForwardDiff | Enzyme reverse (runtime) | Reactant |", readme)
+                    @test occursin(
+                        "| ForwardDiff | Enzyme reverse (runtime) " *
+                            "| Reactant |", readme
+                    )
                     @test !occursin("Mooncake", readme)
-                    seed = read(_dest(dir, "test/ADFixtures/src/ADFixtures.jl"), String)
+                    seed = read(
+                        _dest(
+                            dir,
+                            "test/ADFixtures/src/ADFixtures.jl"
+                        ), String
+                    )
                     @test occursin("AutoReactant()", seed)
                     @test occursin(
                         "Enzyme.set_runtime_activity(Enzyme.Reverse)", seed
                     )
-                    @test occursin("using ADTypes: AutoForwardDiff, AutoEnzyme, AutoReactant", seed)
+                    @test occursin(
+                        "using ADTypes: AutoForwardDiff, " *
+                            "AutoEnzyme, AutoReactant", seed
+                    )
                     proj = read(_dest(dir, "test/ad/Project.toml"), String)
                     @test occursin("Reactant = ", proj)
                     @test occursin("Enzyme = ", proj)
@@ -3058,7 +3119,8 @@
                 end
             end
             @testset "plain Enzyme is the default constructor" begin
-                @test EpiAwarePackageTools._AD_BACKEND_CTORS["enzyme_forward"] ==
+                ctors = EpiAwarePackageTools._AD_BACKEND_CTORS
+                @test ctors["enzyme_forward"] ==
                     "AutoEnzyme(mode = Enzyme.Forward)"
             end
             @testset "a bare update keeps the committed choice" begin
@@ -3112,7 +3174,8 @@
                     scaffold(dir)
                     # Enabling reactant on an existing package: its seeded
                     # envs have no Reactant dep, and DI has no Reactant backend.
-                    r = Base.CoreLogging.with_logger(Base.CoreLogging.NullLogger()) do
+                    quiet = Base.CoreLogging.NullLogger()
+                    r = Base.CoreLogging.with_logger(quiet) do
                         update(
                             dir;
                             ad_backends = vcat(
@@ -3141,8 +3204,12 @@
             @testset "unknown or empty selections error clearly" begin
                 mktempdir() do dir
                     _fake_pkg(dir; name = "AdBad")
-                    @test_throws ArgumentError scaffold(dir; ad_backends = ["nope"])
-                    @test_throws ArgumentError scaffold(dir; ad_backends = String[])
+                    @test_throws ArgumentError scaffold(
+                        dir; ad_backends = ["nope"]
+                    )
+                    @test_throws ArgumentError scaffold(
+                        dir; ad_backends = String[]
+                    )
                     err = try
                         scaffold(dir; ad_backends = ["nope"])
                     catch e
@@ -3179,7 +3246,12 @@
         @testset "scaffold_generate makes a fresh package then scaffolds it" begin
             mktempdir() do base
                 dir = joinpath(base, "FreshPkg")
-                res = scaffold_generate(dir, "FreshPkg"; authors = ["Ada Lovelace"])
+                res = scaffold_generate(
+                    dir, "FreshPkg"; authors = [
+                        "Ada " *
+                            "Lovelace",
+                    ]
+                )
                 # The package skeleton is laid down.
                 @test isfile(joinpath(dir, "Project.toml"))
                 @test isfile(joinpath(dir, "src", "FreshPkg.jl"))
@@ -3236,7 +3308,10 @@
         @testset "scaffold_generate's module docstring includes an example (#217)" begin
             mktempdir() do base
                 dir = joinpath(base, "FreshDocPkg")
-                scaffold_generate(dir, "FreshDocPkg"; authors = ["Ada Lovelace"])
+                scaffold_generate(
+                    dir,
+                    "FreshDocPkg"; authors = ["Ada Lovelace"]
+                )
                 src = read(_dest(dir, "src/FreshDocPkg.jl"), String)
                 # `test_docstring_format` treats the module's own exported
                 # symbol like any other and requires an Examples section with
@@ -3316,8 +3391,8 @@
                 write(joinpath(dir, "README.md"), "# Numeric\n\nbody\n")
                 update(dir; ad = true)
                 txt = read(joinpath(dir, "README.md"), String)
-                # One aggregate AD status badge in Build Status (we ship a single
-                # `ad.yaml`, not six per-backend workflows).
+                # One aggregate AD status badge in Build Status (we ship a
+                # single `ad.yaml`, not six per-backend workflows).
                 @test occursin(
                     "[![AD](https://github.com/EpiAware/Numeric.jl/actions/" *
                         "workflows/ad.yaml/badge.svg?branch=main)]", txt
@@ -3696,7 +3771,9 @@
         @testset "scaffold_inputs rejects an unsupported license" begin
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")
-                @test_throws ErrorException scaffold_inputs(dir; license = "GPL-3.0")
+                @test_throws ErrorException scaffold_inputs(
+                    dir; license = "GPL-3.0"
+                )
             end
         end
 
@@ -3757,8 +3834,10 @@
                 before = read(caller, String)
                 overridden = replace(
                     before,
-                    r"(?m)^      julia_versions: .*$" => "      julia_versions: '[\"1.11\", \"1\"]'",
-                    r"(?m)^      julia_version: .*$" => "      julia_version: '1.12'"
+                    r"(?m)^      julia_versions: .*$" => "      " *
+                        "julia_versions: '[\"1.11\", \"1\"]'",
+                    r"(?m)^      julia_version: .*$" =>
+                        "      julia_version: '1.12'"
                 )
                 @test overridden != before
                 write(caller, overridden)
@@ -3822,12 +3901,20 @@
                 _fake_pkg(dir; name = "Wombat")
                 scaffold(dir; ad = true, benchmarks = true)
                 series = EpiAwarePackageTools._kit_series()
-                for f in readdir(joinpath(dir, ".github", "workflows"); join = true)
+                for f in readdir(
+                        joinpath(
+                            dir, ".github",
+                            "workflows"
+                        ); join = true
+                    )
                     txt = read(f, String)
                     @test !occursin("EpiAwarePackageTools.jl\",", txt)
                     @test !occursin("{{KIT_SERIES}}", txt)
                 end
-                bench = read(_dest(dir, ".github/workflows/benchmark.yaml"), String)
+                bench = read(
+                    _dest(dir, ".github/workflows/benchmark.yaml"),
+                    String
+                )
                 @test occursin("version = \"$series\"", bench)
             end
         end
@@ -3838,20 +3925,40 @@
                 scaffold(dir)
                 jet = _dest(dir, "test/jet/Project.toml")
                 seeded = only(
-                    match(r"\[compat\][\s\S]*?JET = \"([^\"]*)\"", read(jet, String)).captures
+                    match(
+                        r"\[compat\][\s\S]*?JET = \"([^\"]*)\"", read(
+                            jet,
+                            String
+                        )
+                    ).captures
                 )
                 widened = seeded * ", 9.9"
-                write(jet, replace(read(jet, String), "JET = \"$seeded\"" => "JET = \"$widened\""))
+                write(
+                    jet, replace(
+                        read(jet, String),
+                        "JET = \"$seeded\"" => "JET = \"$widened\""
+                    )
+                )
                 update(dir)
                 @test occursin("JET = \"$widened\"", read(jet, String))
                 # A bound that does not extend the kit's is the kit's to set.
-                write(jet, replace(read(jet, String), "JET = \"$widened\"" => "JET = \"0.1\""))
+                write(
+                    jet, replace(
+                        read(jet, String),
+                        "JET = \"$widened\"" => "JET = \"0.1\""
+                    )
+                )
                 update(dir)
                 @test occursin("JET = \"$seeded\"", read(jet, String))
                 # Runic stays in step with the pre-commit hook.
                 fmt = _dest(dir, "test/formatter/Project.toml")
                 ver = EpiAwarePackageTools._RUNIC_VERSION
-                write(fmt, replace(read(fmt, String), "Runic = \"$ver\"" => "Runic = \"$ver, 9\""))
+                write(
+                    fmt, replace(
+                        read(fmt, String),
+                        "Runic = \"$ver\"" => "Runic = \"$ver, 9\""
+                    )
+                )
                 update(dir)
                 @test occursin("Runic = \"$ver\"\n", read(fmt, String))
                 # Dependabot leaves Runic and the stdlibs alone.
@@ -3939,7 +4046,8 @@
                 ad_before = read(ad_caller, String)
                 @test occursin("backends:", ad_before)
                 guard_comment = string(
-                    "      # Count extension lines too (the Mooncake ext is exercised by\n",
+                    "      # Count extension lines too (the Mooncake ext is " *
+                        "exercised by\n",
                     "      # this suite). Re-added by hand (#88).\n"
                 )
                 ad_overridden = replace(
@@ -3991,7 +4099,10 @@
                 @test occursin("Package extensions carry real code", cov_after)
                 # ... exactly once each (no duplication) ...
                 @test count("Count extension lines too", ad_after) == 1
-                @test count("Package extensions carry real code", cov_after) == 1
+                @test count(
+                    "Package extensions carry real code",
+                    cov_after
+                ) == 1
                 # ... and the template's own comment/key are neither dropped
                 # nor duplicated by the merge.
                 @test count("Collect coverage on the ubuntu leg", cov_after) ==
@@ -4434,7 +4545,8 @@
                 @test occursin("build_docs", read(mk, String))
                 # A bespoke DocumenterVitepress build, unmarked, is still
                 # force-migrated to the managed `build_docs` entry point.
-                bespoke = "using Documenter\nmakedocs(; sitename = \"Bespoke\")\n"
+                bespoke = "using Documenter\nmakedocs(; sitename = " *
+                    "\"Bespoke\")\n"
                 write(mk, bespoke)
                 res = update(dir)
                 @test mk in res.updated
@@ -4562,7 +4674,10 @@
                 scaffold(dir; benchmarks = true)
                 stale = _dest(dir, "benchmark/comment")
                 mkpath(stale)
-                write(joinpath(stale, "Project.toml"), "name = \"asv_comment\"\n")
+                write(
+                    joinpath(stale, "Project.toml"), "name = " *
+                        "\"asv_comment\"\n"
+                )
                 res = update(dir; benchmarks = true)
                 @test !ispath(stale)
                 @test stale in res.removed
@@ -4664,7 +4779,8 @@
                 write(
                     doc, replace(
                         replace(txt, r"\n *split_deploy: true" => ""),
-                        r"documentation\.yml@\S+" => "documentation.yml@" * "0"^40
+                        r"documentation\.yml@\S+" =>
+                            "documentation.yml@" * "0"^40
                     )
                 )
                 update(dir)
@@ -4701,10 +4817,13 @@
         @testset "test and AD runs on main are not cancelled" begin
             for wf in ("test.yaml", "ad.yaml")
                 txt = read(
-                    joinpath(_templates_dir(), ".github", "workflows", wf), String
+                    joinpath(_templates_dir(), ".github", "workflows", wf),
+                    String
                 )
                 @test occursin(
-                    "group: \${{ github.workflow }}-\${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
+                    "group: \${{ github.workflow }}-" *
+                        "\${{ github.event_name == " *
+                        "'pull_request' && github.ref || github.run_id }}",
                     txt
                 )
             end
@@ -4732,13 +4851,15 @@
                 )
                 overridden = replace(
                     overridden,
-                    r"(?m)^      julia_versions: .*$" => "      julia_versions: '[\"1.11\", \"1\", \"pre\"]'"
+                    r"(?m)^      julia_versions: .*$" => "      " *
+                        "julia_versions: '[\"1.11\", \"1\", \"pre\"]'"
                 )
                 @test overridden != before
                 write(caller, overridden)
                 update(dir)
                 after = read(caller, String)
-                # Both the override and its rationale comment survive the resync.
+                # Both the override and its rationale comment survive the
+                # resync.
                 @test occursin(
                     "julia_versions: '[\"1.11\", \"1\", \"pre\"]'",
                     after
@@ -4756,16 +4877,18 @@
                 scaffold(dir; ad = false)
                 caller = _dest(dir, ".github/workflows/pre-commit.yaml")
                 fresh = read(caller, String)
-                # An earlier kit wrote its own explanation of the `runic_version`
-                # input between `uses:` and `with:`, where a package's rationale
-                # for an override lives. The block carries no override, so on
-                # resync the stale wording goes rather than being kept as
-                # package rationale beside the template's current text.
+                # An earlier kit wrote its own explanation of the
+                # `runic_version` input between `uses:` and `with:`, where a
+                # package's rationale for an override lives. The block carries
+                # no override, so on resync the stale wording goes rather than
+                # being kept as package rationale beside the template's current
+                # text.
                 stale = replace(
                     fresh,
                     r"(uses: \S+/runic-check\.yml@\S+\r?\n)" =>
                         s"""\1    # `runic-check.yml` greps this repo for the literal string
-                            # `Runic@1.7.0`, so this input and that pin must agree.
+                            # `Runic@1.7.0`, so this input and that pin must
+                            # agree.
                         """
                 )
                 @test stale != fresh
@@ -4787,13 +4910,17 @@
                         s"""\1    # Only the changed files: the tree is large.
                         """
                 )
-                overridden *= "      extra_args: '--from-ref origin/main --to-ref HEAD'\n"
+                overridden *= "      extra_args: '--from-ref origin/main " *
+                    "--to-ref HEAD'\n"
                 @test overridden != fresh
                 write(caller, overridden)
                 update(dir; ad = false)
                 after = read(caller, String)
                 @test occursin("Only the changed files", after)
-                @test occursin("extra_args: '--from-ref origin/main --to-ref HEAD'", after)
+                @test occursin(
+                    "extra_args: '--from-ref origin/main --to-ref " *
+                        "HEAD'", after
+                )
                 update(dir; ad = false)
                 @test read(caller, String) == after
             end
@@ -4814,7 +4941,8 @@
                 @test !endswith(read(tf, String), "\n\n")
             end
             # Opt out: the job is not emitted, and a resync (no kwarg) keeps it
-            # out instead of unconditionally reintroducing a permanently-red job.
+            # out instead of unconditionally reintroducing a permanently-red
+            # job.
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")
                 scaffold(dir; ad = false, downgrade_compat = false)
@@ -4867,8 +4995,12 @@
                 )
                 localised = replace(
                     before,
-                    r"uses: EpiAware/\.github/\.github/workflows/downgrade\.yml@\S+" => "uses: ./.github/workflows/downgrade.yaml",
-                    r"(?m)^(      )julia_version: '1'$" => s"\1projects: '., test'"
+                    Regex(
+                        raw"uses: EpiAware/\.github/\.github/workflows/" *
+                            raw"downgrade\.yml@\S+"
+                    ) => "uses: ./.github/workflows/downgrade.yaml",
+                    r"(?m)^(      )julia_version: '1'$" =>
+                        s"\1projects: '., test'"
                 )
                 @test occursin(
                     "uses: ./.github/workflows/downgrade.yaml", localised
@@ -4888,7 +5020,10 @@
                     :warn,
                     r"downgrade-compat.*local reusable workflow"is,
                 ) match_mode = :any begin
-                    res = scaffold_update(dir; ad = false, downgrade_compat = true)
+                    res = scaffold_update(
+                        dir; ad = false,
+                        downgrade_compat = true
+                    )
                 end
                 # The loss is now visible ...
                 @test !isempty(res.warnings)
@@ -4915,7 +5050,17 @@
                 before = read(caller, String)
                 localised = replace(
                     before,
-                    r"(?m)^  downgrade-compat:\n    uses: EpiAware/\.github/\.github/workflows/downgrade\.yml@\S+\n    with:\n      julia_version: '1'\n    secrets: inherit  # pragma: allowlist secret$" => "  downgrade-compat:\n    uses: ./.github/workflows/downgrade.yaml\n    secrets: inherit  # pragma: allowlist secret"
+                    Regex(
+                        raw"(?m)^  downgrade-compat:\n    uses: " *
+                            raw"EpiAware/\.github/\.github/workflows/" *
+                            raw"downgrade\.yml@\S+\n    with:\n" *
+                            raw"      julia_version: '1'\n" *
+                            raw"    secrets: inherit  " *
+                            raw"# pragma: allowlist secret$"
+                    ) =>
+                        "  downgrade-compat:\n" *
+                        "    uses: ./.github/workflows/downgrade.yaml\n" *
+                        "    secrets: inherit  # pragma: allowlist secret"
                 )
                 @test occursin(
                     "uses: ./.github/workflows/downgrade.yaml", localised
@@ -4929,9 +5074,10 @@
                 res = scaffold_update(dir; ad = false)
                 @test isempty(res.warnings)
             end
-            # A normal org-reusable caller repointed via `_preserve_caller_with_inputs`
-            # (the #73 case) is unaffected: it is preserved, not reverted,
-            # and does not spuriously trigger this warning.
+            # A normal org-reusable caller repointed via
+            # `_preserve_caller_with_inputs` (the #73 case) is unaffected: it is
+            # preserved, not reverted, and does not spuriously trigger this
+            # warning.
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat3")
                 scaffold(dir; ad = false)
@@ -4939,7 +5085,8 @@
                 before = read(caller, String)
                 overridden = replace(
                     before,
-                    r"(?m)^      julia_version: .*$" => "      julia_version: '1.12'"
+                    r"(?m)^      julia_version: .*$" =>
+                        "      julia_version: '1.12'"
                 )
                 write(caller, overridden)
                 res = scaffold_update(dir; ad = false)
@@ -5511,15 +5658,18 @@
             end
             mktempdir() do base
                 dir = joinpath(base, "FreshPkg")
-                scaffold_generate(dir, "FreshPkg"; authors = ["Ada"], ad = false)
+                scaffold_generate(
+                    dir, "FreshPkg"; authors = ["Ada"],
+                    ad = false
+                )
                 # scaffold_generate wires the dep + include automatically.
                 proj = read(joinpath(dir, "Project.toml"), String)
                 @test occursin("DocStringExtensions", proj)
                 mod = read(_dest(dir, "src/FreshPkg.jl"), String)
                 @test occursin("include(\"docstrings.jl\")", mod)
                 @test isfile(_dest(dir, "src/docstrings.jl"))
-                # scaffold_generate wires the `using` into the module's own import
-                # block, before the docstrings.jl include (#105).
+                # scaffold_generate wires the `using` into the module's own
+                # import block, before the docstrings.jl include (#105).
                 @test occursin("using DocStringExtensions", mod)
                 using_idx = findfirst("using DocStringExtensions", mod)
                 include_idx = findfirst("include(\"docstrings.jl\")", mod)
@@ -5560,9 +5710,9 @@
                 # all. The TOML round-trip above still runs on every version.
                 if VERSION >= v"1.11"
                     # The ADFixtures registry skeleton carries no
-                    # EpiAwarePackageTools dependency at all, so instantiating it
-                    # exercises nothing beyond the generated package + registry
-                    # deps already primed by the kit's own test run.
+                    # EpiAwarePackageTools dependency at all, so instantiating
+                    # it exercises nothing beyond the generated package +
+                    # registry deps already primed by the kit's own test run.
                     for env in ("test/ADFixtures",)
                         @test _env_instantiates(joinpath(dir, env))
                     end
@@ -5952,7 +6102,12 @@ end
                 scaffold(dir; ad = ad)
                 proj = read(_p(dir, "test/Project.toml"), String)
                 @test !occursin("JET", proj)
-                @test occursin("JET", read(_p(dir, "test/jet/Project.toml"), String))
+                @test occursin(
+                    "JET", read(
+                        _p(dir, "test/jet/Project.toml"),
+                        String
+                    )
+                )
             end
         end
     end
@@ -5966,7 +6121,8 @@ end
             write(
                 tp, replace(
                     read(tp, String),
-                    "[deps]\n" => "[deps]\nJET = \"c3a54625-cd67-489e-a8e7-0a5a0ff4e31b\"\n"
+                    "[deps]\n" => "[deps]\nJET = " *
+                        "\"c3a54625-cd67-489e-a8e7-0a5a0ff4e31b\"\n"
                 )
             )
             ws = filter(w -> occursin("lists JET", w), update(dir).warnings)
@@ -6043,13 +6199,17 @@ end
                 replace(
                     before,
                     r"(?m)^      julia_versions: .*$" =>
-                        "      # Pin the floor explicitly (Turing needs it).\n" *
+                        "      # Pin the floor explicitly (Turing needs " *
+                        "it).\n" *
                         "      julia_versions: '[\"1.11\", \"1\", \"pre\"]'"
                 )
             )
             res = update(dir)
             after = read(caller, String)
-            @test occursin("julia_versions: '[\"1.11\", \"1\", \"pre\"]'", after)
+            @test occursin(
+                "julia_versions: '[\"1.11\", \"1\", \"pre\"]'",
+                after
+            )
             @test occursin("Pin the floor explicitly", after)
             # An override at or above the floor draws no warning.
             @test !any(w -> occursin("below the", w), res.warnings)
@@ -6071,7 +6231,8 @@ end
                 caller,
                 replace(
                     read(caller, String),
-                    r"(?m)^      julia_versions: .*$" => "      julia_versions: '[\"1\", \"lts\", \"pre\"]'"
+                    r"(?m)^      julia_versions: .*$" => "      " *
+                        "julia_versions: '[\"1\", \"lts\", \"pre\"]'"
                 )
             )
             res = update(dir; unregistered_sources = true)
@@ -6284,7 +6445,12 @@ end
             _fake_pkg(dir)
             res = scaffold(dir; ad = true)
             @test !any(w -> occursin(KIT_NAME, w), res.warnings)
-            @test !any(w -> occursin("blocks this package's own registration", w), update(dir).warnings)
+            @test !any(
+                w -> occursin(
+                    "blocks this package's own registration",
+                    w
+                ), update(dir).warnings
+            )
         end
     end
 
@@ -6636,7 +6802,12 @@ end
             # A freshly scaffolded package uses no undeclared stdlib (and has no
             # manifest yet either) — no warning.
             res = update(dir)
-            @test !any(w -> occursin("declared in neither test/Project.toml", w), res.warnings)
+            @test !any(
+                w -> occursin(
+                    "declared in neither test/Project.toml",
+                    w
+                ), res.warnings
+            )
             # A contributor adds `using LinearAlgebra` without declaring it, in
             # an instantiated env (manifest present) that does not resolve it.
             # `scaffold` writes the `[workspace]` shape, so the resolve lands
@@ -6655,7 +6826,12 @@ end
                 _manifest(["Test", "Aqua", "JET"])
             )
             res2 = update(dir)
-            hit = filter(w -> occursin("declared in neither test/Project.toml", w), res2.warnings)
+            hit = filter(
+                w -> occursin(
+                    "declared in neither test/Project.toml",
+                    w
+                ), res2.warnings
+            )
             @test length(hit) == 1
             @test occursin("LinearAlgebra", only(hit))
             # The kit never edits the package-owned test/Project.toml.
@@ -6734,7 +6910,10 @@ end
         text = read(cfg, String)
         write(
             cfg,
-            replace(text, r"const ORG_BRANDING = (true|false)" => "const ORG_BRANDING = $(on)")
+            replace(
+                text, r"const ORG_BRANDING = (true|false)" => "const " *
+                    "ORG_BRANDING = $(on)"
+            )
         )
         return dir
     end
@@ -6744,7 +6923,12 @@ end
             _fake_pkg(dir)
             res = scaffold(dir)
             # The scaffolded config carries the flag, defaulted off.
-            @test occursin("const ORG_BRANDING = false", read(_cfg(dir), String))
+            @test occursin(
+                "const ORG_BRANDING = false", read(
+                    _cfg(dir),
+                    String
+                )
+            )
             @test !_detect_org_branding(dir)
             @test res.org_branding == :skipped
             # No org logo asset, and the package's own logo is untouched.
@@ -6879,7 +7063,12 @@ end
             # Every surface must agree with the flag left on disk.
             res = scaffold(dir; force = true)
             @test !_detect_org_branding(dir)
-            @test occursin("const ORG_BRANDING = false", read(_cfg(dir), String))
+            @test occursin(
+                "const ORG_BRANDING = false", read(
+                    _cfg(dir),
+                    String
+                )
+            )
             @test res.org_branding == :removed
             @test !isfile(_p(dir, _ORG_LOGO_REL))
             @test !occursin(
@@ -7051,12 +7240,22 @@ end
         @test !isfile(_dest(dir, "docs/src/extensions.md"))
 
         cfg = _dest(dir, "docs/docs_config.jl")
-        write(cfg, read(cfg, String) * "\nconst EXTENSIONS_SINGLE_PAGE = true\n")
+        write(
+            cfg, read(cfg, String) * "\nconst EXTENSIONS_SINGLE_PAGE = " *
+                "true\n"
+        )
         update(dir)
         nav = Dict(include(_dest(dir, "docs/pages.jl")))
         ref = nav["Reference"]
         @test ("Extensions" => "extensions.md") in ref
-        @test !occursin("extensions/plots.md", read(_dest(dir, "docs/pages.jl"), String))
+        @test !occursin(
+            "extensions/plots.md", read(
+                _dest(
+                    dir,
+                    "docs/pages.jl"
+                ), String
+            )
+        )
 
         # `scaffold` seeds the one page, with a section per extension.
         rm(_dest(dir, "docs/src/extensions"); recursive = true)
@@ -7886,7 +8085,9 @@ end
         t = read(_dest(dir, ".github/workflows/test.yaml"), String)
         ad = read(_dest(dir, ".github/workflows/ad.yaml"), String)
         @test occursin(
-            "      timeout_minutes: 75\n      julia_threads: '2'\n    secrets:", t
+            "      timeout_minutes: 75\n      julia_threads: '2'\n" *
+                "    secrets:",
+            t
         )
         @test occursin("      timeout_minutes: 90\n    secrets:", t)
         @test occursin("      julia_threads: 'auto'\n    secrets:", ad)
@@ -8480,7 +8681,10 @@ end
         )
         return dir
     end
-    rd(dir) = read(joinpath(dir, ".github", "workflows", "benchmark.yaml"), String)
+    rd(dir) = read(
+        joinpath(dir, ".github", "workflows", "benchmark.yaml"),
+        String
+    )
     line = "  BENCHMARK_REGRESSION_THRESHOLD: '1.2'"
 
     @testset "off by default" begin
@@ -8793,8 +8997,10 @@ end
                     _dest(dir, f) for f in ALL if endswith(f, ".yml") ||
                         endswith(f, ".yaml")
                 ]
+                load_yaml = "import sys, yaml; " *
+                    "[yaml.safe_load(open(f)) for f in sys.argv[1:]]"
                 @test success(
-                    `$py -c "import sys, yaml; [yaml.safe_load(open(f)) for f in sys.argv[1:]]" $files`
+                    `$py -c $load_yaml $files`
                 )
             end
         end
@@ -9067,7 +9273,7 @@ end
     using EpiAwarePackageTools
     using EpiAwarePackageTools: _add_sorted, _with_kit_source, _kit_spec
     using EpiAwarePackageTools: _ensure_kit_sources!, _with_kit_pin, _kit_pin
-    using EpiAwarePackageTools: KIT_URL, KIT_UUID, _kit_registered
+    using EpiAwarePackageTools: KIT_URL, KIT_UUID, KIT_NAME, _kit_registered
     using Pkg
 
     rev = "0123456789abcdef0123456789abcdef01234567"
@@ -9119,10 +9325,24 @@ end
             @test _ensure_kit_sources!(dir, nothing) == String[]
             @test _ensure_kit_sources!(dir, pin) == ["test/jet/Project.toml"]
             @test _ensure_kit_sources!(dir, pin) == String[]
-            jet = Pkg.TOML.parsefile(joinpath(dir, "test", "jet", "Project.toml"))
+            jet_toml = joinpath(dir, "test", "jet", "Project.toml")
+            jet = Pkg.TOML.parsefile(jet_toml)
             @test jet["sources"]["EpiAwarePackageTools"]["rev"] == rev
             docs = Pkg.TOML.parsefile(joinpath(dir, "docs", "Project.toml"))
             @test !haskey(docs, "sources")
+        end
+    end
+
+    @testset "the kit's own environments keep their path source" begin
+        mktempdir() do dir
+            mkpath(joinpath(dir, "test", "jet"))
+            write(joinpath(dir, "Project.toml"), "name = \"$KIT_NAME\"\n")
+            jet = joinpath(dir, "test", "jet", "Project.toml")
+            text = "[deps]\nEpiAwarePackageTools = \"$KIT_UUID\"\n\n" *
+                "[sources]\nEpiAwarePackageTools = {path = \"../..\"}\n"
+            write(jet, text)
+            @test _ensure_kit_sources!(dir, pin) == String[]
+            @test read(jet, String) == text
         end
     end
 
@@ -9132,10 +9352,12 @@ end
             _with_kit_pin(pin) do
                 scaffold(dir; ad = true, benchmarks = true)
                 for rel in ("test/jet", "test/ad", "docs", "benchmark")
-                    toml = Pkg.TOML.parsefile(joinpath(dir, rel, "Project.toml"))
+                    path = joinpath(dir, rel, "Project.toml")
+                    toml = Pkg.TOML.parsefile(path)
                     @test toml["sources"]["EpiAwarePackageTools"]["rev"] == rev
                 end
-                bench = read(_dest(dir, ".github/workflows/benchmark.yaml"), String)
+                bench_yaml = _dest(dir, ".github/workflows/benchmark.yaml")
+                bench = read(bench_yaml, String)
                 @test occursin("rev = \"$rev\"", bench)
                 @test !occursin("{{KIT_SPEC}}", bench)
                 # No warning about a leftover pin while the kit is unreleased.
@@ -9146,9 +9368,12 @@ end
             _fake_pkg(dir; name = "Wombat")
             _with_kit_pin(nothing) do
                 scaffold(dir; ad = true, benchmarks = true)
-                jet = Pkg.TOML.parsefile(joinpath(dir, "test", "jet", "Project.toml"))
-                @test !haskey(get(jet, "sources", Dict()), "EpiAwarePackageTools")
-                bench = read(_dest(dir, ".github/workflows/benchmark.yaml"), String)
+                jet_toml = joinpath(dir, "test", "jet", "Project.toml")
+                jet = Pkg.TOML.parsefile(jet_toml)
+                sources = get(jet, "sources", Dict())
+                @test !haskey(sources, "EpiAwarePackageTools")
+                bench_yaml = _dest(dir, ".github/workflows/benchmark.yaml")
+                bench = read(bench_yaml, String)
                 @test occursin("version = \"", bench)
             end
         end
