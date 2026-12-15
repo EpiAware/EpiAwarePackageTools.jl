@@ -3,7 +3,7 @@ name: Test
 
 on:
   push:
-    branches: {{PUSH_BRANCHES}}
+    branches: [main, dev]
   pull_request:
   merge_group:
 
