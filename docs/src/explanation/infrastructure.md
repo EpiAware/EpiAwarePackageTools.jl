@@ -239,6 +239,9 @@ If your package pins a dependency by git `[sources]`, the kit holds it to Julia 
 It detects the pin from the root `Project.toml` and `test/Project.toml`, the environments the test and downgrade jobs resolve, or you pass `unregistered_sources = true` to `scaffold` or `update`.
 A pin in `docs`, `benchmark`, `test/jet` or `test/ad` does not count, and `unregistered_sources = false` is honoured when passed.
 It then warns about any `[compat]` bound or CI leg below 1.11.
+The `downgrade-compat` job is not written for such a package, and `update` warns that it was skipped.
+The minimum-version resolve ignores `[sources]`, so it cannot resolve a dependency that exists only at a pinned commit.
+The job returns once the pins are replaced by registered releases.
 Other packages that declare Julia 1.10 keep an `lts` leg in their `tests.yml` matrix.
 
 Every `[compat]` bound in `test/Project.toml` must resolve on every matrix leg.
