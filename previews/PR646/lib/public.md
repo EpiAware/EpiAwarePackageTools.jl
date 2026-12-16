@@ -124,10 +124,12 @@ as "none". Define them only when a package actually has such scenarios.
     name to the reason its ForwardDiff reference is not cross-checked against
     finite differences, for a non-smooth scenario. It is an open failure and is
     reported with the others. Default: empty.
-  - `reference_tolerances(reg)` (optional) returning a `Dict` from scenario
-    name to `(; rtol, atol, reason)`, a looser finite-difference tolerance for
-    a scenario whose finite differences are merely noisy (an adaptive ODE solve,
-    a quadrature). Prefer it to a skip. The `reason` is required. Default: none.
+  - `reference_function_overrides(reg)` (optional) returning a `Dict` from
+    scenario name to a function with the same signature as the scenario's own
+    `f`, which the finite-difference reference differentiates instead. It is for
+    a scenario that deliberately holds part of the computation out of
+    differentiation, so that `f` itself is not what the gradient is of. Say why
+    in a comment beside the entry. Default: none.
 
 A broken or skipped entry is an open failure, and it carries its cause. A plain
 collection of names is still read, but an entry with no reason fails
@@ -620,9 +622,7 @@ them out (so the on-surface filter is doing real work, not trivially empty).
 
 Print backend `name`'s open failures, one line each with its cause, and append
 them to the GitHub Actions job summary when `GITHUB_STEP_SUMMARY` is set, so a
-gap is visible in the CI output rather than only as a broken-test count. An
-Enzyme reverse backend that the workflow pins to an older Julia reports that pin
-too (read from `ad.yaml` at or above `start`), so the pin cannot hide anything.
+gap is visible in the CI output rather than only as a broken-test count.
 Does nothing when the backend has none. Returns the number of open failures.
 
 ## `run_selected`
@@ -757,25 +757,12 @@ The `julia_versions` inputs are separately preserved as a package-owned
 `with:` override (see `_preserve_caller_with_inputs`).
 
 `unregistered_sources` declares that the package pins a dependency of its own
-by git `[sources]` — an ecosystem sibling awaiting registration — and so is
-held to the Julia 
- floor, because `[sources]` is silently
-ignored before then. It defaults to `nothing`, detecting the state from the
-committed environments (any `[sources]` entry with a `url`, other than one on
-the kit itself), so a resync preserves an adopter's position rather than
-resetting it. On (or detected), a generated package is seeded at
-`julia = "
-1.12
-"` and a `[compat]`/CI matrix reaching below
-the floor is warned about; off, neither happens and the package is free to
-support 
-1.12
-. The kit itself no longer needs the floor: it is
-registered, so managed environments bound it in `[compat]`. The
-`tests.yml` matrix drops its `lts` leg either way — the managed test
-environment depends on the kit, whose own compat starts at 
-, so
-that leg cannot resolve regardless of what the package declares.
+by git `[sources]` — an ecosystem sibling awaiting registration. It defaults to
+`nothing`, detecting the state from the committed environments (any `[sources]`
+entry with a `url`, other than one on the kit itself), so a resync preserves an
+adopter's position rather than resetting it. On, the `downgrade-compat` job is
+not written: the minimum-version resolve ignores `[sources]`, so it cannot
+resolve a dependency only available at a pinned commit.
 
 `authorship_labels` controls the issue forms
 (`.github/ISSUE_TEMPLATE/`), the pull request template and the managed
@@ -879,9 +866,8 @@ which of its existing top-level nav groups the generated base would not
 reproduce, with the `PACKAGE_SECTIONS` snippet to carry them across. See
 [`update`](@ref) for the same rule on a resync.
 
-The CI callers are seeded from `_REUSABLE_SEED_REFS`, each the newest commit
-touching the shared workflow that caller wraps when the seeds were last
-refreshed. `freshen_reusable_refs = true` resolves them live instead, over the
+The CI callers are seeded from `_REUSABLE_SEED_REF`, one commit of the shared
+workflows when the seed was last refreshed. `freshen_reusable_refs = true` resolves them live instead, over the
 GitHub API; see [`update`](@ref), which is where it earns its keep.
 
 `force = true` overwrites the package-owned skeletons too, and lays every
@@ -933,10 +919,8 @@ source module, so it works from an empty or non-existent directory.
   - `unregistered_sources` — forwarded to [`scaffold`](@ref). The new
     `Project.toml` is seeded with `julia = "
 1.12
-"` either way,
-    since `[sources]` is silently ignored below 
-. A fresh
-    package has no environments to detect a pin from, so this defaults to
+"` either way. A
+    fresh package has no environments to detect a pin from, so this defaults to
     `false` rather than `nothing`.
 
 Remaining keyword arguments (`org`, `repo`, `reviewer`, `year`, `license`, ...)
@@ -983,7 +967,8 @@ into a template:
     (`* @{{REVIEWER}}`), the Dependabot `reviewers` and the version-bump
     assignee. A username or `org/team` slug — GitHub
     cannot assign a bare org. When omitted (`nothing`), the handle persisted in
-    CODEOWNERS is kept, and an EpiAware package with none gets `
+    CODEOWNERS is kept, and an EpiAware package with none gets
+    `
 seabbs
 `.
     Any other package gets no owner (CODEOWNERS ships a commented placeholder,
@@ -1046,18 +1031,6 @@ MIT, Apache-2.0, GPL-2.0-or-later
     renders nothing, leaving the thread count unset. Survives a resync as above.
     The reusable ref the caller is pinned to must declare a `julia_threads`
     input.
-  - `push_branches` — the branches whose pushes trigger the managed `test.yaml`,
-    `ad.yaml`, `pre-commit.yaml`, `document.yaml` and `registrability.yaml`.
-    Default `["main"]`. A repository that integrates through another branch,
-    such as `dev`, passes `["main", "dev"]`. Read back from the committed
-    `test.yaml`, so a bare resync keeps it. The version workflows stay on
-    `main`.
-  - `ad_enzyme_reverse_julia` — the Julia the Enzyme reverse backends run on in
-    `ad.yaml`: the default `1.12`, a version string, or `false` to run them with
-    every other backend on the newest Julia. Enzyme reverse can segfault on
-    Julia 1.13 until a package marks the quantities Enzyme should not trace as
-    inactive, so a package that has done that sets `false`. Survives a resync as
-    above (an unpinned choice is recorded as a comment in `ad.yaml`).
   - `ad_julia_versions` — an optional list of Julia versions for the managed
     `ad.yaml` caller, as a vector of strings or a single string, for example
     `["1", "lts"]`. Each backend then runs on each version, with coverage
@@ -1306,8 +1279,7 @@ test_docs_pages_in_sync(pkgdir(MyPackage))
 ## `test_docstring_format`
 
     test_docstring_format(mod; exported_only_examples = true,
-        require_field_docs = true, crossref_ignore = (),
-        examples_exempt = (), arg_sections_exempt = ())
+        require_field_docs = true, crossref_ignore = ())
 
 Check the docstrings of every exported and public symbol in `mod` against the
 EpiAware docstring conventions.
@@ -1319,14 +1291,13 @@ For each documented symbol with a meaningful docstring the checks are:
   - functions with positional arguments include an `# Arguments` section, and
     functions with keyword arguments include a `# Keyword Arguments` section
     (both skipped when `require_arg_sections = false`, for a package whose API
-    docs are reference-style rather than sectioned, and for the symbols named
-    in `arg_sections_exempt`);
+    docs are reference-style rather than sectioned);
   - exported (and public) functions include an `# Examples` section holding a
     `jldoctest` block or a plain `julia` block (skipped when
     `exported_only_examples` is `false`, which requires examples of every
     function instead; set `require_examples = false` to drop the requirement
     entirely, e.g. for a tooling package whose helpers need external fixtures to
-    exemplify, or list the exempt symbols in `examples_exempt`). An `@example`
+    exemplify). An `@example`
     block is flagged, because Documenter never expands
     one inside a docstring, so it would render as literal text and never run.
     Prefer `jldoctest`, which [`test_doctest`](@ref) runs;
@@ -1336,19 +1307,11 @@ For each documented symbol with a meaningful docstring the checks are:
     names in `crossref_ignore` (a tuple of `Symbol`s for upstream names a
     package legitimately links to, e.g. `:pdf`, `:cdf`) are allowed.
 
-`examples_exempt` and `arg_sections_exempt` are tuples of `Symbol`s, strings
-or `Regex`es. A symbol they name (or whose name a `Regex` matches) is exempt
-from that one requirement while every other symbol is still held to it, so a
-package can enforce the check except for a named family:
-
-```julia
-test_docstring_format(MyPackage; examples_exempt = (:internal_hook, r"^_?plot"))
-```
-
 Symbols without a docstring are skipped here by default (leave existence to
 Aqua's `undocumented_names` check). `require_docstrings = true` makes each such
-symbol a failure instead, for a package that has no undocumented names left. The cross-reference check warns rather than fails,
-matching the original package-level check.
+symbol a failure instead, for a package that has no undocumented names left.
+The cross-reference check warns rather than fails, matching the original
+package-level check.
 
 The documentation standard this check enforces is
 [Package standards](@ref standards).
@@ -1371,6 +1334,9 @@ sandbox module, so `Main` has no binding for the package and every `@meta` block
 fails with `UndefVarError: <mod> not defined in Main`. To make the standard
 `@meta CurrentModule` idiom work under TestItemRunner, the module is bound into
 `Main` (under its own name) before doctesting, so the `@meta` blocks resolve.
+
+The active environment is precompiled first, so extension precompile output
+cannot end up inside an example's captured output.
 
 ## `test_explicit_imports`
 
@@ -1423,6 +1389,28 @@ the extension's trigger package(s) before calling so the extension is loaded.
   - `broken = true` records the no-ambiguity assertion as `@test_broken`, for
     quarantining a known, issue-tracked extension-only ambiguity without
     silencing it; the test flips green when the bug is fixed.
+
+## `test_extensions_load`
+
+    test_extensions_load(mod; root = pkgdir(mod),
+        env = joinpath(root, "test", "ad"))
+
+Assert every package extension that the environment at `env` can trigger loads.
+
+When an extension fails to precompile or load, Julia logs a warning and the
+package carries on without it, so tests of what the package computes can pass
+on its generic path while the extension's own methods are gone. This loads the
+trigger packages of each extension and asserts `Base.get_extension` returns a
+module, naming the extension and the error loading it threw when it does not.
+
+An extension is checked when every one of its triggers is a dependency of the
+environment at `env`; any other is not checked and produces no test, skipped or
+otherwise. The managed `test/ad/setup.jl` runs this once, in the first backend's
+job.
+
+```julia
+EpiAwarePackageTools.test_extensions_load(MyPackage)
+```
 
 ## `test_formatting`
 
@@ -1720,7 +1708,7 @@ test_readme_sections(pkgdir(MyPackage);
 ## `test_reference_gradients`
 
     test_reference_gradients(reg; max_dim = 20, rtol = 1e-4, atol = 1e-6,
-        skip = (), scenario_kwargs = (;))
+        scenario_kwargs = (;))
 
 Cross-check each scenario's ForwardDiff reference gradient against finite
 differences, taken with DifferentiationInterface's `AutoFiniteDifferences`
@@ -1733,10 +1721,55 @@ whose input has at most `max_dim` entries, since finite differences cost
 about `4 * length(x)` evaluations each. `rtol` is loose (`1e-4`), as a
 scenario with noise or a solver tolerance cannot match finite differences more
 closely. A non-smooth scenario, where
-finite differences are meaningless, is opted out in `skip` (scenario names) or
-by the registry's `reference_skip_scenarios()`, with the reason in the latter.
+finite differences are meaningless, is opted out by the registry's
+`reference_skip_scenarios()`, with the reason.
+A scenario that holds part of its computation out of differentiation names the
+function to difference instead in `reference_function_overrides()`.
 [`test_working_backend`](@ref) runs this on the ForwardDiff entry; pass
 `check_reference = false` there to turn it off.
+
+## `test_source_paths`
+
+    test_source_paths(root)
+
+Assert no `Project.toml` under `root` has a `[sources]` entry with an absolute
+`path`.
+
+A `Pkg.develop` or `Pkg.resolve` run in a sandbox can rewrite a relative
+`path = ".."` to the absolute path of the checkout, and a commit of that file
+breaks every other clone. A path that starts with `/`, `~`, a drive letter or a
+UNC share is flagged. Hidden directories and `node_modules` are skipped.
+
+```julia
+EpiAwarePackageTools.test_source_paths(pkgdir(MyPackage))
+```
+
+## `test_source_style`
+
+    test_source_style(root; dirs = ("src", "ext", "test", "benchmark"),
+        max_width = 80, ignore = String[])
+
+Assert the Julia source of the package at `root` follows the line and docstring
+standards.
+
+Each `.jl` file under `dirs` is checked for three things:
+
+  - A line over `max_width` characters. A line inside a docstring or other
+    triple-quoted string is exempt (prose is one sentence per line), and so is a
+    line with a URL and a `@testitem` or `@testset` title line.
+  - A space or tab at the end of a line.
+  - A docstring opened by a bare triple quote. Write it as `@doc raw` followed
+    by the triple quote, or as `@doc` with the triple quote where the docstring
+    interpolates with `$`.
+
+# Keyword Arguments
+  - `dirs`: directories under `root` to scan.
+  - `max_width`: the longest line, in characters.
+  - `ignore`: file paths, relative to `root`, to skip.
+
+```julia
+EpiAwarePackageTools.test_source_style(pkgdir(MyPackage))
+```
 
 ## `test_working_backend`
 
@@ -1811,9 +1844,7 @@ org with `org = "<owner>"` and every later sync keeps that owner.
 and environments so a resync preserves an adopter's opt-in rather than
 stripping it, or reintroducing a job the package deliberately removed.
 Pass `true`/`false` to force any of them. See [`scaffold`](@ref) for what
-`unregistered_sources` holds to the Julia 
- floor and why the
-standard itself no longer does.
+`unregistered_sources` changes.
 
 A package whose environments still pin EpiAwarePackageTools by git `[sources]`
 is warned: the kit is registered, so a managed environment depends on the
@@ -1881,8 +1912,8 @@ regenerated, exactly as under [`scaffold`](@ref).
 
 Returns the same named tuple as [`scaffold`](@ref). `license` is always
 `:skipped` here, `citation` is `:created` or `:preserved`, and
-`extension_pages` is always empty: those pages are package-owned and only
-`scaffold` seeds them. `pages` can still be `:created` here: a
+`extension_pages` lists the package-owned extension pages it seeded, which it
+never rewrites, and the ones already there. `pages` can still be `:created` here: a
 missing `docs/pages.jl` (e.g. deleted by hand) is written fresh rather than
 left absent, self-healing rather than requiring a full `scaffold` re-run.
 

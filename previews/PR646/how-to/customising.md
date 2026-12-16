@@ -32,12 +32,12 @@ This site is itself a scaffolded adopter, so its pages are a worked example.
 
 Each `[extensions]` entry gets a page under `docs/src/extensions/` and a nav entry labelled with its trigger package, such as `Plots`. The `Extensions` group sits under Reference. Write what the extension adds and what a reader must load to get it.
 
-The seeded API block is inert. To turn it on, add the trigger package to `docs/Project.toml` and replace the outer block with the one inside it.
+Both `scaffold` and `update` seed a page that is missing, and never rewrite one that exists. They also add each extension's trigger packages to `docs/Project.toml`, with the bound the package gives them, so the seeded API block is live and the extension's docstrings render. To keep a heavy trigger out of the docs environment, set `const EXTENSION_TRIGGERS_IN_DOCS = false` in `docs/docs_config.jl`. The seeded block is then inert: add the trigger package to `docs/Project.toml` and replace the outer block with the one inside it.
 
 For one `docs/src/extensions.md` page with a section per extension, set `const EXTENSIONS_SINGLE_PAGE = true` in `docs/docs_config.jl`.
 
 >
-> The API block is shown as code rather than run because an extension module exists only once its trigger packages load. A live `@autodocs` block would fail the build when the docs environment lacks them. The build loads every trigger package the docs environment has and adds the extension modules to Documenter. A missing trigger is skipped with a warning. `update` rewrites the `Extensions` nav from the current `[extensions]` on every sync, but only `scaffold` seeds the pages. The build drops a nav entry whose page is missing, and drops the group when it is empty. `EXTENSIONS_SINGLE_PAGE` defaults to `false`.
+> An extension module exists only once its trigger packages load, so a live `@autodocs` block would fail the build when the docs environment lacks them. The page is seeded live only when the docs environment holds every trigger, and inert otherwise. The build loads every trigger package the docs environment has and adds the extension modules to Documenter. A missing trigger is skipped with a warning. `update` rewrites the `Extensions` nav from the current `[extensions]` on every sync, and seeds any page that is missing. The build drops a nav entry whose page is missing, and drops the group when it is empty. `EXTENSIONS_SINGLE_PAGE` defaults to `false`.
 >
 
 ## Tutorials with their own environment

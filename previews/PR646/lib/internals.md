@@ -35,11 +35,10 @@ Documentation for `EpiAwarePackageTools`'s internal interface.
 - [`EpiAwarePackageTools._docs_layout_migration`](#EpiAwarePackageTools._docs_layout_migration)
 - [`EpiAwarePackageTools._docs_nav`](#EpiAwarePackageTools._docs_nav)
 - [`EpiAwarePackageTools._docstr_text`](#EpiAwarePackageTools._docstr_text)
-- [`EpiAwarePackageTools._kit_git_pin_gap`](#EpiAwarePackageTools._kit_git_pin_gap)
 - [`EpiAwarePackageTools._logo_initial`](#EpiAwarePackageTools._logo_initial)
 - [`EpiAwarePackageTools._preserve_action_pins`](#EpiAwarePackageTools._preserve_action_pins)
-- [`EpiAwarePackageTools._preserve_compat`](#EpiAwarePackageTools._preserve_compat)
 - [`EpiAwarePackageTools._preserve_downstreams`](#EpiAwarePackageTools._preserve_downstreams)
+- [`EpiAwarePackageTools._preserve_project`](#EpiAwarePackageTools._preserve_project)
 - [`EpiAwarePackageTools._preserve_reusable_refs`](#EpiAwarePackageTools._preserve_reusable_refs)
 - [`EpiAwarePackageTools._remove_authorship`](#EpiAwarePackageTools._remove_authorship)
 - [`EpiAwarePackageTools._render_badges`](#EpiAwarePackageTools._render_badges)
@@ -221,7 +220,7 @@ _apply_standard_sections(target_dir, inputs)
 
 Inject or refresh the managed README standard-sections block.
 
-Returns `(action, changed)` where action is `:refreshed` (markers present), `:injected` (appended to a README carrying none of these sections yet), `:migrated` (a marker-less README's own Contributing / Code of conduct / citation sections replaced by the block), or `:skipped` (no README or missing inputs). As in `_apply_badges`, only the marked region is rewritten.
+Returns `(action, changed)` where action is `:refreshed` (markers present), `:injected` (appended to a README carrying none of these sections yet), `:unmarked` (a marker-less README with its own Contributing / Code of conduct / citation sections, left alone), or `:skipped` (no README or missing inputs). As in `_apply_badges`, only the marked region is rewritten.
 
 EpiAwarePackageTools._authorship_seed_blocked
 
@@ -390,7 +389,7 @@ The scheduled sync runs [`update`](/lib/public#EpiAwarePackageTools.update) with
 
 The declaration is the top-level `Project.toml` `license` field. A value outside `SUPPORTED_LICENSES` throws, since the badge is rendered from it and the default would publish a licence claim the package never made. Pass `license` explicitly to relabel a package on purpose.
 
-With no field to read, the managed README badge supplies the value. The badge is kit output rather than a declaration, so a label naming no supported licence is warned about and ignored, leaving the sync free to rewrite it.
+With no field to read, a committed licence file whose text names a supported licence supplies the value, so the declaration written back agrees with the file. Failing that, the managed README badge supplies it. The badge is kit output rather than a declaration, so a label naming no supported licence is warned about and ignored, leaving the sync free to rewrite it.
 
 EpiAwarePackageTools._detect_managed_override
 
@@ -485,7 +484,7 @@ Whether a repo pins an unregistered dependency by git `[sources]`, or committed 
 
 `[sources]` is silently ignored before 1.11, so a package pinning an ecosystem sibling that is not yet registered really cannot support 1.10: an LTS job would resolve whatever a registry carries, or fail to resolve at all. That package keeps the floor. Every other package does not, because the standard itself no longer pins anything by git.
 
-The kit's own name is skipped: a leftover git pin on `EpiAwarePackageTools` is the thing `_kit_git_pin_gap` asks the package to remove, not a reason to hold it at the floor.
+The kit's own name is skipped: the pin on `EpiAwarePackageTools` is the kit's to manage (see `_ensure_kit_sources!`), not a reason to hold the package at the floor.
 
 EpiAwarePackageTools._docs_layout_migration
 
@@ -538,25 +537,6 @@ Render one `DocStr`'s text vector to a string, keeping only the authored prose.
 
 A `DocStr.text` is a vector of pieces: plain interpolation splits it into several `AbstractString` fragments, and a registered `@template` wraps each docstring as `[Template{:before}, "<prose>", Template{:after}]`, so the prose is an interior element, not the last one. Joining only the `AbstractString`/`Markdown.MD` pieces and dropping the `Template` markers means a templated package reads the same as a plain one.
 
-EpiAwarePackageTools._kit_git_pin_gap
-
-```julia
-_kit_git_pin_gap(
-    target_dir::AbstractString
-) -> Union{Nothing, String}
-
-```
-
-```julia
-_kit_git_pin_gap(target_dir)
-```
-
-The warning for a package still pinning EpiAwarePackageTools by git `[sources]`, or `nothing` when none does.
-
-The kit is registered in General, so a managed environment depends on the released version through `[compat]`. A leftover git pin resolves an unreleased `main` instead, drags the environment onto the Julia 1.11 floor `[sources]` needs, and blocks the package's own registration — a registrable repo cannot reference an unreleased GitHub package from any TOML.
-
-Run after the templates are applied, so the managed `test/jet/Project.toml` has already been fixed by the sync and is not reported. What remains is package-owned (`test/Project.toml`, `test/ad`, `docs`, `benchmark`) or carries an ownership marker, which `update` will not rewrite — hence a warning rather than a silent fix.
-
 EpiAwarePackageTools._logo_initial
 
 ```julia
@@ -588,24 +568,6 @@ Keep the destination's existing third-party action pins when re-emitting a manag
 
 Dependabot owns the github-actions pins in every adopting repo, so a template that hard-pins `actions/checkout@v7` would revert a Dependabot bump on every resync — and when template-sync re-applies on a branch it did not open, that revert rides silently into the merge. The destination's pin wins and only the rest of the workflow is re-applied. Mirrors `_preserve_reusable_refs`, which owns the org reusable-caller lines.
 
-EpiAwarePackageTools._preserve_compat
-
-```julia
-_preserve_compat(
-    content::AbstractString,
-    dest::AbstractString
-) -> AbstractString
-
-```
-
-```julia
-_preserve_compat(content, dest)
-```
-
-Keep the destination's committed `[compat]` bounds when re-emitting a managed `Project.toml`.
-
-Dependabot widens these bounds in every adopting repo, as it bumps action pins and reusable refs. Re-applying the template's bound would revert that bump on each sync and fail the drift check. Dependabot widens by appending versions, so a committed bound that starts with the template's bound wins. A committed bound that does not is replaced, so the kit can still raise a floor. Runic is never kept: its floor is shared with the pre-commit hook, and the two must move together.
-
 EpiAwarePackageTools._preserve_downstreams
 
 ```julia
@@ -625,6 +587,28 @@ Keep the destination's reverse-dependency list when re-emitting the managed `dow
 Which packages depend on this one is a fact about the adopting package, not a standard the kit sets, but re-applying the template's `downstreams: '[]'` seed reset an adopter's list on every sync. So the committed value wins, as in `_preserve_reusable_refs`. Preferable to marking the whole file package-owned, which would stop it tracking the standard for one line.
 
 A bespoke pass rather than a `_preserve_caller_with_inputs` case: that keys off the `uses:`→`with:`→`secrets:` shape, which this caller does not have (it puts `secrets:` first), and the template renders the key itself so `_merge_with_blocks` would let the seed win.
+
+EpiAwarePackageTools._preserve_project
+
+```julia
+_preserve_project(
+    content::AbstractString,
+    dest::AbstractString
+) -> AbstractString
+
+```
+
+```julia
+_preserve_project(content, dest)
+```
+
+Keep the destination's committed entries when re-emitting a managed `Project.toml`, merged as data into the rendered one.
+
+Dependabot widens the `[compat]` bounds in every adopting repo, as it bumps action pins and reusable refs. Re-applying the template's bound would revert that bump on each sync and fail the drift check. Dependabot widens by appending versions, so a committed bound that starts with the template's bound wins. A committed bound that does not is replaced, so the kit can still raise a floor. Runic is never kept: its floor is shared with the pre-commit hook, and the two must move together.
+
+The JET environment also keeps the `[deps]`, `[sources]` and `[compat]` entries a package added to it, such as a hard dependency pinned by git `[sources]`, which that environment must resolve like the package does. The kit's own entries are the kit's to manage (see `_ensure_kit_sources!`), so they are not kept.
+
+The rendered text is returned unchanged when the merge adds nothing.
 
 EpiAwarePackageTools._preserve_reusable_refs
 
