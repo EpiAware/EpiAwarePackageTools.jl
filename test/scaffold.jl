@@ -8046,7 +8046,8 @@ end
         @test occursin("Other = \"0.1\"", after)
         # Managed entries stay where the kit renders them, and a second sync
         # changes nothing.
-        @test occursin("Wombat = {path = \"../..\"}", after)
+        @test Pkg.TOML.parse(after)["sources"]["Wombat"] ==
+            Dict("path" => "../..")
         update(dir)
         @test read(path, String) == after
         # Without extras the file is exactly what the template renders.
@@ -8058,6 +8059,7 @@ end
 
 @testitem "sync helpers handle absent and unreadable inputs" begin
     using Test
+    using Pkg
     using EpiAwarePackageTools
     using EpiAwarePackageTools: _preserve_project, _without_julia_versions,
         _target_julia_compat_lowest, _raise_env_floors!, _compat_lowest,
@@ -8094,7 +8096,7 @@ end
         write(path, "[deps]\nA = \"1\"\n\n[sources]\nB = {path = \"..\"}\n")
         content = "[deps]\nA = \"1\"\n"
         out = _preserve_project(content, path)
-        @test occursin("[sources]\nB = {path = \"..\"}", out)
+        @test Pkg.TOML.parse(out)["sources"]["B"] == Dict("path" => "..")
         @test _preserve_project(
             content, joinpath(dir, "Project.toml")
         ) == content
