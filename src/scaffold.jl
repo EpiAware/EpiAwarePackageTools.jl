@@ -856,14 +856,14 @@ function _kit_checkout_rev()
     return occursin(r"^[0-9a-f]{40}$", rev) ? rev : nothing
 end
 
-# What the managed environments and workflows pin the kit to: `nothing` once
-# this version is in General (they then bound it in `[compat]` and install the
-# release), or the `(; url, rev)` of the checkout running `update` while it is
-# not, so that an unreleased kit resolves the way its templates need.
-const _KIT_PIN_OVERRIDE = Ref{Any}(:detect)
+# What the managed environments and workflows pin the kit to: `nothing` by
+# default (they bound it in `[compat]` and install the release). Pass
+# `pin_kit = true` to opt into pinning an unreleased checkout's `(; url, rev)`.
+const _KIT_PIN_OVERRIDE = Ref{Any}(:default)
 
-function _kit_pin()
-    _KIT_PIN_OVERRIDE[] === :detect || return _KIT_PIN_OVERRIDE[]
+function _kit_pin(; pin_kit::Bool = false)
+    _KIT_PIN_OVERRIDE[] === :default || return _KIT_PIN_OVERRIDE[]
+    pin_kit || return nothing
     _kit_registered() && return nothing
     rev = _kit_checkout_rev()
     rev === nothing || return (; url = KIT_URL, rev = rev)
@@ -1517,7 +1517,8 @@ function scaffold_inputs(
         benchmark_regression_threshold::Union{Nothing, Real} = nothing,
         benchmark_history_max_samples::Union{Nothing, Integer} = nothing,
         ad_backends::Union{Nothing, AbstractString, AbstractVector} = nothing,
-        ad_shards::Union{Nothing, AbstractDict} = nothing
+        ad_shards::Union{Nothing, AbstractDict} = nothing,
+        pin_kit::Bool = false
     )
     # The AD backends the package turns on. With none passed, the
     # committed set is recovered from `ad.yaml` so a bare sync is idempotent;
@@ -1616,7 +1617,7 @@ function scaffold_inputs(
         KIT_DEP_LINE = kit_dep, KIT_COMPAT_LINE = kit_compat,
         AD_ENV_COMPAT_SECTION = _ad_compat_section(ad_bs, ad_test_extra),
         ADFIXTURES_COMPAT_SECTION = _ad_compat_section(ad_bs),
-        KIT_SPEC = _kit_spec(_kit_pin()),
+        KIT_SPEC = _kit_spec(_kit_pin(; pin_kit)),
         RUNIC_VERSION = _RUNIC_VERSION,
         RUNIC_PRE_COMMIT_REV = _RUNIC_PRE_COMMIT_REV,
         # The `tests.yml` caller's Julia matrix, the reusable's own default.
@@ -5641,53 +5642,6 @@ function _mirror_docs_sources!(target_dir::AbstractString)
     return edited ? [rel] : String[]
 end
 
-# The weak dependencies that trigger a package extension, as `name => uuid`,
-# with the `[compat]` bound the package gives each (or `nothing`).
-function _extension_trigger_deps(target_dir::AbstractString)
-    proj = joinpath(target_dir, "Project.toml")
-    isfile(proj) || return Pair{String, Tuple{String, Any}}[]
-    parsed = try
-        Pkg.TOML.parsefile(proj)
-    catch
-        return Pair{String, Tuple{String, Any}}[]
-    end
-    weak = get(parsed, "weakdeps", Dict{String, Any}())
-    compat = get(parsed, "compat", Dict{String, Any}())
-    triggers = Set{String}()
-    for t in values(get(parsed, "extensions", Dict{String, Any}()))
-        union!(triggers, t isa AbstractVector ? string.(t) : [string(t)])
-    end
-    return [
-        t => (String(weak[t]), get(compat, t, nothing))
-            for t in sort!(collect(triggers)) if haskey(weak, t)
-    ]
-end
-
-# Add each extension's trigger packages to `docs/Project.toml`, so the seeded
-# extension pages can render the extension's docstrings: an extension only
-# exists once its triggers are loaded, and the docs build loads whatever its
-# environment has. The bound is the package's own. A package that does not want
-# the triggers in its docs sets `EXTENSION_TRIGGERS_IN_DOCS = false` in
-# `docs/docs_config.jl`. Returns the files changed.
-function _ensure_docs_extension_deps!(target_dir::AbstractString)
-    rel = "docs/Project.toml"
-    cfg = _read_docs_config(target_dir)
-    _docs_cfg(cfg, :EXTENSION_TRIGGERS_IN_DOCS, true) === true ||
-        return String[]
-    triggers = _extension_trigger_deps(target_dir)
-    edited = _edit_project!(_dest_path(target_dir, rel)) do docs
-        deps = get(docs, "deps", nothing)
-        deps isa AbstractDict || return nothing
-        for (name, (uuid, bound)) in triggers
-            haskey(deps, name) && continue
-            deps[name] = uuid
-            bound === nothing || (_table!(docs, "compat")[name] = string(bound))
-        end
-        return nothing
-    end
-    return edited ? [rel] : String[]
-end
-
 # Raise each known floor in the target's test environments, returning the
 # relative paths rewritten. A bound it cannot read is left for the package.
 function _raise_env_floors!(target_dir::AbstractString)
@@ -6780,7 +6734,8 @@ function _apply(
         ad::Bool, benchmarks::Bool, downgrade_compat::Bool,
         unregistered_sources::Bool, inputs::NamedTuple,
         authorship_labels::Bool = true,
-        freshen_reusable_refs::Bool = false, ref_source = nothing
+        freshen_reusable_refs::Bool = false, ref_source = nothing,
+        pin_kit::Bool = false
     )
     isdir(target_dir) || error("target_dir $target_dir does not exist")
     # Read before anything is written, so a malformed opt-out file fails the
@@ -6843,12 +6798,9 @@ function _apply(
     citation_action = _apply_citation_cff(target_dir, inputs)
     # The per-extension docs pages are package-owned and write-once, and
     # `update` seeds a missing one like `scaffold` does, since the managed nav
-    # lists every declared extension. Their triggers go into the docs
-    # environment first, so a seeded page can render the extension's docs.
-    docs_deps = _ensure_docs_extension_deps!(target_dir)
-    for rel in docs_deps
-        rel in updated || rel in created || push!(updated, rel)
-    end
+    # lists every declared extension. Pages are seeded inertly unless the
+    # author has already added the extension's trigger packages to
+    # `docs/Project.toml`.
     ext_created, ext_preserved = _apply_extension_pages(
         target_dir, inputs; force = force && !managed_only
     )
@@ -6869,7 +6821,7 @@ function _apply(
     # every sync so an adopter that seeded a looser bound is brought up to it.
     for rel in vcat(
             _raise_env_floors!(target_dir), _ensure_ad_env_deps!(target_dir),
-            _ensure_kit_sources!(target_dir, _kit_pin()),
+            _ensure_kit_sources!(target_dir, _kit_pin(; pin_kit)),
             _mirror_docs_sources!(target_dir),
             _raise_workflow_julia_versions!(target_dir)
         )
@@ -7599,9 +7551,10 @@ function scaffold(
         unregistered_sources::Union{Nothing, Bool} = nothing,
         authorship_labels::Union{Nothing, Bool} = nothing,
         freshen_reusable_refs::Bool = false, ref_source = nothing,
+        pin_kit::Bool = false,
         kwargs...
     )
-    inputs = scaffold_inputs(target_dir; kwargs...)
+    inputs = scaffold_inputs(target_dir; pin_kit = pin_kit, kwargs...)
     al = authorship_labels === nothing ?
         _detect_authorship_labels(target_dir) : authorship_labels
     bench = benchmarks === nothing ? _detect_benchmarks(target_dir) : benchmarks
@@ -7614,7 +7567,7 @@ function scaffold(
         benchmarks = bench, downgrade_compat = dg,
         unregistered_sources = us, inputs = inputs,
         authorship_labels = al, freshen_reusable_refs = freshen_reusable_refs,
-        ref_source = ref_source
+        ref_source = ref_source, pin_kit = pin_kit
     )
 end
 
@@ -7753,10 +7706,11 @@ function update(
         downgrade_compat::Union{Nothing, Bool} = nothing,
         unregistered_sources::Union{Nothing, Bool} = nothing,
         authorship_labels::Union{Nothing, Bool} = nothing,
-        freshen_reusable_refs::Bool = false, ref_source = nothing, kwargs...
+        freshen_reusable_refs::Bool = false, ref_source = nothing,
+        pin_kit::Bool = false, kwargs...
     )
     ad = ad === nothing ? _detect_ad(target_dir) : ad
-    inputs = scaffold_inputs(target_dir; kwargs...)
+    inputs = scaffold_inputs(target_dir; pin_kit = pin_kit, kwargs...)
     al = authorship_labels === nothing ?
         _detect_authorship_labels(target_dir) : authorship_labels
     bench = benchmarks === nothing ? _detect_benchmarks(target_dir) : benchmarks
@@ -7769,7 +7723,7 @@ function update(
         benchmarks = bench, downgrade_compat = dg,
         unregistered_sources = us, inputs = inputs,
         authorship_labels = al, freshen_reusable_refs = freshen_reusable_refs,
-        ref_source = ref_source
+        ref_source = ref_source, pin_kit = pin_kit
     )
 end
 

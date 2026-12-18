@@ -74,12 +74,13 @@ Turn one off in the `readme` field of `qa_config.jl`, with a comment saying why:
 ```julia
 readme = (;
     path = joinpath(@__DIR__, "..", ".."),
-    # The Why section is a feature inventory pending a rewrite.
-    bullets = false,
+    # Opt in to the prose and Why-section bullet checks.
+    prose = true,
+    bullets = true,
 )
 ```
 
-The flags are `placeholders`, `prose` and `bullets`, and each defaults to `true`.
+The flags are `placeholders` (default `true`), `prose` (default `false`) and `bullets` (default `false`).
 A new README fails the placeholders check until you fill in its placeholder text.
 
 - [`test_readme_placeholders`](@ref) fails on unfilled scaffold placeholder text.
@@ -92,7 +93,7 @@ The placeholder patterns come from the seeded README skeleton, so a new scaffold
 The prose check reads prose only.
 It skips code fences, tables, inline code and link URLs.
 The seeded skeleton passes the bullets and prose checks.
-A `qa_config.jl` with no flags gets all three checks.
+A `qa_config.jl` with no flags runs `test_readme_placeholders` only; set `prose = true` or `bullets = true` to opt in to the others.
 You can also call the checks from your own tests, for example to pass a different `banned` list.
 
 :::
