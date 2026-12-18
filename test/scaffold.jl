@@ -7147,18 +7147,18 @@ end
         page = read(plots_md, String)
         @test occursin("(@id extension-plots)", page)
         @test occursin("WombatPlotsExt", page)
-        # The extension's triggers are in the docs environment, so the seeded
-        # `@autodocs` is live: the extension module exists once the build
-        # loads them. Asserted against the parsed page, not the source text:
-        # Documenter parses with the `Markdown` stdlib, which has no
-        # CommonMark HTML-block handling (the parser quirk behind #301/#304).
+        # Weakdeps are not auto-added to `docs/Project.toml`, so the seeded
+        # `@autodocs` block is inert until the author adds the triggers.
+        # Asserted against the parsed page, not the source text: Documenter
+        # parses with the `Markdown` stdlib, which has no CommonMark HTML-block
+        # handling (the parser quirk behind #301/#304).
         docs_deps = Pkg.TOML.parsefile(_dest(dir, "docs/Project.toml"))["deps"]
-        @test haskey(docs_deps, "Plots")
-        @test haskey(docs_deps, "DataFrames")
+        @test !haskey(docs_deps, "Plots")
+        @test !haskey(docs_deps, "DataFrames")
         parsed = Markdown.parse(page)
         blocks = [el for el in parsed.content if el isa Markdown.Code]
-        @test any(b -> b.language == "@autodocs", blocks)
-        @test !any(b -> b.language == "markdown", blocks)
+        @test !any(b -> startswith(b.language, "@"), blocks)
+        @test any(b -> b.language == "markdown", blocks)
         @test occursin(
             "Modules = [Base.get_extension(Wombat, " *
                 ":WombatPlotsExt)]", page
@@ -7397,7 +7397,7 @@ end
         end
     end
 
-    @testset "update seeds a missing extension page and the docs triggers" begin
+    @testset "update seeds a missing extension page inertly without mutating docs deps" begin
         mktempdir() do dir
             write(
                 joinpath(dir, "Project.toml"),
@@ -7406,10 +7406,9 @@ end
                     "authors = [\"Ada Lovelace\"]\n"
             )
             scaffold(dir)
-            # A package that adopted the kit before it seeded extension pages,
-            # then declared an extension: `update` seeds the page, adds the
-            # trigger to the docs environment (with the package's own bound),
-            # and the managed nav already links it, so nothing is unreachable.
+            # A package that adopted the kit before declaring an extension:
+            # `update` seeds the page inertly without adding weakdeps to
+            # `docs/Project.toml`, and the managed nav already links it.
             proj = joinpath(dir, "Project.toml")
             write(
                 proj,
@@ -7424,12 +7423,14 @@ end
             res = EpiAwarePackageTools.update(dir)
             plots_md = _dest(dir, "docs/src/extensions/plots.md")
             @test isfile(plots_md)
-            @test occursin("```@autodocs", read(plots_md, String))
+            page = read(plots_md, String)
+            blocks = [el for el in Markdown.parse(page).content if el isa Markdown.Code]
+            @test !any(b -> startswith(b.language, "@"), blocks)
+            @test any(b -> b.language == "markdown", blocks)
             @test !any(w -> occursin("extensions/", w), res.warnings)
             @test res.extension_pages.created == [plots_md]
             docs = Pkg.TOML.parsefile(_dest(dir, "docs/Project.toml"))
-            @test haskey(docs["deps"], "Plots")
-            @test docs["compat"]["Plots"] == "1"
+            @test !haskey(docs["deps"], "Plots")
             # A further update changes nothing, and never rewrites the page.
             write(plots_md, "# Authored\n")
             res2 = EpiAwarePackageTools.update(dir)
@@ -7439,7 +7440,7 @@ end
         end
     end
 
-    @testset "a package can keep the triggers out of its docs environment" begin
+    @testset "extension page seeds live when author already added triggers to docs" begin
         mktempdir() do dir
             write(
                 joinpath(dir, "Project.toml"),
@@ -7452,30 +7453,21 @@ end
                     "WombatPlotsExt = \"Plots\"\n"
             )
             scaffold(dir)
-            cfg = _dest(dir, "docs/docs_config.jl")
-            write(
-                cfg,
-                read(cfg, String) *
-                    "\nconst EXTENSION_TRIGGERS_IN_DOCS = false\n"
-            )
             rm(_dest(dir, "docs/src/extensions/plots.md"))
             docs_toml = _dest(dir, "docs/Project.toml")
             write(
                 docs_toml,
                 replace(
                     read(docs_toml, String),
-                    r"(?m)^Plots = .*\n" => ""
+                    "[deps]\n" =>
+                        "[deps]\nPlots = \"91a5bcdd-55d7-5caf-9e0b-520d859cae80\"\n"
                 )
             )
             EpiAwarePackageTools.update(dir)
-            docs = Pkg.TOML.parsefile(docs_toml)
-            @test !haskey(docs["deps"], "Plots")
-            # Without the trigger the seeded block is inert, as before.
             page = read(_dest(dir, "docs/src/extensions/plots.md"), String)
-            content = Markdown.parse(page).content
-            blocks = [el for el in content if el isa Markdown.Code]
-            @test !any(b -> startswith(b.language, "@"), blocks)
-            @test any(b -> b.language == "markdown", blocks)
+            blocks = [el for el in Markdown.parse(page).content if el isa Markdown.Code]
+            @test any(b -> b.language == "@autodocs", blocks)
+            @test !any(b -> b.language == "markdown", blocks)
         end
     end
 end
@@ -9160,7 +9152,9 @@ end
 
     @testset "a registry lookup answers true or false without throwing" begin
         @test _kit_registered() isa Bool
-        @test (_kit_pin() === nothing) || haskey(_kit_pin(), :rev)
+        @test _kit_pin() === nothing
+        @test (_kit_pin(; pin_kit = true) === nothing) ||
+            haskey(_kit_pin(; pin_kit = true), :rev)
     end
 
     @testset "the pragma comment on a source pin is explained" begin

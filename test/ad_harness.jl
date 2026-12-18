@@ -512,6 +512,8 @@
             @test sort(vcat(parts...)) == items
             @test isempty(intersect(parts[1], parts[2]))
             @test EpiAwarePackageTools._shard_items(items, 1, 1) == items
+            empty_shard = EpiAwarePackageTools._shard_items(Float64[], 2, 2)
+            @test isempty(empty_shard) && eltype(empty_shard) == Float64
             # The runner honours the environment variable.
             full = run_selected(reg; verbose = false)
             withenv("AD_SHARD" => "1/2") do

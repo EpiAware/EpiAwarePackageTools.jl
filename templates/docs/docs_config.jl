@@ -138,12 +138,6 @@ const ORG_BRANDING = false
 # old pages in place for you to move or delete.
 const EXTENSIONS_SINGLE_PAGE = false
 
-# Whether `update` adds each extension's trigger packages to
-# `docs/Project.toml`, so the seeded extension pages can render the extension's
-# docstrings. Set `false` to keep heavy triggers out of the docs environment;
-# the seeded pages then carry an inert `@autodocs` block to switch on by hand.
-const EXTENSION_TRIGGERS_IN_DOCS = true
-
 # Regexes for URLs to skip during the (full-build) linkcheck, e.g. a page
 # published by a separate workflow that is not yet live.
 const LINKCHECK_IGNORE = Regex[]
