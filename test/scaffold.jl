@@ -516,6 +516,14 @@
                 @test !occursin("## Installation", gs)
                 @test occursin("epiawarepackagetools.epiaware.org", gs)
                 @test !occursin("{{", gs)
+                # One sentence per line, none wrapped, and no mention of
+                # GitHub Discussions, which the org does not use.
+                @test !occursin("discussion", lowercase(gs))
+                for line in split(gs, '\n')
+                    isempty(line) || startswith(line, "#") ||
+                        startswith(line, "```") || startswith(line, "using ") ||
+                        @test endswith(line, r"[.)_]")
+                end
                 # The nav opens Tutorials with the overview (#569).
                 pgs = read(_dest(dir, "docs/pages.jl"), String)
                 @test occursin("\"Overview\" => \"tutorials/index.md\"", pgs)
