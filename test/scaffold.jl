@@ -9541,3 +9541,37 @@ end
         @test !occursin(in_process, page)
     end
 end
+
+@testitem "a new push cancels older Test, AD and pre-commit runs on a PR or dev" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true)
+        # One group per workflow and ref for a pull request and for `dev`, so a
+        # new push cancels the older run. Any other run (`main`, a tag, a
+        # release, a merge queue) has a group of its own and is never cancelled.
+        group = "group: \${{ github.workflow }}-\${{ " *
+            "(github.event_name == 'pull_request' || " *
+            "github.ref == 'refs/heads/dev') && github.ref || github.run_id }}"
+        for name in ("test.yaml", "ad.yaml", "pre-commit.yaml")
+            wf = read(joinpath(dir, ".github", "workflows", name), String)
+            @test occursin(group, wf)
+            @test occursin("cancel-in-progress: true", wf)
+        end
+        # The docs workflow keeps its own cancel on every ref.
+        docs = read(
+            joinpath(dir, ".github", "workflows", "document.yaml"), String
+        )
+        @test occursin(
+            "group: \${{ github.workflow }}-\${{ github.ref }}", docs
+        )
+        @test occursin("cancel-in-progress: true", docs)
+    end
+end
