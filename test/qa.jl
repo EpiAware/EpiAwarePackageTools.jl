@@ -2362,6 +2362,46 @@ end
         @test occursin("9a2e659 (Dep@8e41530)", only(r.warnings))
         test_source_pins(root)
 
+        # Two dependencies pin the package at different revs and the
+        # environment only reaches it through them: Pkg takes one silently,
+        # so it is an error naming each rev and who pins it, and the fix.
+        mkpath(joinpath(root, "deps", "Dep2"))
+        write(
+            joinpath(root, "deps", "Dep2", "Project.toml"),
+            "name = \"Dep2\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000004\"\n" *
+                "[sources]\nEpiAwareADTools = " * pin("337ecaa") * "\n"
+        )
+        two = manifest * "\n[[deps.Dep2]]\n" *
+            "uuid = \"00000000-0000-0000-0000-000000000004\"\n" *
+            "path = \"../deps/Dep2\"\nrepo-rev = \"1234567aa\"\n"
+        write(joinpath(root, "test", "Manifest.toml"), two)
+        write(
+            joinpath(root, "test", "Project.toml"),
+            "[deps]\nDep = \"00000000-0000-0000-0000-000000000002\"\n" *
+                "Dep2 = \"00000000-0000-0000-0000-000000000004\"\n"
+        )
+        r = report(root)
+        @test length(r.problems) == 1
+        @test occursin("9a2e659 (Dep@8e41530)", only(r.problems))
+        @test occursin("337ecaa (Dep2@1234567)", only(r.problems))
+        @test occursin("re-pin the disagreeing dependencies", only(r.problems))
+        @test occursin("as a direct dependency or extra", only(r.problems))
+        @test check_flags(() -> test_source_pins(root))
+        # Pinned directly at one of the revs, it is only a warning.
+        write(
+            joinpath(root, "test", "Project.toml"),
+            "[deps]\nDep = \"00000000-0000-0000-0000-000000000002\"\n" *
+                "Dep2 = \"00000000-0000-0000-0000-000000000004\"\n" *
+                "EpiAwareADTools = \"00000000-0000-0000-0000-000000000003\"\n" *
+                "[sources]\nEpiAwareADTools = " * pin("337ecaa") * "\n"
+        )
+        r = report(root)
+        @test isempty(r.problems)
+        @test length(r.warnings) == 1
+        test_source_pins(root)
+        write(joinpath(root, "test", "Manifest.toml"), manifest)
+
         # A direct dependency of the environment that the environment does not
         # pin while a dependency does: an error naming the package and rev.
         write(

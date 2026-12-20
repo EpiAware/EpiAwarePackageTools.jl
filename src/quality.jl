@@ -2113,13 +2113,26 @@ function _source_pin_report(
                         "; pin it in [sources] of ", rel
                     )
                 )
+            elseif length(unique(first.(theirs))) > 1
+                # Pkg takes one of the pins and drops the others silently.
+                push!(
+                    problems,
+                    string(
+                        name, ": a transitive dependency of ", rel,
+                        " that dependencies pin at different revs, ", revs,
+                        "; re-pin the disagreeing dependencies to one rev, ",
+                        "or add ", name, " as a direct dependency or extra ",
+                        "and pin it in [sources] of ", rel
+                    )
+                )
             else
                 # Not a direct dependency, so Pkg would refuse a pin here.
                 push!(
                     warnings,
                     string(
                         name, ": a transitive dependency of ", rel,
-                        ", pinned by ", revs
+                        ", pinned by ", revs, ", all at one rev; consider ",
+                        "adding it as a direct dependency and pinning it"
                     )
                 )
             end
@@ -2157,10 +2170,14 @@ git sources of the `EpiAware` org in the project and in each dependency of its
   - It fails for a package that is a direct dependency or extra of the
     environment, when dependencies pin it and the environment does not. The
     message names the package and the revs they pin.
+  - It fails for a package that is only a transitive dependency of the
+    environment, when dependencies pin it at different revs, since Pkg takes
+    one silently. The message names the package, each rev and the dependency
+    that pins it.
   - It warns for a package that is only a transitive dependency of the
-    environment and that dependencies pin, since Pkg accepts no `[sources]`
-    entry for it. It also warns when the environment's own pin differs from a
-    dependency's, since upstream pins lag routinely.
+    environment and that dependencies all pin at one rev, since Pkg accepts no
+    `[sources]` entry for it. It also warns when the environment's own pin
+    differs from a dependency's, since upstream pins lag routinely.
 
 An environment with no `Manifest.toml`, and a dependency whose checkout is not
 on the machine, cannot be read. Each is logged with its environment and the

@@ -378,7 +378,8 @@ A commit of that file breaks every other clone and every CI run.
 When a dependency pins an EpiAware package by git in its `[sources]`, the environment pins it in its own `[sources]` as well.
 Enforced by the managed `test_source_pins` check, which reads the pins in each environment and in the dependencies of its `Manifest.toml`.
 It fails for a direct dependency of the environment that dependencies pin and the environment does not, and names the package and the revs.
-It warns for a transitive dependency that dependencies pin, since Pkg accepts no `[sources]` entry for it.
+It also fails for a transitive dependency that dependencies pin at different revs, since Pkg takes one silently.
+It warns for a transitive dependency that dependencies pin at one rev, since Pkg accepts no `[sources]` entry for it.
 It also warns when the environment's pin differs from a dependency's.
 An environment with no `Manifest.toml` is logged and skipped, so run the check after the environments are instantiated.
 
