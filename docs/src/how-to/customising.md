@@ -37,6 +37,7 @@ Write what the extension adds and what a reader must load to get it.
 Both `scaffold` and `update` seed a page that is missing, and never rewrite one that exists.
 They also add each extension's trigger packages to `docs/Project.toml`, with the bound the package gives them, so the seeded API block is live and the extension's docstrings render.
 To keep a heavy trigger out of the docs environment, set `const EXTENSION_TRIGGERS_IN_DOCS = false` in `docs/docs_config.jl`.
+To leave out only some triggers, for one whose `[compat]` conflicts with another docs dependency, list them in `const EXTENSION_TRIGGERS_NOT_IN_DOCS = ["Name"]`.
 The seeded block is then inert: add the trigger package to `docs/Project.toml` and replace the outer block with the one inside it.
 
 For one `docs/src/extensions.md` page with a section per extension, set `const EXTENSIONS_SINGLE_PAGE = true` in `docs/docs_config.jl`.
