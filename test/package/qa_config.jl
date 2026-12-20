@@ -45,10 +45,10 @@ const QA_CONFIG = (
     #       EpiAwarePackageTools.STANDARD_README_SECTIONS, [("Benchmarks",)]))
     # Empty `(;)` uses the standard structure in standard order.
     #
-    # `test_readme_placeholders` runs by default (switch it off deliberately,
-    # with a comment saying why, by adding `placeholders = false`).
-    # `test_readme_prose` and `test_readme_bullets` are opt-in: enable them
-    # with `prose = true` or `bullets = true` here.
+    # The README wording checks (`test_readme_placeholders`,
+    # `test_readme_prose`, `test_readme_bullets`) run by default. Switch one
+    # off deliberately, with a comment saying why, by adding
+    # `placeholders = false`, `prose = false` or `bullets = false` here.
     readme = (; path = joinpath(@__DIR__, "..", "..")),
 
     # Whether to check the managed docs/pages.jl is current with

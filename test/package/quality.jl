@@ -60,17 +60,17 @@ end
 @testitem "Quality: README wording" tags = [:quality] begin
     using EpiAwarePackageTools
     include(joinpath(@__DIR__, "qa_config.jl"))
-    # `placeholders` is on by default (`placeholders = false` disables it).
-    # `prose` and `bullets` are opt-in (`prose = true`, `bullets = true`) in
-    # the `readme` field of `qa_config.jl`.
+    # On by default. A package switches one check off deliberately with
+    # `placeholders = false`, `prose = false` or `bullets = false` in the
+    # `readme` field of `qa_config.jl`.
     cfg = if hasproperty(QA_CONFIG, :readme)
         QA_CONFIG.readme
     else
         (; path = joinpath(@__DIR__, "..", ".."))
     end
     get(cfg, :placeholders, true) && test_readme_placeholders(cfg.path)
-    get(cfg, :prose, false) && test_readme_prose(cfg.path)
-    get(cfg, :bullets, false) && test_readme_bullets(cfg.path)
+    get(cfg, :prose, true) && test_readme_prose(cfg.path)
+    get(cfg, :bullets, true) && test_readme_bullets(cfg.path)
 end
 
 @testitem "Quality: docs pages in sync" tags = [:quality] begin
@@ -143,8 +143,8 @@ end
     using EpiAwarePackageTools
     include(joinpath(@__DIR__, "qa_config.jl"))
     # `style` is an optional `QA_CONFIG` field: `(; ignore = [...])` names
-    # files, relative to the package root, to skip, and `dirs` changes the
-    # directories scanned.
+    # files, relative to the package root, to skip, and `max_width` and `dirs`
+    # change the column limit and the directories scanned.
     cfg = hasproperty(QA_CONFIG, :style) ? QA_CONFIG.style : (;)
     root = joinpath(@__DIR__, "..", "..")
     EpiAwarePackageTools.test_source_style(root; cfg...)

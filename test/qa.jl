@@ -1302,17 +1302,16 @@
                 String
             )
             @test occursin("test_readme_sections", managed)
-            # `placeholders` defaults to on; `prose` and `bullets` are opt-in.
-            @test occursin("test_readme_placeholders", managed)
-            @test occursin("get(cfg, :placeholders, true)", managed)
-            @test occursin("placeholders = false", config)
             for (check, flag) in (
+                    ("test_readme_placeholders", "placeholders"),
                     ("test_readme_prose", "prose"),
                     ("test_readme_bullets", "bullets"),
                 )
+                # Called by the managed testset, behind a package-owned flag
+                # that defaults to on, and documented in the config template.
                 @test occursin(check, managed)
-                @test occursin("get(cfg, :$flag, false)", managed)
-                @test occursin("$flag = true", config)
+                @test occursin("get(cfg, :$flag, true)", managed)
+                @test occursin("$flag = false", config)
             end
             # The flags must not reach `test_readme_sections` as keywords.
             @test occursin(":placeholders", managed)
@@ -1982,7 +1981,7 @@ end
     end
 end
 
-@testitem "test_source_style flags bare docstrings and allows @doc forms" begin
+@testitem "test_source_style flags long lines, trailing spaces, bare docstrings" begin
     using Test
     using EpiAwarePackageTools
     using EpiAwarePackageTools: _style_problems, _source_style_hits
@@ -2013,41 +2012,55 @@ end
         return ts.fails
     end
 
-    # Long lines and trailing whitespace are not enforced by test_source_style
-    # (line width is a soft target; pre-commit checks trailing whitespace).
     long = "x = " * "1 + "^20 * "1"
     @test length(long) > 80
-    @test isempty(_style_problems([long, "x = 1 ", "x = 1\t"]))
 
-    # A bare triple quote (plain or raw) opens a docstring without `@doc`.
-    @test _style_problems(["\"\"\"", "text", "\"\"\"", "f() = 1"]) ==
+    # A long code line is flagged, once, with its rule.
+    @test _style_problems([long], 80) == [(1, :line_length)]
+    @test isempty(_style_problems(["x = 1"], 80))
+    @test isempty(_style_problems([long], 200))
+
+    # Exempt: a URL, a test item or set title, and anything inside a docstring.
+    url = "# see https://example.org/" * "a"^80
+    title = "@testitem \"" * "a very long title "^6 * "\" begin"
+    set = "    @testset \"" * "a very long title "^6 * "\" begin"
+    @test isempty(_style_problems([url, title, set], 80))
+    prose = ["@doc raw\"\"\"", "    f(x)", long, "\"\"\"", "f(x) = x"]
+    @test isempty(_style_problems(prose, 80))
+
+    # Trailing space or tab, in code or in a docstring.
+    @test _style_problems(["x = 1 "], 80) == [(1, :trailing_whitespace)]
+    @test _style_problems(["x = 1\t"], 80) == [(1, :trailing_whitespace)]
+    @test _style_problems(["@doc \"\"\"", "text ", "\"\"\""], 80) ==
+        [(2, :trailing_whitespace)]
+
+    # A bare triple quote opens a docstring written without `@doc`.
+    @test _style_problems(["\"\"\"", "text", "\"\"\"", "f() = 1"], 80) ==
         [(1, :docstring_form)]
-    @test _style_problems(["raw\"\"\"", "text", "\"\"\"", "f() = 1"]) ==
-        [(1, :docstring_form)]
-    # Both `@doc """` and `@doc raw"""` are accepted.
-    @test isempty(_style_problems(["@doc \"\"\"", "text", "\"\"\"", "f() = 1"]))
-    @test isempty(
-        _style_problems(["@doc raw\"\"\"", "text", "\"\"\"", "f() = 1"])
-    )
+    @test isempty(_style_problems(["@doc \"\"\"", "text", "\"\"\""], 80))
     # A triple-quoted string that is an argument is not a docstring.
     fixture = ["write(path,", "    \"\"\"", "    text", "    \"\"\")"]
-    @test isempty(_style_problems(fixture))
+    @test isempty(_style_problems(fixture, 80))
     fixture = ["write(", "    path, \"\"\"", "text", "\"\"\")"]
-    @test isempty(_style_problems(fixture))
+    @test isempty(_style_problems(fixture, 80))
 
     mktempdir() do dir
         mkpath(joinpath(dir, "src"))
         mkpath(joinpath(dir, "docs"))
-        write(joinpath(dir, "src", "ok.jl"), "@doc \"\"\"\nhi\n\"\"\"\nx = 1\n")
-        write(joinpath(dir, "src", "bad.jl"), "\"\"\"\nhi\n\"\"\"\ny = 2\n")
-        write(joinpath(dir, "docs", "other.jl"), "\"\"\"\nhi\n\"\"\"\nz = 3\n")
+        write(joinpath(dir, "src", "ok.jl"), "x = 1\n")
+        write(joinpath(dir, "src", "bad.jl"), long * "\ny = 2 \n")
+        write(joinpath(dir, "docs", "other.jl"), long * "\n")
         hits = _source_style_hits(
-            dir; dirs = ("src", "ext"), ignore = String[]
+            dir; dirs = ("src", "ext"), max_width = 80, ignore = String[]
         )
-        @test hits == [("src/bad.jl", 1, :docstring_form)]
-        # `docs` is not scanned by default and `ignore` applies.
+        expected = [
+            ("src/bad.jl", 1, :line_length),
+            ("src/bad.jl", 2, :trailing_whitespace),
+        ]
+        @test sort(hits) == expected
+        # `docs` is not scanned by default, `ignore` and `max_width` apply.
         none = _source_style_hits(
-            dir; dirs = ("src",), ignore = ["src/bad.jl"]
+            dir; dirs = ("src",), max_width = 200, ignore = ["src/bad.jl"]
         )
         @test isempty(none)
 
@@ -2069,7 +2082,7 @@ end
             )
             hits = _source_style_hits(
                 pkg; dirs = ("src", "ext", "test", "benchmark"),
-                ignore = String[]
+                max_width = 80, ignore = String[]
             )
             @test isempty(hits)
         end

@@ -7,8 +7,8 @@ How each check works and is configured is in [Test infrastructure](@ref test-inf
 
 ## Overview page and README
 
-The README placeholder check ([`test_readme_placeholders`](@ref)) runs in the quality testset by default, and can be switched off with `placeholders = false` in the `readme` field of `qa_config.jl`.
-The prose and bullet checks ([`test_readme_prose`](@ref), [`test_readme_bullets`](@ref)) are opt-in via `prose = true` and `bullets = true`.
+The README checks ([`test_readme_placeholders`](@ref), [`test_readme_prose`](@ref), [`test_readme_bullets`](@ref)) run in the quality testset by default.
+Turn one off with `placeholders = false`, `prose = false` or `bullets = false` in the `readme` field of `qa_config.jl`.
 A new README fails the placeholders check until its placeholder text is filled in.
 
 ### 1. The "Why" section is a list of motivation bullets
@@ -296,27 +296,30 @@ Document the required methods, typically in an `interfaces.jl`, with a conforman
 
 :::
 
-### 23. Lines aim for 80 columns and carry no trailing whitespace
+### 23. Lines stay within 80 columns and carry no trailing whitespace
 
-Prefer under about 80 columns for new code and comments, wrapping at natural points.
-This is a soft target, never overrides Runic, and is not enforced by CI; do not rewrap existing code solely to satisfy it.
-Leave no space at the end of a line, which pre-commit enforces.
+Wrap code and comments at 80 columns.
+Leave no space at the end of a line.
+Runic does not wrap long lines, so the managed `test_source_style` check does.
+It exempts a line inside a docstring or other triple-quoted string (prose is one sentence per line), a line with a URL, and a `@testitem` or `@testset` title.
+Set `style = (; ignore = [...], max_width = 80)` in `qa_config.jl` to skip files or change the limit.
 
 ::: details Why
 
-A narrow column keeps diffs and side-by-side review readable without creating noisy formatting churn.
+A narrow column keeps diffs and side-by-side review readable.
 Trailing whitespace is noise in every later diff.
 
 :::
 
-### 24. Docstrings are written with `@doc`
+### 24. Docstrings are written as `@doc raw"""`
 
-Write each docstring with the `@doc` macro, using either `@doc """` or `@doc raw"""` (prefer `raw` when avoiding `$` or `\` escapes).
-Enforced by `test_source_style`, which flags a docstring opened by a bare triple quote (`"""` or `raw"""`).
+Write each docstring as `@doc raw"""`, or as `@doc """` where it interpolates with `$`.
+Enforced by `test_source_style`, which flags a docstring opened by a bare triple quote.
 
 ::: details Why
 
-Using the explicit `@doc` macro avoids bare-string ambiguity across files, while allowing either `@doc """` or `@doc raw"""` as appropriate.
+A raw string needs no escaping of `$` or `\` in examples and equations.
+One form across the package means a reader never has to check which escapes apply.
 
 :::
 
