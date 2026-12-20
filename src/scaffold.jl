@@ -1367,8 +1367,9 @@ into a template:
     to `nothing`, in which case any DOI badge already committed to the README is
     recovered and preserved. Passing either supplies or overrides it.
   - `docs_timeout` — an optional docs-build job timeout in minutes for the
-    managed `document.yaml` caller. Default `nothing`, which renders no `with:`
-    block so the reusable's own default (45 min) applies. A package-owned
+    managed `document.yaml` caller. Default `nothing`, which renders 90 minutes,
+    since the reusable's own 45 is too short once the AD comparison page
+    measures each backend in its own process. A package-owned
     `with:` block hand-added to `document.yaml` survives a resync (see
     `_preserve_caller_with_inputs`).
   - `ad_timeout` — an optional per-backend job timeout in minutes for the
@@ -4858,9 +4859,9 @@ function _docs_url(repo::AbstractString, sub)
 end
 
 # The optional `with: timeout_minutes:` override on the managed `document.yaml`
-# caller. Empty by default, so the reusable applies its own 45 min. A
-# package can equally hand-add the block, which `_preserve_caller_with_inputs`
-# keeps across `update()`.
+# caller. Defaults to `_DOCS_TIMEOUT_DEFAULT`. A package can set another value
+# or hand-edit the block, which `_preserve_caller_with_inputs` keeps across
+# `update()`.
 # Whether the documentation caller passes `split_deploy: true`. A new package
 # gets it. An existing caller gets it only when pinned at the kit's seed ref,
 # because an older pinned reusable does not declare the input and would
@@ -4873,6 +4874,12 @@ function _docs_split_deploy(target_dir::AbstractString)
     return String(something(m.captures[3])) == _seed_ref("documentation.yml")
 end
 
+# The docs job timeout in minutes when a package sets none. The reusable's own
+# 45 is too short for a package whose AD comparison page measures each backend
+# in a process of its own (one build needed about 46), so the caller passes
+# more.
+const _DOCS_TIMEOUT_DEFAULT = 90
+
 function _docs_timeout_with(
         docs_timeout::Union{Nothing, Integer}; split_deploy::Bool = false
     )
@@ -4880,7 +4887,10 @@ function _docs_timeout_with(
     # build never interrupts a gh-pages push.
     split = split_deploy ? "      split_deploy: true\n" : ""
     head = "    with:\n" * split
-    docs_timeout === nothing && return isempty(split) ? "" : head
+    docs_timeout === nothing && !split_deploy && return ""
+    docs_timeout === nothing && return string(
+        head, "      timeout_minutes: ", _DOCS_TIMEOUT_DEFAULT, "\n"
+    )
     docs_timeout > 0 || error(
         "docs_timeout must be a positive integer (minutes), got " *
             repr(docs_timeout)
@@ -5613,13 +5623,16 @@ const _MIRRORED_ENVS = (
 )
 
 # An environment outside the root workspace does not read the root
-# `[sources]`. A dependency the package pins by git is then unregistered there
-# and cannot resolve, and Pkg reaches that pin only through the package, which
-# `test_source_pins` reports. Each such pin is copied into the environment's
-# `Project.toml`, with the `[deps]` entry Pkg requires of a source and the
-# package's own compat bound. Only an environment that depends on the package
-# is changed, and existing entries are kept. The kit's own pin is managed
-# separately. Returns the relative paths rewritten.
+# `[sources]`. A dependency the package pins by git is then unregistered there.
+# For `docs`, each such pin is copied into `docs/Project.toml`, with the
+# `[deps]` entry Pkg requires of a source and the package's own compat bound,
+# so the docs build resolves. For the other environments a pin is copied only
+# for a package the environment already lists in `[deps]` or `[extras]`, which
+# is exactly where `test_source_pins` asks for it: a package that is only a
+# transitive dependency there takes the package's own pin and needs none. Only
+# an environment that depends on the package is changed, and existing entries
+# are kept. The kit's own pin is managed separately. Returns the relative
+# paths rewritten.
 function _mirror_env_sources!(target_dir::AbstractString, rel::AbstractString)
     root = joinpath(target_dir, "Project.toml")
     isfile(root) || return String[]
@@ -5632,6 +5645,7 @@ function _mirror_env_sources!(target_dir::AbstractString, rel::AbstractString)
     root_sources = get(root_toml, "sources", Dict{String, Any}())
     root_deps = get(root_toml, "deps", Dict{String, Any}())
     root_compat = get(root_toml, "compat", Dict{String, Any}())
+    add_deps = rel == "docs/Project.toml"
     edited = _edit_project!(_dest_path(target_dir, rel)) do project
         haskey(get(project, "deps", Dict{String, Any}()), own) || return nothing
         for name in sort!(collect(keys(root_sources)))
@@ -5641,7 +5655,10 @@ function _mirror_env_sources!(target_dir::AbstractString, rel::AbstractString)
             haskey(get(project, "sources", Dict{String, Any}()), name) &&
                 continue
             haskey(root_deps, name) || continue
-            get!(_table!(project, "deps"), name, root_deps[name])
+            direct = haskey(get(project, "deps", Dict{String, Any}()), name) ||
+                haskey(get(project, "extras", Dict{String, Any}()), name)
+            (add_deps || direct) || continue
+            add_deps && get!(_table!(project, "deps"), name, root_deps[name])
             _table!(project, "sources")[name] = copy(spec)
             haskey(root_compat, name) || continue
             get!(_table!(project, "compat"), name, root_compat[name])

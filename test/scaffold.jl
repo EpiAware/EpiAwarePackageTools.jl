@@ -4670,17 +4670,19 @@
 
         @testset "docs_timeout sets the Documenter build timeout (#154)" begin
             using EpiAwarePackageTools: _docs_timeout_with
-            # No timeout -> no key (the reusable's own default applies).
+            # No timeout and no split deploy -> nothing to render.
             @test _docs_timeout_with(nothing) == ""
+            # The kit default outlasts the reusable's 45 min.
             @test _docs_timeout_with(nothing; split_deploy = true) ==
-                "    with:\n      split_deploy: true\n"
+                "    with:\n      split_deploy: true\n" *
+                "      timeout_minutes: 90\n"
             @test occursin("timeout_minutes: 90", _docs_timeout_with(90))
             @test_throws ErrorException _docs_timeout_with(0)
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")
-                scaffold(dir)  # default: no explicit timeout
+                scaffold(dir)  # default: the kit's 90 minutes
                 doc = _dest(dir, ".github/workflows/document.yaml")
-                @test !occursin("timeout_minutes", read(doc, String))
+                @test occursin("timeout_minutes: 90", read(doc, String))
                 # Setting docs_timeout renders the with: block on the caller.
                 scaffold(dir; force = true, docs_timeout = 120)
                 txt = read(doc, String)
@@ -9426,19 +9428,37 @@ end
         )
         parse_env(rel) = Pkg.TOML.parsefile(joinpath(dir, split(rel, '/')...))
         update(dir; ad = true, benchmarks = true)
-        # Each environment that depends on the package pins what the package
-        # pins, at the same rev, so the pin is no longer reached only through
-        # the package.
-        for rel in (
-                "docs/Project.toml", "test/jet/Project.toml",
-                "test/ad/Project.toml", "benchmark/Project.toml",
-            )
+        # The docs environment cannot resolve an unregistered package, so it
+        # takes the pin, its `[deps]` entry and the compat bound.
+        docs = parse_env("docs/Project.toml")
+        @test docs["deps"]["Sibling"] == sibling
+        @test docs["sources"]["Sibling"] ==
+            Dict("url" => "https://example.org/Sibling.jl", "rev" => "abc123")
+        @test docs["compat"]["Sibling"] == "0.3"
+        # The other environments reach the package through its own pin, so a
+        # package they load only transitively needs none and gets none.
+        others = (
+            "test/jet/Project.toml", "test/ad/Project.toml",
+            "benchmark/Project.toml",
+        )
+        for rel in others
             env = parse_env(rel)
-            @test env["deps"]["Sibling"] == sibling
-            @test env["sources"]["Sibling"] ==
-                Dict("url" => "https://example.org/Sibling.jl", "rev" => "abc123")
-            @test env["compat"]["Sibling"] == "0.3"
+            @test !haskey(get(env, "deps", Dict()), "Sibling")
+            @test !haskey(get(env, "sources", Dict()), "Sibling")
         end
+        # An environment that lists the package directly needs the pin, so
+        # `update` writes it there, at the same rev.
+        ad_toml = joinpath(dir, "test", "ad", "Project.toml")
+        write(
+            ad_toml,
+            read(ad_toml, String) *
+                "\n[extras]\nSibling = \"" * sibling * "\"\n"
+        )
+        update(dir; ad = true, benchmarks = true)
+        ad = parse_env("test/ad/Project.toml")
+        @test ad["sources"]["Sibling"] ==
+            Dict("url" => "https://example.org/Sibling.jl", "rev" => "abc123")
+        @test haskey(ad["extras"], "Sibling")
         # The test environment is a workspace member and reads the root pin.
         @test !haskey(
             get(parse_env("test/Project.toml"), "sources", Dict()), "Sibling"
