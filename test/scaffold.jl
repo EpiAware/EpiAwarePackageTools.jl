@@ -8357,7 +8357,7 @@ end
     @test "ReverseDiff (compiled)" in listed
 end
 
-@testitem "ad.yaml pins the Enzyme reverse backends to Julia 1.12 (#640)" begin
+@testitem "ad.yaml runs every backend in one job on the default Julia" begin
     using Test
     using EpiAwarePackageTools
     using EpiAwarePackageTools: update
@@ -8374,61 +8374,27 @@ end
         scaffold(dir; ad = true)
         ad = read(ad_path, String)
         jobs = split(ad, "\njobs:\n")[2]
-        main, pinned = split(jobs, "  ad-enzyme-reverse:\n")
-        # The main job keeps every other backend on the current release.
-        @test !occursin("\"tag\":\"enzyme_reverse\"", main)
-        @test occursin("enzyme_forward", main)
-        @test !occursin("julia-version", main)
-        # The pinned job carries only the reverse backends, on 1.12.
-        @test occursin("\"tag\":\"enzyme_reverse\"", pinned)
-        @test !occursin("mooncake", pinned)
-        @test occursin("julia-version: '1.12'", pinned)
-        @test endswith(ad, "}}\n")
-        # A resync keeps one block per job, so the pin never reaches `ad`.
+        # One job, with the Enzyme reverse backends beside the others and no
+        # Julia version of its own.
+        @test occursin("\"tag\":\"enzyme_reverse\"", jobs)
+        @test occursin("\"tag\":\"enzyme_forward\"", jobs)
+        @test !occursin("ad-enzyme-reverse:", jobs)
+        @test !occursin("julia-version", jobs)
+        @test count("    uses:", jobs) == 1
+        # A resync changes nothing, and a package-owned input stays.
         update(dir)
         @test read(ad_path, String) == ad
         update(dir; ad_timeout = 90)
-        main, pinned = split(
-            split(read(ad_path, String), "\njobs:\n")[2],
-            "  ad-enzyme-reverse:\n"
-        )
-        @test occursin("timeout_minutes: 90", main)
-        @test occursin("timeout_minutes: 90", pinned)
-        @test !occursin("julia-version", main)
-        # A single-job `ad.yaml` committed before the pinned job existed: the
-        # package's own inputs reach the new job, the Julia pin stays.
-        old = replace(
-            read(ad_path, String),
-            r"\n\n  # Enzyme reverse .*\z"s => "\n"
-        )
-        # As an older sync wrote it, the reverse backend sits in `ad`.
-        old = replace(
-            old,
-            "\"flag\":\"ad-mooncake-forward\"}]'" =>
-                "\"flag\":\"ad-mooncake-forward\"}," *
-                "{\"name\":\"Enzyme reverse\"," *
-                "\"tag\":\"enzyme_reverse\",\"flag\":\"ad-enzyme-reverse\"}]'"
-        )
-        extra = "      test_project: test/ad2\n" *
-            "      julia_versions: '[\"lts\"]'\n"
-        old = replace(old, "    secrets:" => extra * "    secrets:"; count = 1)
+        @test occursin("timeout_minutes: 90", read(ad_path, String))
+        # An `ad.yaml` written when Enzyme reverse had a job of its own is
+        # rendered back to the single job.
+        old = ad * "\n  ad-enzyme-reverse:\n" *
+            "    uses: EpiAware/.github/.github/workflows/ad.yml@abc\n" *
+            "    with:\n      julia-version: '1.12'\n"
         write(ad_path, old)
-        update(dir)
-        main, pinned = split(
-            split(read(ad_path, String), "\njobs:\n")[2],
-            "  ad-enzyme-reverse:\n"
-        )
-        @test occursin("test_project: test/ad2", main)
-        @test occursin("test_project: test/ad2", pinned)
-        @test occursin("julia_versions", main)
-        @test !occursin("julia_versions", pinned)
-        @test occursin("julia-version: '1.12'", pinned)
-        # Without a reverse backend there is no second job.
-        scaffold(
-            dir; force = true, ad = true,
-            ad_backends = ["forwarddiff", "enzyme_forward"]
-        )
-        @test !occursin("ad-enzyme-reverse", read(ad_path, String))
+        update(dir; ad_timeout = 90)
+        @test !occursin("ad-enzyme-reverse:", read(ad_path, String))
+        @test !occursin("julia-version", read(ad_path, String))
     end
 end
 
