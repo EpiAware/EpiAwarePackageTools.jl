@@ -9686,3 +9686,79 @@ end
         @test !isfile(joinpath(assets, "logo-dark.svg"))
     end
 end
+
+@testitem "update moves a sub-environment pin to the root's re-pinned rev" begin
+    using Test
+    using Pkg
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    sibling = "22222222-2222-2222-2222-222222222222"
+    other = "33333333-3333-3333-3333-333333333333"
+    url = "https://example.org/Sibling.jl"
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true, benchmarks = true)
+        root = joinpath(dir, "Project.toml")
+        base = read(root, String)
+        function pin_root(rev)
+            return write(
+                root,
+                base * string(
+                    "\n[deps]\nSibling = \"", sibling, "\"\n",
+                    "Other = \"", other, "\"\n",
+                    "\n[sources]\n",
+                    "Sibling = {url = \"", url, "\", rev = \"", rev, "\"}\n",
+                    "Other = {url = \"https://example.org/Other.jl\", ",
+                    "rev = \"root1\"}\n",
+                    "\n[compat]\nSibling = \"0.3\"\n"
+                )
+            )
+        end
+        sources(rel) = get(
+            Pkg.TOML.parsefile(joinpath(dir, split(rel, '/')...)),
+            "sources", Dict()
+        )
+        envs = (
+            "docs/Project.toml", "test/jet/Project.toml",
+            "test/ad/Project.toml", "benchmark/Project.toml",
+        )
+        pin_root("old111")
+        update(dir; ad = true, benchmarks = true)
+        for rel in envs
+            @test sources(rel)["Sibling"]["rev"] == "old111"
+        end
+        # Give one environment a fork and another a path of its own.
+        fork = Dict("url" => "https://example.org/Fork.jl", "rev" => "fork1")
+        edit(rel, name, spec) = begin
+            file = joinpath(dir, split(rel, '/')...)
+            proj = Pkg.TOML.parsefile(file)
+            proj["sources"][name] = spec
+            open(io -> Pkg.TOML.print(io, proj), file, "w")
+        end
+        edit("test/ad/Project.toml", "Sibling", fork)
+        edit("benchmark/Project.toml", "Sibling", Dict("path" => "../Sib"))
+        # Re-pin the root: entries with the root's url follow it.
+        pin_root("new222")
+        update(dir; ad = true, benchmarks = true)
+        for rel in ("docs/Project.toml", "test/jet/Project.toml")
+            @test sources(rel)["Sibling"] ==
+                Dict("url" => url, "rev" => "new222")
+            @test sources(rel)["Other"]["rev"] == "root1"
+        end
+        # A different url or a path belongs to the environment.
+        @test sources("test/ad/Project.toml")["Sibling"] == fork
+        @test sources("benchmark/Project.toml")["Sibling"] ==
+            Dict("path" => "../Sib")
+        # A second sync changes nothing.
+        before = read(joinpath(dir, "docs", "Project.toml"), String)
+        res = update(dir; ad = true, benchmarks = true)
+        @test !("docs/Project.toml" in res.updated)
+        @test read(joinpath(dir, "docs", "Project.toml"), String) == before
+    end
+end
