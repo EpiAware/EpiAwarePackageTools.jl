@@ -3436,6 +3436,45 @@ function _uniquify_slugs(pages::Vector{ExtensionPage})
     return out
 end
 
+# The first paragraph of an extension module's docstring, one sentence per
+# line, or `""` when the module has none. Read as text: the page is seeded
+# without loading the package or its extension. The docstring sits before
+# `module Name`, in `ext/Name.jl` or `ext/Name/Name.jl`.
+function _extension_scope(target_dir::AbstractString, name::AbstractString)
+    candidates = (
+        joinpath(target_dir, "ext", string(name, ".jl")),
+        joinpath(target_dir, "ext", name, string(name, ".jl")),
+    )
+    for file in candidates
+        isfile(file) || continue
+        text = read(file, String)
+        rx = Regex(
+            "\"\"\"(.*?)\"\"\"\\s*\\n\\s*module\\s+" * name * "\\b", "s"
+        )
+        m = match(rx, text)
+        m === nothing && return ""
+        body = m.captures[1]
+        body === nothing && return ""
+        lines = split(String(body), '\n')
+        # A leading indented signature line is not prose.
+        while !isempty(lines) && (
+                isempty(strip(lines[1])) ||
+                    startswith(lines[1], "    ")
+            )
+            popfirst!(lines)
+        end
+        para = String[]
+        for line in lines
+            isempty(strip(line)) && break
+            startswith(strip(line), "#") && break
+            push!(para, String(strip(line)))
+        end
+        isempty(para) && return ""
+        return join(_sentences(join(para, " ")), "\n")
+    end
+    return ""
+end
+
 # The seeded page for one extension. Package-owned: it carries scope prose the
 # authors write, so the kit seeds a stub and never returns to it.
 #
@@ -3448,7 +3487,8 @@ end
 # which has no HTML-block handling, so a fence inside `<!-- -->` is still live
 # (Documenter's `Markdown` quirk).
 function _render_extension_page(
-        page::ExtensionPage, package::AbstractString; live::Bool = false
+        page::ExtensionPage, package::AbstractString; live::Bool = false,
+        scope::AbstractString = ""
     )
     return string(
         "# [", page.title, " extension](@id extension-", page.slug, ")\n",
@@ -3456,11 +3496,7 @@ function _render_extension_page(
         "`", page.name, "` is loaded automatically when ", page.title,
         " is available alongside ", package, ".\n",
         "\n",
-        "## Scope\n",
-        "\n",
-        "Describe what this extension adds, and what a reader needs to load ",
-        "to get it.\n",
-        "\n",
+        isempty(scope) ? "" : string("## Scope\n\n", scope, "\n\n"),
         "## Public API\n",
         "\n",
         _public_api_block(page, package, live)
@@ -3517,7 +3553,7 @@ _extensions_single_page(cfg) =
 # same inert `@autodocs` fence as the per-extension pages.
 function _render_extensions_page(
         pages::Vector{ExtensionPage}, package::AbstractString;
-        live::Set{String} = Set{String}()
+        live::Set{String} = Set{String}(), scopes = Dict{String, String}()
     )
     io = IOBuffer()
     print(
@@ -3530,7 +3566,10 @@ function _render_extensions_page(
             io, "\n## ", page.title, "\n\n",
             "`", page.name, "` is loaded when ", page.title,
             " is available.\n\n",
-            "Describe what this extension adds.\n\n",
+            (
+                isempty(get(scopes, page.name, "")) ? "" :
+                    string(scopes[page.name], "\n\n")
+            ),
             _public_api_block(page, package, page.name in live)
         )
     end
@@ -3561,7 +3600,11 @@ function _apply_extension_pages(
             write(
                 dest,
                 _render_extensions_page(
-                    pages, String(pkg); live = _extensions_in_docs(target_dir)
+                    pages, String(pkg); live = _extensions_in_docs(target_dir),
+                    scopes = Dict(
+                        p.name => _extension_scope(target_dir, p.name)
+                            for p in pages
+                    )
                 )
             )
             push!(created, dest)
@@ -3582,7 +3625,10 @@ function _apply_extension_pages(
         _make_writable(dest)
         write(
             dest,
-            _render_extension_page(page, String(pkg); live = page.name in live)
+            _render_extension_page(
+                page, String(pkg); live = page.name in live,
+                scope = _extension_scope(target_dir, page.name)
+            )
         )
         push!(created, dest)
     end

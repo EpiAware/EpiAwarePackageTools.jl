@@ -9259,3 +9259,49 @@ end
         end
     end
 end
+
+@testitem "extension pages take their scope from the module docstring" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: _extension_scope
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\nversion = \"0.1.0\"\n\n" *
+                "[weakdeps]\n" *
+                "Plots = \"91a5bcdd-55d7-5caf-9e0b-520d859cae80\"\n" *
+                "Tables = \"bd369af6-aec1-5ad0-b16a-f7cc5008161c\"\n\n" *
+                "[extensions]\n" *
+                "WombatPlotsExt = \"Plots\"\n" *
+                "WombatTablesExt = \"Tables\"\n"
+        )
+        mkpath(joinpath(dir, "ext", "WombatTablesExt"))
+        write(
+            joinpath(dir, "ext", "WombatPlotsExt.jl"),
+            "\"\"\"\n    WombatPlotsExt\n\nPlot recipes for a wombat. " *
+                "They draw the burrow.\n\n# Details\n\nmore\n\"\"\"\n" *
+                "module WombatPlotsExt\nend\n"
+        )
+        write(
+            joinpath(dir, "ext", "WombatTablesExt", "WombatTablesExt.jl"),
+            "module WombatTablesExt\nend\n"
+        )
+        @test _extension_scope(dir, "WombatPlotsExt") ==
+            "Plot recipes for a wombat.\nThey draw the burrow."
+        @test _extension_scope(dir, "WombatTablesExt") == ""
+        @test _extension_scope(dir, "WombatMissingExt") == ""
+
+        scaffold(dir)
+        pages = joinpath(dir, "docs", "src", "extensions")
+        plots = read(joinpath(pages, "plots.md"), String)
+        @test occursin("## Scope\n\nPlot recipes for a wombat.\nThey", plots)
+        tables = read(joinpath(pages, "tables.md"), String)
+        # No docstring: no placeholder section to fill by hand.
+        @test !occursin("## Scope", tables)
+        @test !occursin("Describe what", tables)
+        @test occursin("## Public API", tables)
+    end
+end
