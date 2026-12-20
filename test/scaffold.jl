@@ -7424,7 +7424,10 @@ end
             plots_md = _dest(dir, "docs/src/extensions/plots.md")
             @test isfile(plots_md)
             page = read(plots_md, String)
-            blocks = [el for el in Markdown.parse(page).content if el isa Markdown.Code]
+            blocks = [
+                el for el in Markdown.parse(page).content
+                    if el isa Markdown.Code
+            ]
             @test !any(b -> startswith(b.language, "@"), blocks)
             @test any(b -> b.language == "markdown", blocks)
             @test !any(w -> occursin("extensions/", w), res.warnings)
@@ -7460,12 +7463,16 @@ end
                 replace(
                     read(docs_toml, String),
                     "[deps]\n" =>
-                        "[deps]\nPlots = \"91a5bcdd-55d7-5caf-9e0b-520d859cae80\"\n"
+                        "[deps]\nPlots = " *
+                        "\"91a5bcdd-55d7-5caf-9e0b-520d859cae80\"\n"
                 )
             )
             EpiAwarePackageTools.update(dir)
             page = read(_dest(dir, "docs/src/extensions/plots.md"), String)
-            blocks = [el for el in Markdown.parse(page).content if el isa Markdown.Code]
+            blocks = [
+                el for el in Markdown.parse(page).content
+                    if el isa Markdown.Code
+            ]
             @test any(b -> b.language == "@autodocs", blocks)
             @test !any(b -> b.language == "markdown", blocks)
         end
