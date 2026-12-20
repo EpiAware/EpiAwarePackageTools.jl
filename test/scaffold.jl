@@ -9485,3 +9485,26 @@ end
         @test haskey(docs["deps"], "Tables")
     end
 end
+
+@testitem "local AD tasks run with code coverage on, with an opt-out" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true)
+        taskfile = read(joinpath(dir, "Taskfile.yml"), String)
+        # Both local entry points pass the CI flag, and `COVERAGE` overrides it.
+        flag = "--code-coverage={{.COVERAGE | default \"@.\"}} " *
+            "test/ad/runtests.jl"
+        @test count(flag, taskfile) == 2
+        @test occursin("COVERAGE=none task test-ad", taskfile)
+        # The one-off coverage task uses the same flag.
+        @test occursin("--code-coverage=@. test/ad/runtests.jl", taskfile)
+    end
+end
