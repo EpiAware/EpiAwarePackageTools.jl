@@ -1011,7 +1011,10 @@ end
 # replaced by a space rather than deleted, so two words either side of it do not
 # run together into one.
 function _scrub_markup(line::AbstractString)
-    text = replace(line, r"`[^`]*`" => " ")
+    # A capitalised placeholder, not a space: a sentence that starts with a code
+    # span (`F` holds ...) must still read as a new sentence after the previous
+    # one's full stop.
+    text = replace(line, r"`[^`]*`" => " Code ")
     text = replace(text, r"!\[[^\]]*\]\([^)]*\)" => " ")
     text = replace(text, r"\[([^\]]*)\]\([^)]*\)" => s"\1")
     text = replace(text, r"<[^>]*>" => " ")
@@ -1175,7 +1178,6 @@ function _multi_sentence_lines(lines)
     return hits
 end
 
-
 @doc raw"""
     test_readme_prose(path; banned = BANNED_README_WORDS,
         max_sentence_words = 40)
@@ -1192,8 +1194,8 @@ it.
 
 Sentence length is measured in words over the prose lines of a block (a run of
 lines a wrapped sentence can span), so a sentence split across three source
-lines is measured once, whole. A line holding more than one sentence also
-fails: write one sentence per line.
+lines is measured once, whole.
+A line holding more than one sentence also fails: write one sentence per line.
 
 # Keyword Arguments
   - `banned`: the words and phrases to reject; default

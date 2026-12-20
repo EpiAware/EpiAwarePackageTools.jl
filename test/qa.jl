@@ -2255,6 +2255,19 @@ end
         )
         @test check_flags(() -> test_docs_prose(dir))
 
+        # A sentence that starts with a code span is a new sentence, so two
+        # short sentences on two lines are not read as one long one.
+        first = join(fill("word", 25), " ") * "."
+        second = "`F` " * join(fill("word", 25), " ") * "."
+        write(
+            joinpath(src, "span.md"), "# Page\n\n$first\n$second\n"
+        )
+        test_docs_prose(dir)
+        # Two sentences on one line still fail when the second starts so.
+        write(joinpath(src, "span.md"), "# Page\n\nIt runs. `F` is small.\n")
+        @test check_flags(() -> test_docs_prose(dir))
+        rm(joinpath(src, "span.md"))
+
         # A git-ignored page, such as the generated index, is skipped.
         rm(joinpath(src, "tutorials", "t.jl"))
         write(joinpath(dir, ".gitignore"), "docs/src/index.md\n")

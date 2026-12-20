@@ -7340,8 +7340,9 @@ is where Pkg writes and reads that environment's dependencies and
 `<subdir>/Manifest.toml` plays no part in it. Base's code loading falls back
 to `<subdir>/Manifest.toml` only when the root `Manifest.toml` is absent, so
 the shared root manifest is the oracle wherever one exists. This is the
-managed shape `_apply_workspace` writes, sharing one resolve with `test`. Earlier Julia versions have no
-`[workspace]` support and always read `<subdir>/Manifest.toml`.
+managed shape `_apply_workspace` writes, sharing one resolve with `test`.
+Earlier Julia versions have no `[workspace]` support and always read
+`<subdir>/Manifest.toml`.
 """
 function _workspace_manifest_path(
         target_dir::AbstractString, subdir::AbstractString;
