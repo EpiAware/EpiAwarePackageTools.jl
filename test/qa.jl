@@ -2452,6 +2452,42 @@ end
         )
         test_source_pins(root; ignore = ["EpiAwareADTools"])
 
+        # A short and a full SHA of one commit agree, so neither a warning nor
+        # an error is raised, but another commit's SHA still disagrees.
+        @test EpiAwarePackageTools._same_rev("9a2e659", "9a2e659" * "0"^33)
+        @test EpiAwarePackageTools._same_rev("9A2E659", "9a2e659c1")
+        @test !EpiAwarePackageTools._same_rev("9a2e659", "337ecaa")
+        @test !EpiAwarePackageTools._same_rev("main", "main2")
+        @test !EpiAwarePackageTools._same_rev("abc123", "abc12345")
+        write(
+            joinpath(root, "deps", "Dep", "Project.toml"),
+            "name = \"Dep\"\n[sources]\nEpiAwareADTools = " *
+                pin("9a2e659" * "0"^33) * "\n"
+        )
+        write(
+            joinpath(root, "test", "Project.toml"),
+            "[deps]\nDep = \"00000000-0000-0000-0000-000000000002\"\n" *
+                "EpiAwareADTools = \"00000000-0000-0000-0000-000000000003\"\n" *
+                "[sources]\nEpiAwareADTools = " * pin("9a2e659") * "\n"
+        )
+        r = report(root)
+        @test isempty(r.problems) && isempty(r.warnings)
+        # Two dependencies that pin it as short and full SHAs agree too.
+        write(
+            joinpath(root, "deps", "Dep2", "Project.toml"),
+            "name = \"Dep2\"\n[sources]\nEpiAwareADTools = " *
+                pin("9a2e659") * "\n"
+        )
+        write(joinpath(root, "test", "Manifest.toml"), two)
+        write(
+            joinpath(root, "test", "Project.toml"),
+            "[deps]\nDep = \"00000000-0000-0000-0000-000000000002\"\n" *
+                "Dep2 = \"00000000-0000-0000-0000-000000000004\"\n"
+        )
+        r = report(root)
+        @test isempty(r.problems)
+        write(joinpath(root, "test", "Manifest.toml"), manifest)
+
         # A source outside the org is not compared.
         write(
             joinpath(root, "deps", "Dep", "Project.toml"),

@@ -1985,6 +1985,19 @@ function _org_git_pins(sources, who::AbstractString)
     return pins
 end
 
+# Whether two revs name the same commit: equal, or two hex SHAs of at least 7
+# digits where one is a prefix of the other (a short and a full SHA).
+function _same_rev(a::AbstractString, b::AbstractString)
+    a == b && return true
+    sha = r"^[0-9a-fA-F]{7,40}$"
+    (occursin(sha, a) && occursin(sha, b)) || return false
+    x, y = lowercase(a), lowercase(b)
+    return startswith(x, y) || startswith(y, x)
+end
+
+# Whether the revs in `revs` are not all the same commit.
+_revs_disagree(revs) = any(r -> !_same_rev(first(revs), r), revs)
+
 # The project directory of one `Manifest.toml` entry: its `path`, or the Pkg
 # checkout of its tree, or `nothing` when that is not on this machine.
 function _manifest_entry_dir(
@@ -2113,7 +2126,7 @@ function _source_pin_report(
                         "; pin it in [sources] of ", rel
                     )
                 )
-            elseif length(unique(first.(theirs))) > 1
+            elseif _revs_disagree(first.(theirs))
                 # Pkg takes one of the pins and drops the others silently.
                 push!(
                     problems,
@@ -2136,7 +2149,7 @@ function _source_pin_report(
                     )
                 )
             end
-        elseif any(!=(first(only(mine))), first.(theirs))
+        elseif _revs_disagree(vcat(first(only(mine)), first.(theirs)))
             pins = vcat(mine, theirs)
             push!(
                 warnings,
