@@ -9508,3 +9508,36 @@ end
         @test occursin("--code-coverage=@. test/ad/runtests.jl", taskfile)
     end
 end
+
+@testitem "the AD comparison page measures each backend in its own process" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true)
+        page = read(
+            joinpath(dir, "docs", "src", "benchmarks", "ad-comparison.jl"),
+            String
+        )
+        # One fresh process per backend, so an abort in one cannot end the
+        # build and its memory is returned between backends.
+        @test occursin("const BACKEND_WORKER = raw\"\"\"", page)
+        @test occursin("ignorestatus(cmd)", page)
+        @test occursin("Base.julia_cmd()", page)
+        # Every backend is tried, then a backend that stopped fails the build,
+        # so a real crash is never hidden.
+        @test occursin("live_failures", page)
+        @test occursin("stopped while being measured:", page)
+        @test occursin("isempty(live_failures) || error(", page)
+        # The page no longer benchmarks in its own process.
+        in_process = "DIT.benchmark_differentiation(\n" *
+            "                [entry.backend]"
+        @test !occursin(in_process, page)
+    end
+end
