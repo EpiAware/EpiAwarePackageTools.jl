@@ -4670,17 +4670,21 @@
 
         @testset "docs_timeout sets the Documenter build timeout (#154)" begin
             using EpiAwarePackageTools: _docs_timeout_with
-            # No timeout -> no key (the reusable's own default applies).
-            @test _docs_timeout_with(nothing) == ""
+            # A committed timeout is kept and the kit adds none.
+            @test _docs_timeout_with(nothing; committed = true) == ""
+            @test _docs_timeout_with(nothing) ==
+                "    with:\n      timeout_minutes: 90\n"
+            # The kit default outlasts the reusable's 45 min.
             @test _docs_timeout_with(nothing; split_deploy = true) ==
-                "    with:\n      split_deploy: true\n"
+                "    with:\n      split_deploy: true\n" *
+                "      timeout_minutes: 90\n"
             @test occursin("timeout_minutes: 90", _docs_timeout_with(90))
             @test_throws ErrorException _docs_timeout_with(0)
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")
-                scaffold(dir)  # default: no explicit timeout
+                scaffold(dir)  # default: the kit's 90 minutes
                 doc = _dest(dir, ".github/workflows/document.yaml")
-                @test !occursin("timeout_minutes", read(doc, String))
+                @test occursin("timeout_minutes: 90", read(doc, String))
                 # Setting docs_timeout renders the with: block on the caller.
                 scaffold(dir; force = true, docs_timeout = 120)
                 txt = read(doc, String)

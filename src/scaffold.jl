@@ -1367,8 +1367,9 @@ into a template:
     to `nothing`, in which case any DOI badge already committed to the README is
     recovered and preserved. Passing either supplies or overrides it.
   - `docs_timeout` — an optional docs-build job timeout in minutes for the
-    managed `document.yaml` caller. Default `nothing`, which renders no `with:`
-    block so the reusable's own default (45 min) applies. A package-owned
+    managed `document.yaml` caller. Default `nothing`, which renders 90 minutes,
+    since the reusable's own 45 is too short once the AD comparison page
+    measures each backend in its own process. A package-owned
     `with:` block hand-added to `document.yaml` survives a resync (see
     `_preserve_caller_with_inputs`).
   - `ad_timeout` — an optional per-backend job timeout in minutes for the
@@ -1579,7 +1580,8 @@ function scaffold_inputs(
         REVIEWER = owner.reviewer, YEAR = string(yr), LICENSE = license,
         DOCS_DEPLOY_URL = docs_deploy_url, DOCS_URL = docs_url,
         DOCS_TIMEOUT_WITH = _docs_timeout_with(
-            docs_timeout; split_deploy = _docs_split_deploy(target_dir)
+            docs_timeout; split_deploy = _docs_split_deploy(target_dir),
+            committed = _docs_timeout_committed(target_dir)
         ),
         AD_TIMEOUT_LINE = _ad_timeout_line(ad_timeout),
         DOWNGRADE_TIMEOUT_LINE = _downgrade_timeout_line(downgrade_timeout),
@@ -4858,9 +4860,9 @@ function _docs_url(repo::AbstractString, sub)
 end
 
 # The optional `with: timeout_minutes:` override on the managed `document.yaml`
-# caller. Empty by default, so the reusable applies its own 45 min. A
-# package can equally hand-add the block, which `_preserve_caller_with_inputs`
-# keeps across `update()`.
+# caller. Defaults to `_DOCS_TIMEOUT_DEFAULT`. A package can set another value
+# or hand-edit the block, which `_preserve_caller_with_inputs` keeps across
+# `update()`.
 # Whether the documentation caller passes `split_deploy: true`. A new package
 # gets it. An existing caller gets it only when pinned at the kit's seed ref,
 # because an older pinned reusable does not declare the input and would
@@ -4873,14 +4875,32 @@ function _docs_split_deploy(target_dir::AbstractString)
     return String(something(m.captures[3])) == _seed_ref("documentation.yml")
 end
 
+# Whether the committed documentation caller already sets `timeout_minutes`.
+function _docs_timeout_committed(target_dir::AbstractString)
+    f = joinpath(target_dir, ".github", "workflows", "document.yaml")
+    isfile(f) || return false
+    return occursin(r"(?m)^\s+timeout_minutes:", read(f, String))
+end
+
+# The docs job timeout in minutes when a package sets none. The reusable's own
+# 45 is too short for a package whose AD comparison page measures each backend
+# in a process of its own (one build needed about 46), so the caller passes
+# more.
+const _DOCS_TIMEOUT_DEFAULT = 90
+
 function _docs_timeout_with(
-        docs_timeout::Union{Nothing, Integer}; split_deploy::Bool = false
+        docs_timeout::Union{Nothing, Integer}; split_deploy::Bool = false,
+        committed::Bool = false
     )
     # Build and deploy run as separate jobs, so a cancelled pull request
     # build never interrupts a gh-pages push.
     split = split_deploy ? "      split_deploy: true\n" : ""
     head = "    with:\n" * split
-    docs_timeout === nothing && return isempty(split) ? "" : head
+    # A timeout already committed is the package's, so the kit adds none.
+    docs_timeout === nothing && committed && return split_deploy ? head : ""
+    docs_timeout === nothing && return string(
+        head, "      timeout_minutes: ", _DOCS_TIMEOUT_DEFAULT, "\n"
+    )
     docs_timeout > 0 || error(
         "docs_timeout must be a positive integer (minutes), got " *
             repr(docs_timeout)
