@@ -5122,7 +5122,6 @@ function _seed_readme_body(
         "- _One bullet per sibling package with a real relationship to " *
             "$pkg, one sentence each, linked to that package's docs._\n\n",
         "## Where to learn more\n\n",
-        "- [GitHub Discussions](https://github.com/$repo/discussions)\n",
         "- [GitHub Repository](https://github.com/$repo)\n"
     )
 end
