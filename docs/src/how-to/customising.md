@@ -31,6 +31,7 @@ This site is itself a scaffolded adopter, so its pages are a worked example.
 
 Each `[extensions]` entry gets a page under `docs/src/extensions/` and a nav entry labelled with its trigger package, such as `Plots`.
 The `Extensions` group sits under Reference.
+A seeded page takes its Scope section from the first paragraph of the extension module's docstring, and has no Scope section when the module has no docstring.
 Write what the extension adds and what a reader must load to get it.
 
 Both `scaffold` and `update` seed a page that is missing, and never rewrite one that exists.
