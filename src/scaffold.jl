@@ -4863,16 +4863,24 @@ end
 # caller. Defaults to `_DOCS_TIMEOUT_DEFAULT`. A package can set another value
 # or hand-edit the block, which `_preserve_caller_with_inputs` keeps across
 # `update()`.
+# The `documentation.yml` refs that predate the `split_deploy` input. A caller
+# pinned at one would have its workflow rejected, so it is left without it.
+const _DOCS_NO_SPLIT_REFS = (
+    "a039a6060ed897a8dc4fc724ccb3c9fca2c49a2f",  # pragma: allowlist secret
+)
+
 # Whether the documentation caller passes `split_deploy: true`. A new package
-# gets it. An existing caller gets it only when pinned at the kit's seed ref,
-# because an older pinned reusable does not declare the input and would
-# reject it. Once committed, the caller-input pass keeps it on later syncs.
+# gets it. An existing caller gets it unless it is pinned at a ref that
+# predates the input. Dependabot moves the pin past the seed, so requiring the
+# seed ref exactly left those callers without it, and the reusable's shared
+# deploy group let one pending run replace another. Once committed, the
+# caller-input pass keeps it on later syncs.
 function _docs_split_deploy(target_dir::AbstractString)
     f = joinpath(target_dir, ".github", "workflows", "document.yaml")
     isfile(f) || return true
     m = match(_REUSABLE_USES, read(f, String))
     m === nothing && return true
-    return String(something(m.captures[3])) == _seed_ref("documentation.yml")
+    return !(String(something(m.captures[3])) in _DOCS_NO_SPLIT_REFS)
 end
 
 # Whether the committed documentation caller already sets `timeout_minutes`.

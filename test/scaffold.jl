@@ -4707,13 +4707,23 @@
                 txt = read(doc, String)
                 @test occursin("timeout_minutes: 120", txt)
                 @test count("split_deploy: true", txt) == 1
-                # An older pinned reusable does not declare `split_deploy`,
-                # so a caller pinned there never gains it.
+                # A pin that Dependabot moved past the seed still gets it.
                 write(
                     doc, replace(
                         replace(txt, r"\n *split_deploy: true" => ""),
                         r"documentation\.yml@\S+" =>
                             "documentation.yml@" * "0"^40
+                    )
+                )
+                update(dir)
+                @test count("split_deploy: true", read(doc, String)) == 1
+                # A reusable from before the input does not declare it, so a
+                # caller pinned there never gains it.
+                old = "a039a6060ed897a8dc4fc724ccb3c9fca2c49a2f"  # pragma: allowlist secret
+                write(
+                    doc, replace(
+                        replace(txt, r"\n *split_deploy: true" => ""),
+                        r"documentation\.yml@\S+" => "documentation.yml@" * old
                     )
                 )
                 update(dir)
