@@ -3453,7 +3453,9 @@ function _extension_scope(target_dir::AbstractString, name::AbstractString)
         )
         m = match(rx, text)
         m === nothing && return ""
-        lines = split(String(m.captures[1]), '\n')
+        body = m.captures[1]
+        body === nothing && return ""
+        lines = split(String(body), '\n')
         # A leading indented signature line is not prose.
         while !isempty(lines) && (
                 isempty(strip(lines[1])) ||
