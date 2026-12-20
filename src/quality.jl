@@ -1146,11 +1146,10 @@ const _SENTENCE_BREAK = r"(?<=[.!?])\s+(?=[A-Z0-9(\[\"'])"
 function _sentences(text::AbstractString)
     protected = text
     for abbrev in _PROSE_ABBREVIATIONS
+        # Not inside a longer word: `vs.` is an abbreviation, `revs.` is not.
+        rx = Regex("(?<![A-Za-z])" * _regex_escape(abbrev))
         protected = replace(
-            protected, abbrev => replace(
-                abbrev, '.' =>
-                    _DOT_LEADER
-            )
+            protected, rx => replace(abbrev, '.' => _DOT_LEADER)
         )
     end
     protected = replace(

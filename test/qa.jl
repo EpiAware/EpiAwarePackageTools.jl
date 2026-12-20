@@ -980,6 +980,15 @@
                 end
             end
 
+            # An abbreviation is not matched inside a longer word: `revs.` ends
+            # a sentence, `vs.` does not.
+            @test length(
+                EpiAwarePackageTools._sentences("Name the revs. It warns.")
+            ) == 2
+            @test length(
+                EpiAwarePackageTools._sentences("Fast vs. Slow is a choice.")
+            ) == 1
+
             # Two sentences on one line fail, even when each is short. A list
             # number or heading marker is not a sentence end.
             mktempdir() do dir
