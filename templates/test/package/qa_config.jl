@@ -49,6 +49,14 @@ const QA_CONFIG = (
     # `placeholders = false`, `prose = false` or `bullets = false` here.
     readme = (; path = joinpath(@__DIR__, "..", "..")),
 
+    # Documentation prose check (`test_docs_prose`): banned words, sentence
+    # length and one sentence per line in docs/src. On by default. Optional
+    # field, e.g.
+    #   docs = (; ignore = ["docs/src/changelog.md"],
+    #       banned = filter(!=("harness"), BANNED_README_WORDS))
+    # or `docs = (; enabled = false)` to switch it off, with a comment saying
+    # why.
+
     # Whether to check the managed docs/pages.jl is current with
     # docs/docs_config.jl (`test_docs_pages_in_sync`). On by default; set
     # `false`, with a comment saying why, to switch it off.

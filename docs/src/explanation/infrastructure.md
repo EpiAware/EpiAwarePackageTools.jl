@@ -208,10 +208,11 @@ Raise `[compat] julia` to `"1.12"` and drop `lts` from `julia_versions` when you
 Run `update(".")` and commit the result.
 It changes four things for you:
 
-- With `ad = true` the root `[workspace]` lists only `test`, so the docs environment resolves on its own.
+- The root `[workspace]` lists only `test`, so the docs environment resolves on its own (an old `["test", "docs"]` default is narrowed).
   A docs environment outside the workspace no longer reads the root `[sources]`, so `update` copies each git pin of a root dependency into `docs/Project.toml`, with its `[deps]` entry and compat bound.
   Entries already in `docs/Project.toml` are kept, and path pins are not copied.
-- `ad.yaml` gains an `ad-enzyme-reverse` job on Julia 1.12. Update any required status check on `ad / Enzyme reverse`.
+- `ad.yaml` gains an `ad-enzyme-reverse` job on Julia 1.12.
+  Update any required status check on `ad / Enzyme reverse`.
 - `TestItemRunner` and `EpiAwarePackageTools` bounds in `test/`, `test/ad`, `docs/` and `benchmark/` are raised to `1.3` and `0.6`.
   The `0.6` bound resolves once 0.6.0 is registered.
 - The seeded test matrix is `["1.12", "1", "pre"]`.
