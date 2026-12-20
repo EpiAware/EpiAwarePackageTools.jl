@@ -3440,6 +3440,9 @@
                     findfirst("## Related packages", txt)[1] <
                     findfirst("## Where to learn more", txt)[1]
                 @test occursin("## Where to learn more", txt)
+                # The org does not use GitHub Discussions.
+                @test !occursin("discussions", lowercase(txt))
+                @test occursin("[GitHub Repository](https://github.com/", txt)
                 # The BibTeX citation is no longer inlined in the seed — the
                 # citation content lives in CITATION.cff (#67).
                 @test !occursin("```bibtex", txt)
