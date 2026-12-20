@@ -1965,6 +1965,174 @@ function _source_path_hits(root::AbstractString)
     return hits
 end
 
+# The environments the kit manages, relative to the package root.
+const _PIN_ENVS = (
+    "", "test", "test/ad", "test/jet", "docs", "benchmark", "test/ADFixtures",
+)
+
+# `name => (rev, who)` for each git source of the org in a `[sources]` table.
+function _org_git_pins(sources, who::AbstractString)
+    pins = Pair{String, Tuple{String, String}}[]
+    sources isa AbstractDict || return pins
+    for name in sort!(collect(keys(sources)))
+        spec = sources[name]
+        spec isa AbstractDict || continue
+        url = get(spec, "url", nothing)
+        url isa AbstractString || continue
+        occursin(string("/", WORKFLOWS_ORG, "/"), url) || continue
+        rev = string(get(spec, "rev", "(default branch)"))
+        push!(pins, String(name) => (rev, String(who)))
+    end
+    return pins
+end
+
+# The project directory of one `Manifest.toml` entry: its `path`, or the Pkg
+# checkout of its tree, or `nothing` when that is not on this machine.
+function _manifest_entry_dir(
+        name::AbstractString, entry::AbstractDict, manifest_dir::AbstractString
+    )
+    path = get(entry, "path", nothing)
+    path isa AbstractString && return normpath(manifest_dir, path)
+    tree = get(entry, "git-tree-sha1", nothing)
+    uuid = get(entry, "uuid", nothing)
+    (tree isa AbstractString && uuid isa AbstractString) || return nothing
+    dir = try
+        Pkg.Operations.find_installed(
+            String(name), Base.UUID(uuid), Base.SHA1(tree)
+        )
+    catch
+        nothing
+    end
+    return dir isa AbstractString && isdir(dir) ? dir : nothing
+end
+
+# How a manifest entry is named in a message: the package and its rev.
+function _manifest_entry_label(name::AbstractString, entry::AbstractDict)
+    rev = get(entry, "repo-rev", get(entry, "version", "?"))
+    return string(name, "@", first(string(rev), 7))
+end
+
+# The org git pins held by the dependencies in the manifest of one
+# environment, as `name => (rev, who)`.
+function _dependency_pins(manifest::AbstractString)
+    pins = Pair{String, Tuple{String, String}}[]
+    parsed = Pkg.TOML.tryparse(read(manifest, String))
+    parsed isa AbstractDict || return pins
+    deps = get(parsed, "deps", parsed)
+    deps isa AbstractDict || return pins
+    for name in sort!(collect(keys(deps)))
+        entries = deps[name]
+        entries isa AbstractVector || continue
+        for entry in entries
+            entry isa AbstractDict || continue
+            dir = _manifest_entry_dir(name, entry, dirname(manifest))
+            dir === nothing && continue
+            file = joinpath(dir, "Project.toml")
+            isfile(file) || continue
+            project = Pkg.TOML.tryparse(read(file, String))
+            project isa AbstractDict || continue
+            append!(
+                pins,
+                _org_git_pins(
+                    get(project, "sources", nothing),
+                    _manifest_entry_label(name, entry)
+                )
+            )
+        end
+    end
+    return pins
+end
+
+# The problems with the org git pins of one environment, as messages.
+function _source_pin_problems(
+        root::AbstractString, env::AbstractString, ignore::AbstractVector
+    )
+    rel = isempty(env) ? "Project.toml" : string(env, "/Project.toml")
+    file = joinpath(root, split(rel, '/')...)
+    isfile(file) || return String[]
+    project = Pkg.TOML.tryparse(read(file, String))
+    project isa AbstractDict || return String[]
+    own = get(project, "name", "")
+    direct = _org_git_pins(get(project, "sources", nothing), rel)
+    manifest = _workspace_manifest_path(root, env)
+    reachable = if isfile(manifest)
+        _dependency_pins(manifest)
+    else
+        Pair{String, Tuple{String, String}}[]
+    end
+    skip = Set{String}(vcat(String[own], String.(ignore)))
+    problems = String[]
+    names = sort!(unique(first.(vcat(direct, reachable))))
+    for name in filter(!in(skip), names)
+        mine = [rev_who for (n, rev_who) in direct if n == name]
+        theirs = [rev_who for (n, rev_who) in reachable if n == name]
+        isempty(theirs) && continue
+        if isempty(mine)
+            push!(
+                problems,
+                string(
+                    name, ": pinned by ", join(last.(theirs), ", "),
+                    " but not in [sources] of ", rel
+                )
+            )
+        end
+        pins = vcat(mine, theirs)
+        length(unique(first.(pins))) > 1 || continue
+        push!(
+            problems,
+            string(
+                name, ": ",
+                join((string(r, " (", w, ")") for (r, w) in pins), ", ")
+            )
+        )
+    end
+    return problems
+end
+
+@doc raw"""
+    test_source_pins(root; ignore = String[])
+
+Assert every org package pinned by git `[sources]` in a dependency is pinned
+the same way in each environment of the package at `root`.
+
+Pkg reads `[sources]` from the dependencies of an environment, so two
+dependencies that pin different revs of a shared package leave one of them
+silently in effect. For the root, `test`, `test/ad`, `test/jet`, `docs`,
+`benchmark` and `test/ADFixtures` environments that have a `Project.toml`, the
+check reads the git sources of the `EpiAware` org in the project and in each
+dependency of its `Manifest.toml`, and fails when
+
+  - a dependency pins a package that the environment does not pin in its own
+    `[sources]`, or
+  - the pins of one package name more than one rev. The message names the
+    package, each rev and the project that pins it.
+
+A dependency whose checkout is not on the machine, and an environment with no
+`Manifest.toml`, cannot be read and are skipped. The package itself is never
+reported.
+
+# Keyword Arguments
+  - `ignore`: package names to leave out of the check.
+
+```julia
+EpiAwarePackageTools.test_source_pins(pkgdir(MyPackage))
+```
+"""
+function test_source_pins(
+        root::AbstractString; ignore::AbstractVector = String[]
+    )
+    return @testset "Source pins: $(basename(abspath(root)))" begin
+        for env in _PIN_ENVS
+            problems = _source_pin_problems(root, env, ignore)
+            where_ = isempty(env) ? "." : env
+            for problem in problems
+                @error "Source pin" env = where_ problem
+            end
+            @test isempty(problems)
+        end
+    end
+end
+
 # The release-note files a package keeps by hand. Release notes live on the
 # GitHub release, so a file in the repository is a second copy that drifts.
 const _NEWS_FILES = (
