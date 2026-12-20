@@ -5180,6 +5180,7 @@ end
 # any form is left as-is.
 
 const _LOGO_REL = "docs/src/assets/logo.svg"
+const _LOGO_DARK_REL = "docs/src/assets/logo-dark.svg"
 
 # The standard inline logo tag for a README title.
 function _logo_img_tag(pkg::AbstractString)
@@ -5189,10 +5190,20 @@ function _logo_img_tag(pkg::AbstractString)
     )
 end
 
-# Add the logo `<img>` tag to the README's `# ` title when `docs/src/assets/
-# logo.svg` exists and the title does not already reference it. Returns
-# `:injected`, `:preserved`, or `:skipped` (no logo file, or no README title to
-# amend).
+# The same tag in a `<picture>` that switches to `logo-dark.svg` on a dark
+# colour scheme. One line, so it can sit in the `# ` title.
+function _logo_picture_tag(pkg::AbstractString)
+    return string(
+        "<picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"",
+        _LOGO_DARK_REL, "\">", _logo_img_tag(pkg), "</picture>"
+    )
+end
+
+# Add the logo tag to the README's `# ` title when `docs/src/assets/logo.svg`
+# exists and the title does not already reference it. With a `logo-dark.svg`
+# beside it the tag is a `<picture>` with a dark-scheme source, and a title
+# holding the standard `<img>` alone is upgraded to it. Returns `:injected`,
+# `:preserved`, or `:skipped` (no logo file, or no README title to amend).
 function _apply_logo_title(target_dir::AbstractString, pkg::AbstractString)
     isfile(_dest_path(target_dir, _LOGO_REL)) || return :skipped
     readme = joinpath(target_dir, "README.md")
@@ -5201,13 +5212,23 @@ function _apply_logo_title(target_dir::AbstractString, pkg::AbstractString)
     m = match(r"^#[^\n]*"m, text)
     m === nothing && return :skipped
     title = m.match
-    occursin("assets/logo.svg", title) && return :preserved
-    write(
-        readme, replace(
-            text, title => title * " " * _logo_img_tag(pkg);
-            count = 1
+    dark = isfile(_dest_path(target_dir, _LOGO_DARK_REL))
+    img = _logo_img_tag(pkg)
+    if occursin("assets/logo.svg", title)
+        # Only the kit's own bare `<img>` is rewritten. Any other form of the
+        # logo, a hand-written `<picture>` included, is the package's.
+        dark && occursin(img, title) && !occursin("<picture", title) ||
+            return :preserved
+        write(
+            readme, replace(
+                text, title => replace(title, img => _logo_picture_tag(pkg));
+                count = 1
+            )
         )
-    )
+        return :injected
+    end
+    tag = dark ? _logo_picture_tag(pkg) : img
+    write(readme, replace(text, title => title * " " * tag; count = 1))
     return :injected
 end
 

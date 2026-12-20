@@ -28,6 +28,7 @@ jobs:
       issues: write
     uses: EpiAware/.github/.github/workflows/documentation.yml@b29a7aeab5f1b5f82202e21a9e26715b304ffffb
     with:
+      timeout_minutes: 90
       split_deploy: true
     secrets:
       DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}

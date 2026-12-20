@@ -9582,3 +9582,56 @@ end
         @test occursin("cancel-in-progress: true", docs)
     end
 end
+
+@testitem "README title uses a picture when a dark logo exists" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir)
+        readme = joinpath(dir, "README.md")
+        txt = read(readme, String)
+        @test occursin("# Wombat <img src=\"docs/src/assets/logo.svg\"", txt)
+        @test !occursin("<picture", txt)
+        # A dark logo turns the kit's own tag into a picture, once.
+        write(joinpath(dir, "docs", "src", "assets", "logo-dark.svg"), "<svg/>")
+        res = EpiAwarePackageTools.update(dir)
+        txt = read(readme, String)
+        @test occursin("prefers-color-scheme: dark", txt)
+        @test occursin("srcset=\"docs/src/assets/logo-dark.svg\"", txt)
+        @test count("<img", txt) == 1
+        EpiAwarePackageTools.update(dir)
+        @test read(readme, String) == txt
+        # The managed vitepress config picks the dark logo up too.
+        cfg = read(
+            joinpath(dir, "docs", "src", ".vitepress", "config.mts"), String
+        )
+        @test occursin("dark: '/logo-dark.svg'", cfg)
+    end
+    # A hand-written picture is the package's and is left alone.
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir)
+        write(joinpath(dir, "docs", "src", "assets", "logo-dark.svg"), "<svg/>")
+        readme = joinpath(dir, "README.md")
+        custom = replace(
+            read(readme, String),
+            r"<img src=\"docs/src/assets/logo.svg\"[^>]*>" =>
+                "<picture><img src=\"docs/src/assets/logo.svg\"></picture>"
+        )
+        write(readme, custom)
+        @test EpiAwarePackageTools.update(dir) isa Any
+        @test read(readme, String) == custom
+    end
+end
