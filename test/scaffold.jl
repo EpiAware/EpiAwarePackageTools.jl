@@ -9328,3 +9328,32 @@ end
         @test isempty(hits)
     end
 end
+
+@testitem "docs, benchmark and AD runners check source pins after instantiate" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true, benchmarks = true)
+        read_file(rel) = read(joinpath(dir, split(rel, '/')...), String)
+        # Each runs the check for its own environment, once that environment
+        # is instantiated, so its manifest can be read.
+        make = read_file("docs/make.jl")
+        @test occursin(
+            "test_source_pins(dirname(@__DIR__); envs = (\"docs\",))", make
+        )
+        @test findfirst("Pkg.instantiate()", make) !== nothing
+        @test first(findfirst("Pkg.instantiate()", make)) <
+            first(findfirst("test_source_pins", make))
+        bench = read_file("benchmark/run.jl")
+        @test occursin("envs = (\"benchmark\",)", bench)
+        ad = read_file("test/ad/runtests.jl")
+        @test occursin("envs = (\"test/ad\",)", ad)
+    end
+end

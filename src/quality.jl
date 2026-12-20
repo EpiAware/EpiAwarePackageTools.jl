@@ -2149,16 +2149,21 @@ instantiated. The package itself is never reported.
 
 # Keyword Arguments
   - `ignore`: package names to leave out of the check.
+  - `envs`: the environments to check, as paths relative to `root` (the root
+    itself is `""`). The default is every environment the kit manages.
 
 ```julia
 EpiAwarePackageTools.test_source_pins(pkgdir(MyPackage))
+# One environment, right after it is instantiated:
+EpiAwarePackageTools.test_source_pins(pkgdir(MyPackage); envs = ("docs",))
 ```
 """
 function test_source_pins(
-        root::AbstractString; ignore::AbstractVector = String[]
+        root::AbstractString; ignore::AbstractVector = String[],
+        envs = _PIN_ENVS
     )
     return @testset "Source pins: $(basename(abspath(root)))" begin
-        for env in _PIN_ENVS
+        for env in envs
             report = _source_pin_report(root, env, ignore)
             where_ = isempty(env) ? "." : env
             for warning in report.warnings
