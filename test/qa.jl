@@ -2281,3 +2281,109 @@ end
         test_docs_prose(dir)
     end
 end
+
+@testitem "test_source_pins compares the org git pins an environment reaches" begin
+    using Test
+    using EpiAwarePackageTools
+
+    # A testset that tallies Fail/Error and never throws, so the failing path
+    # of the check can run.
+    mutable struct CountingTestSet <: Test.AbstractTestSet
+        description::String
+        fails::Int
+    end
+    CountingTestSet(desc::String; kwargs...) = CountingTestSet(desc, 0)
+    function Test.record(ts::CountingTestSet, child::CountingTestSet)
+        ts.fails += child.fails
+        return child
+    end
+    function Test.record(ts::CountingTestSet, res::Test.Result)
+        (res isa Test.Fail || res isa Test.Error) && (ts.fails += 1)
+        return res
+    end
+    function Test.finish(ts::CountingTestSet)
+        Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
+        return ts
+    end
+    function check_flags(f)
+        ts = @testset CountingTestSet "check_flags" begin
+            f()
+        end
+        return ts.fails > 0
+    end
+    problems(root; kwargs...) =
+        EpiAwarePackageTools._source_pin_problems(root, "test", String[])
+
+    pin(rev) = "{url = \"https://github.com/EpiAware/EpiAwareADTools.jl\", " *
+        "rev = \"$rev\"}"
+
+    mktempdir() do root
+        write(
+            joinpath(root, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000001\"\n"
+        )
+        # A dependency, held by path, that pins the shared package.
+        mkpath(joinpath(root, "deps", "Dep"))
+        write(
+            joinpath(root, "deps", "Dep", "Project.toml"),
+            "name = \"Dep\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000002\"\n" *
+                "[sources]\nEpiAwareADTools = " * pin("9a2e659") * "\n"
+        )
+        mkpath(joinpath(root, "test"))
+        manifest = "[deps]\n\n[[deps.Dep]]\n" *
+            "uuid = \"00000000-0000-0000-0000-000000000002\"\n" *
+            "path = \"../deps/Dep\"\nrepo-rev = \"8e41530aa\"\n"
+        write(joinpath(root, "test", "Manifest.toml"), manifest)
+
+        # The environment does not pin the shared package at all.
+        write(
+            joinpath(root, "test", "Project.toml"),
+            "[deps]\nDep = \"00000000-0000-0000-0000-000000000002\"\n"
+        )
+        found = problems(root)
+        @test length(found) == 1
+        @test occursin("EpiAwareADTools", only(found))
+        @test occursin("Dep@8e41530", only(found))
+        @test check_flags(() -> test_source_pins(root))
+
+        # It pins another rev: both revs and who pins each are named.
+        write(
+            joinpath(root, "test", "Project.toml"),
+            "[deps]\nDep = \"00000000-0000-0000-0000-000000000002\"\n" *
+                "[sources]\nEpiAwareADTools = " * pin("337ecaa") * "\n"
+        )
+        found = problems(root)
+        @test length(found) == 1
+        @test occursin("337ecaa (test/Project.toml)", only(found))
+        @test occursin("9a2e659 (Dep@8e41530)", only(found))
+        @test check_flags(() -> test_source_pins(root))
+
+        # The same rev passes, and so does an ignored package name.
+        write(
+            joinpath(root, "test", "Project.toml"),
+            "[deps]\nDep = \"00000000-0000-0000-0000-000000000002\"\n" *
+                "[sources]\nEpiAwareADTools = " * pin("9a2e659") * "\n"
+        )
+        @test isempty(problems(root))
+        test_source_pins(root)
+        write(
+            joinpath(root, "test", "Project.toml"),
+            "[deps]\nDep = \"00000000-0000-0000-0000-000000000002\"\n" *
+                "[sources]\nEpiAwareADTools = " * pin("337ecaa") * "\n"
+        )
+        test_source_pins(root; ignore = ["EpiAwareADTools"])
+
+        # A source outside the org is not compared, and an environment with no
+        # manifest cannot be read, so it is skipped.
+        write(
+            joinpath(root, "deps", "Dep", "Project.toml"),
+            "name = \"Dep\"\n[sources]\nOther = " *
+                "{url = \"https://github.com/Org/Other.jl\", rev = \"x\"}\n"
+        )
+        test_source_pins(root)
+        rm(joinpath(root, "test", "Manifest.toml"))
+        test_source_pins(root)
+    end
+end

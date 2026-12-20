@@ -372,3 +372,16 @@ A `Pkg.develop` or `Pkg.resolve` run in a sandbox can rewrite a relative path to
 A commit of that file breaks every other clone and every CI run.
 
 :::
+
+### 29. Git `[sources]` pins of org packages agree
+
+When a dependency pins an EpiAware package by git in its `[sources]`, the environment pins it too, at the same rev.
+Enforced by the managed `test_source_pins` check, which reads the pins in each environment and in the dependencies of its `Manifest.toml`.
+It fails on a pin the environment lacks and on two pins of one package at different revs, and names the package, each rev and who pins it.
+
+::: details Why
+
+Pkg reads `[sources]` from dependencies, so two different pins leave one in effect without a warning.
+The package then loads a rev that lacks code another dependency needs.
+
+:::
