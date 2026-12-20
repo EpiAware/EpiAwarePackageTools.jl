@@ -9448,3 +9448,40 @@ end
         @test !("docs/Project.toml" in res.updated)
     end
 end
+
+@testitem "a package can leave named extension triggers out of its docs" begin
+    using Test
+    using Pkg
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n" *
+                "\n[weakdeps]\n" *
+                "Plots = \"91a5bcdd-55d7-5caf-9e0b-520d859cae80\"\n" *
+                "Tables = \"bd369af6-aec1-5ad0-b16a-f7cc5008161c\"\n" *
+                "\n[extensions]\n" *
+                "WombatPlotsExt = \"Plots\"\n" *
+                "WombatTablesExt = \"Tables\"\n"
+        )
+        scaffold(dir)
+        docs_toml = joinpath(dir, "docs", "Project.toml")
+        # Start from a docs environment with neither trigger.
+        triggers = r"(?m)^(Plots|Tables) = .*\n"
+        write(docs_toml, replace(read(docs_toml, String), triggers => ""))
+        cfg = joinpath(dir, "docs", "docs_config.jl")
+        write(
+            cfg,
+            read(cfg, String) *
+                "\nconst EXTENSION_TRIGGERS_NOT_IN_DOCS = [\"Plots\"]\n"
+        )
+        EpiAwarePackageTools.update(dir)
+        docs = Pkg.TOML.parsefile(docs_toml)
+        # The named trigger stays out and the other is added with its bound.
+        @test !haskey(docs["deps"], "Plots")
+        @test haskey(docs["deps"], "Tables")
+    end
+end

@@ -144,6 +144,12 @@ const EXTENSIONS_SINGLE_PAGE = false
 # the seeded pages then carry an inert `@autodocs` block to switch on by hand.
 const EXTENSION_TRIGGERS_IN_DOCS = true
 
+# Trigger packages `update` leaves out of `docs/Project.toml`, by name, for a
+# trigger whose `[compat]` conflicts with another docs dependency. The other
+# triggers are still added. The extension's seeded page then carries an inert
+# `@autodocs` block, unless you add the trigger to `docs/Project.toml` yourself.
+const EXTENSION_TRIGGERS_NOT_IN_DOCS = String[]
+
 # Regexes for URLs to skip during the (full-build) linkcheck, e.g. a page
 # published by a separate workflow that is not yet live.
 const LINKCHECK_IGNORE = Regex[]

@@ -5686,13 +5686,20 @@ end
 # exists once its triggers are loaded, and the docs build loads whatever its
 # environment has. The bound is the package's own. A package that does not want
 # the triggers in its docs sets `EXTENSION_TRIGGERS_IN_DOCS = false` in
-# `docs/docs_config.jl`. Returns the files changed.
+# `docs/docs_config.jl`, or names the ones to leave out in
+# `EXTENSION_TRIGGERS_NOT_IN_DOCS`, for a trigger whose bounds conflict with
+# another docs dependency. Returns the files changed.
 function _ensure_docs_extension_deps!(target_dir::AbstractString)
     rel = "docs/Project.toml"
     cfg = _read_docs_config(target_dir)
     _docs_cfg(cfg, :EXTENSION_TRIGGERS_IN_DOCS, true) === true ||
         return String[]
-    triggers = _extension_trigger_deps(target_dir)
+    left_out = string.(
+        _docs_cfg(cfg, :EXTENSION_TRIGGERS_NOT_IN_DOCS, String[])
+    )
+    triggers = [
+        t for t in _extension_trigger_deps(target_dir) if first(t) ∉ left_out
+    ]
     edited = _edit_project!(_dest_path(target_dir, rel)) do docs
         deps = get(docs, "deps", nothing)
         deps isa AbstractDict || return nothing
