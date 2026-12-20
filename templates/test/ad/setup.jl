@@ -48,7 +48,7 @@ end
 # back to its generic path, which the gradient tests alone can pass, so this
 # checks the load itself. It belongs to no backend, so `runtests.jl` runs it in
 # the first backend's job.
-@testitem "AD extensions load" tags = [:ad_extensions] begin
+@testitem "AD extensions load" tags = [:ad, :ad_extensions] begin
     using EpiAwarePackageTools
     using {{PACKAGE}}
     EpiAwarePackageTools.test_extensions_load({{PACKAGE}})
