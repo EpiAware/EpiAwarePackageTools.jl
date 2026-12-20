@@ -9195,3 +9195,27 @@ end
         end
     end
 end
+
+@testitem "the AD extensions load item carries the :ad tag" begin
+    using Test
+    using EpiAwarePackageTools
+
+    # Without `:ad` the main test runner picks the item up in the test
+    # environment, which has none of the AD backends, and it errors.
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true)
+        setup = read(joinpath(dir, "test", "ad", "setup.jl"), String)
+        rx = r"@testitem \"AD extensions load\" tags = \[([^\]]*)\]"
+        m = match(rx, setup)
+        @test m !== nothing
+        tags = strip.(split(m.captures[1], ','))
+        @test ":ad" in tags
+        @test ":ad_extensions" in tags
+    end
+end
