@@ -9530,9 +9530,11 @@ end
         @test occursin("const BACKEND_WORKER = raw\"\"\"", page)
         @test occursin("ignorestatus(cmd)", page)
         @test occursin("Base.julia_cmd()", page)
-        # A backend that stops is named on the page, not dropped without a word.
+        # Every backend is tried, then a backend that stopped fails the build,
+        # so a real crash is never hidden.
         @test occursin("live_failures", page)
-        @test occursin("stopped while being measured here", page)
+        @test occursin("stopped while being measured:", page)
+        @test occursin("isempty(live_failures) || error(", page)
         # The page no longer benchmarks in its own process.
         in_process = "DIT.benchmark_differentiation(\n" *
             "                [entry.backend]"

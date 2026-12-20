@@ -186,8 +186,9 @@ open(out_file, "w") do io
 end
 """
 
-## The backends that did not produce numbers, as `name => reason`, reported on
-## the page rather than dropped without a word.
+## The backends that did not produce numbers, as `name => reason`. Every backend
+## is tried and its reason printed, then the build fails: a quiet gap would hide
+## a real crash.
 live_failures = Pair{String, String}[]
 
 ## One backend's rows as `(scenario, time in seconds, bytes)`, or `nothing`
@@ -230,6 +231,11 @@ function measure_backends()
             push!(rows, (entry.name, scenario, time_us, bytes_kb))
         end
     end
+    isempty(live_failures) || error(
+        "AD backends stopped while being measured: ",
+        join((string(n, " (", r, ")") for (n, r) in live_failures), ", "),
+        ". The reason and the last output of each are in the log above."
+    )
     return DataFrame(rows)
 end
 
@@ -306,17 +312,9 @@ function summarise(rel, n_total)
 end
 
 ## What this build is missing, as prose: empty when it has every backend the
-## registry declares, naming any backend that stopped while being measured here.
-failure_note(failures) = string(
-    "These backends stopped while being measured here, so they have no ",
-    "timings on this page: ",
-    join((string(n, " (", r, ")") for (n, r) in failures), ", "), ".\n"
-)
-status_note = if published === nothing
-    isempty(live_failures) ? "" : failure_note(live_failures)
-else
+## registry declares, or when it measured them here rather than reading them.
+status_note = published === nothing ? "" :
     EpiAwarePackageTools.ad_benchmark_note(published)
-end
 ## Trailing `;` because this is the last statement of the chunk: without it
 ## Literate emits the string itself into the page as a stray output block.
 no_data_text = "No measurements are available for this build.";
