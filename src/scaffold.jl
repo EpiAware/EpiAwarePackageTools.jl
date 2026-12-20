@@ -5697,8 +5697,10 @@ const _MIRRORED_ENVS = (
 # `test_source_pins` reports. Each such pin is copied into the environment's
 # `Project.toml`, with the `[deps]` entry Pkg requires of a source and the
 # package's own compat bound. Only an environment that depends on the package
-# is changed, and existing entries are kept. The kit's own pin is managed
-# separately. Returns the relative paths rewritten.
+# is changed. An existing entry with the root's url follows the root's rev or
+# branch, so a re-pin at the root reaches every environment. An entry with
+# another url or a path belongs to that environment and is kept. The kit's own
+# pin is managed separately. Returns the relative paths rewritten.
 function _mirror_env_sources!(target_dir::AbstractString, rel::AbstractString)
     root = joinpath(target_dir, "Project.toml")
     isfile(root) || return String[]
@@ -5717,8 +5719,12 @@ function _mirror_env_sources!(target_dir::AbstractString, rel::AbstractString)
             spec = root_sources[name]
             spec isa AbstractDict && haskey(spec, "url") || continue
             name == KIT_NAME && continue
-            haskey(get(project, "sources", Dict{String, Any}()), name) &&
+            env_sources = get(project, "sources", Dict{String, Any}())
+            held = get(env_sources, name, nothing)
+            if held !== nothing
+                _follow_root_rev!(held, spec)
                 continue
+            end
             haskey(root_deps, name) || continue
             get!(_table!(project, "deps"), name, root_deps[name])
             _table!(project, "sources")[name] = copy(spec)
@@ -5728,6 +5734,22 @@ function _mirror_env_sources!(target_dir::AbstractString, rel::AbstractString)
         return nothing
     end
     return edited ? [rel] : String[]
+end
+
+# Point an environment's git source `held` at the root's rev or branch when
+# both name the same url. Any other entry is left as it is.
+function _follow_root_rev!(held, spec::AbstractDict)
+    held isa AbstractDict || return nothing
+    haskey(held, "path") && return nothing
+    get(held, "url", nothing) == spec["url"] || return nothing
+    for key in ("rev", "branch")
+        if haskey(spec, key)
+            held[key] = spec[key]
+        else
+            delete!(held, key)
+        end
+    end
+    return nothing
 end
 
 # `_mirror_env_sources!` over every environment that may need it.
