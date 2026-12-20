@@ -103,7 +103,7 @@ end
 # `items`, and the split depends only on the order of `items`.
 function _shard_items(items, k::Integer, n::Integer)
     n == 1 && return collect(items)
-    return [x for (i, x) in enumerate(items) if (i - 1) % n == k - 1]
+    return items[k:n:end]
 end
 
 # What marks code that splits its own work by `AD_SHARD`: the harness entry
@@ -481,7 +481,7 @@ function test_working_backend(
     first_shard = _ad_shard()[1] == 1
     first_shard && test_ad_broken_reasons(reg; check_names = false)
     ok, broken_scens = _split_shard_scenarios(reg, name, all_scenarios)
-    Base.invokelatest(
+    isempty(ok) || Base.invokelatest(
         DIT.test_differentiation,
         [backend], ok;
         correctness = true,
