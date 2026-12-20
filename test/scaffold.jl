@@ -9767,3 +9767,49 @@ end
         @test read(joinpath(dir, "docs", "Project.toml"), String) == before
     end
 end
+
+@testitem "update mirrors root pins into test/ADFixtures" begin
+    using Test
+    using Pkg
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    sibling = "22222222-2222-2222-2222-222222222222"
+    url = "https://example.org/Sibling.jl"
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true)
+        root = joinpath(dir, "Project.toml")
+        base = read(root, String)
+        function pin_root(rev)
+            return write(
+                root,
+                base * string(
+                    "\n[deps]\nSibling = \"", sibling, "\"\n",
+                    "\n[sources]\n",
+                    "Sibling = {url = \"", url, "\", rev = \"", rev, "\"}\n",
+                    "\n[compat]\nSibling = \"0.3\"\n"
+                )
+            )
+        end
+        fixtures = joinpath(dir, "test", "ADFixtures", "Project.toml")
+        pin_root("old111")
+        update(dir; ad = true)
+        env = Pkg.TOML.parsefile(fixtures)
+        @test env["deps"]["Sibling"] == sibling
+        @test env["sources"]["Sibling"] ==
+            Dict("url" => url, "rev" => "old111")
+        # The package's own path source is untouched.
+        @test env["sources"]["Wombat"] == Dict("path" => "../..")
+        # A re-pin at the root reaches it.
+        pin_root("new222")
+        update(dir; ad = true)
+        env = Pkg.TOML.parsefile(fixtures)
+        @test env["sources"]["Sibling"]["rev"] == "new222"
+    end
+end
