@@ -9305,3 +9305,26 @@ end
         @test occursin("## Public API", tables)
     end
 end
+
+@testitem "managed Julia files stay within 80 columns for a long package name" begin
+    using Test
+    using EpiAwarePackageTools
+
+    # A package name is substituted into the templates, so a long one must not
+    # push a managed line over the width the source-style check enforces.
+    name = "ReparameterisedDistributionsWithAVeryLongName"
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"$name\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true, benchmarks = true)
+        hits = EpiAwarePackageTools._source_style_hits(
+            dir; dirs = ("src", "ext", "test", "benchmark"),
+            max_width = 80, ignore = String[]
+        )
+        @test isempty(hits)
+    end
+end
