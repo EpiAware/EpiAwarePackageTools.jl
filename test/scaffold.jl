@@ -9588,14 +9588,19 @@ end
             @test occursin(group, wf)
             @test occursin("cancel-in-progress: true", wf)
         end
-        # The docs workflow keeps its own cancel on every ref.
+        # The docs workflow cancels only a superseded pull request build, so a
+        # push to `dev` or `main` is not cancelled by the next merge.
         docs = read(
             joinpath(dir, ".github", "workflows", "document.yaml"), String
         )
         @test occursin(
             "group: \${{ github.workflow }}-\${{ github.ref }}", docs
         )
-        @test occursin("cancel-in-progress: true", docs)
+        @test occursin(
+            "cancel-in-progress: \${{ github.event_name == 'pull_request' }}",
+            docs
+        )
+        @test !occursin("cancel-in-progress: true", docs)
     end
 end
 
