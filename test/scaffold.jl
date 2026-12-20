@@ -4733,15 +4733,18 @@
         end
 
         @testset "test and AD runs on main are not cancelled" begin
-            for wf in ("test.yaml", "ad.yaml")
+            # A pull request and `dev` share a group per ref, so a new push
+            # cancels the older run; every other run has a group of its own.
+            for wf in ("test.yaml", "ad.yaml", "pre-commit.yaml")
                 txt = read(
                     joinpath(_templates_dir(), ".github", "workflows", wf),
                     String
                 )
                 @test occursin(
                     "group: \${{ github.workflow }}-" *
-                        "\${{ github.event_name == " *
-                        "'pull_request' && github.ref || github.run_id }}",
+                        "\${{ (github.event_name == 'pull_request' || " *
+                        "github.ref == 'refs/heads/dev') && github.ref || " *
+                        "github.run_id }}",
                     txt
                 )
             end
