@@ -980,6 +980,15 @@
                 end
             end
 
+            # An abbreviation is not matched inside a longer word: `revs.` ends
+            # a sentence, `vs.` does not.
+            @test length(
+                EpiAwarePackageTools._sentences("Name the revs. It warns.")
+            ) == 2
+            @test length(
+                EpiAwarePackageTools._sentences("Fast vs. Slow is a choice.")
+            ) == 1
+
             # Two sentences on one line fail, even when each is short. A list
             # number or heading marker is not a sentence end.
             mktempdir() do dir
@@ -2338,11 +2347,27 @@ end
             "path = \"../deps/Dep\"\nrepo-rev = \"8e41530aa\"\n"
         write(joinpath(root, "test", "Manifest.toml"), manifest)
 
-        # The environment does not pin the shared package at all: an error
-        # naming the package and the rev the dependency pins.
+        # A package only a dependency pins, and the environment loads only
+        # through that dependency: Pkg accepts no pin for it, so it warns,
+        # naming the revs the dependency pins.
         write(
             joinpath(root, "test", "Project.toml"),
             "[deps]\nDep = \"00000000-0000-0000-0000-000000000002\"\n"
+        )
+        r = report(root)
+        @test isempty(r.problems)
+        @test length(r.warnings) == 1
+        @test occursin("EpiAwareADTools", only(r.warnings))
+        @test occursin("transitive", only(r.warnings))
+        @test occursin("9a2e659 (Dep@8e41530)", only(r.warnings))
+        test_source_pins(root)
+
+        # A direct dependency of the environment that the environment does not
+        # pin while a dependency does: an error naming the package and rev.
+        write(
+            joinpath(root, "test", "Project.toml"),
+            "[deps]\nDep = \"00000000-0000-0000-0000-000000000002\"\n" *
+                "EpiAwareADTools = \"00000000-0000-0000-0000-000000000003\"\n"
         )
         r = report(root)
         @test length(r.problems) == 1
@@ -2350,6 +2375,15 @@ end
         @test occursin("9a2e659 (Dep@8e41530)", only(r.problems))
         @test isempty(r.warnings)
         @test check_flags(() -> test_source_pins(root))
+
+        # The same holds for an extra of the environment.
+        write(
+            joinpath(root, "test", "Project.toml"),
+            "[deps]\nDep = \"00000000-0000-0000-0000-000000000002\"\n" *
+                "[extras]\n" *
+                "EpiAwareADTools = \"00000000-0000-0000-0000-000000000003\"\n"
+        )
+        @test length(report(root).problems) == 1
 
         # A direct pin at another rev only warns, naming both revs.
         write(

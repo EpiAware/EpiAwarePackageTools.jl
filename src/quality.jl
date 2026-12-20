@@ -1146,11 +1146,10 @@ const _SENTENCE_BREAK = r"(?<=[.!?])\s+(?=[A-Z0-9(\[\"'])"
 function _sentences(text::AbstractString)
     protected = text
     for abbrev in _PROSE_ABBREVIATIONS
+        # Not inside a longer word: `vs.` is an abbreviation, `revs.` is not.
+        rx = Regex("(?<![A-Za-z])" * _regex_escape(abbrev))
         protected = replace(
-            protected, abbrev => replace(
-                abbrev, '.' =>
-                    _DOT_LEADER
-            )
+            protected, rx => replace(abbrev, '.' => _DOT_LEADER)
         )
     end
     protected = replace(
@@ -2089,6 +2088,13 @@ function _source_pin_report(
         skipped = "no Manifest.toml, so the environment is not instantiated",
     )
     direct = _org_git_pins(get(project, "sources", nothing), rel)
+    # Pkg accepts a `[sources]` entry only for a name in `[deps]` or `[extras]`.
+    pinnable = Set{String}(
+        vcat(
+            collect(String, keys(get(project, "deps", Dict{String, Any}()))),
+            collect(String, keys(get(project, "extras", Dict{String, Any}())))
+        )
+    )
     reachable = _dependency_pins(manifest)
     skip = Set{String}(vcat(String[get(project, "name", "")], String.(ignore)))
     problems = String[]
@@ -2099,13 +2105,24 @@ function _source_pin_report(
         theirs = [rev_who for (n, rev_who) in reachable if n == name]
         if isempty(mine)
             revs = join((string(r, " (", w, ")") for (r, w) in theirs), ", ")
-            push!(
-                problems,
-                string(
-                    name, ": pinned only by dependencies, ", revs,
-                    "; pin it in [sources] of ", rel
+            if name in pinnable
+                push!(
+                    problems,
+                    string(
+                        name, ": pinned only by dependencies, ", revs,
+                        "; pin it in [sources] of ", rel
+                    )
                 )
-            )
+            else
+                # Not a direct dependency, so Pkg would refuse a pin here.
+                push!(
+                    warnings,
+                    string(
+                        name, ": a transitive dependency of ", rel,
+                        ", pinned by ", revs
+                    )
+                )
+            end
         elseif any(!=(first(only(mine))), first.(theirs))
             pins = vcat(mine, theirs)
             push!(
@@ -2137,10 +2154,13 @@ silently. For the root, `test`, `test/ad`, `test/jet`, `docs`, `benchmark` and
 git sources of the `EpiAware` org in the project and in each dependency of its
 `Manifest.toml`.
 
-  - It fails for a package pinned only by dependencies, naming the package and
-    the revs they pin.
-  - It warns when the environment's own pin differs from a dependency's, since
-    upstream pins lag routinely.
+  - It fails for a package that is a direct dependency or extra of the
+    environment, when dependencies pin it and the environment does not. The
+    message names the package and the revs they pin.
+  - It warns for a package that is only a transitive dependency of the
+    environment and that dependencies pin, since Pkg accepts no `[sources]`
+    entry for it. It also warns when the environment's own pin differs from a
+    dependency's, since upstream pins lag routinely.
 
 An environment with no `Manifest.toml`, and a dependency whose checkout is not
 on the machine, cannot be read. Each is logged with its environment and the
