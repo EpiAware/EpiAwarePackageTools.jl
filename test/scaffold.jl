@@ -9218,3 +9218,44 @@ end
         @test isempty(unfilled)
     end
 end
+
+@testitem "drafts skip heavy CI and benchmarks run only on a label" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true, benchmarks = true)
+        wf(name) = read(joinpath(dir, ".github", "workflows", name), String)
+        # A pull request that leaves draft runs, so the types name it.
+        for name in ("test.yaml", "ad.yaml", "document.yaml")
+            @test occursin(
+                "types: [opened, synchronize, reopened, ready_for_review]",
+                wf(name)
+            )
+        end
+        for name in ("benchmark.yaml",)
+            text = wf(name)
+            @test occursin(
+                "types: [opened, synchronize, reopened, ready_for_review, " *
+                    "labeled]", text
+            )
+            # Gated on the label and on not being a draft, and a label other
+            # than the benchmark one neither runs nor cancels a run.
+            @test occursin("'run-benchmarks'", text)
+            @test occursin("github.event.pull_request.draft != true", text)
+            @test occursin("github.event.action != 'labeled'", text)
+            @test occursin(
+                "github.event.label.name != 'run-benchmarks' && " *
+                    "github.run_id || github.ref",
+                text
+            )
+            @test occursin("ensure-label:", text)
+        end
+    end
+end
