@@ -27,6 +27,16 @@ See [Infrastructure and template sync](@ref infrastructure) for the full split.
 
 This site is itself a scaffolded adopter, so its pages are a worked example.
 
+## [Light and dark logos](@id light-dark-logos)
+
+Keep the package logo at `docs/src/assets/logo.svg`.
+If it does not read on a dark background, add `docs/src/assets/logo-dark.svg` beside it.
+The docs navbar then shows `logo.svg` on the light theme and `logo-dark.svg` on the dark theme.
+`update` writes the README title as a `<picture>` with a `prefers-color-scheme: dark` source.
+It rewrites only the kit's own `<img>` tag, so a `<picture>` you wrote stays as it is.
+The home page is built from the README without the logo, whichever form it takes.
+[`test_docs_logo`](@ref) fails if `logo.svg` is missing.
+
 ## [Documenting extensions](@id documenting-extensions)
 
 Each `[extensions]` entry gets a page under `docs/src/extensions/` and a nav entry labelled with its trigger package, such as `Plots`.

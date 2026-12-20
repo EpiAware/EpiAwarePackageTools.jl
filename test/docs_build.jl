@@ -4305,3 +4305,40 @@ end
         end
     end
 end
+
+@testitem "build_index strips a logo picture block whole" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    mktempdir() do dir
+        readme = joinpath(dir, "README.md")
+        write(
+            readme,
+            """
+            # Pkg
+
+            <picture>
+              <source media="(prefers-color-scheme: dark)"
+                srcset="docs/src/assets/logo-dark.svg">
+              <img src="docs/src/assets/logo.svg" width="150" alt="Pkg logo">
+            </picture>
+
+            Body text.
+
+            <picture><img src="other.png" alt="kept"></picture>
+            """
+        )
+        dest = joinpath(dir, "index.md")
+        DB.build_index(;
+            readme = readme, dest = dest, repo = "Org/Pkg.jl",
+            execute = false
+        )
+        out = read(dest, String)
+        @test !occursin("logo", out)
+        @test !occursin("<source", out)
+        @test occursin("Body text.", out)
+        # A picture that is not the logo stays.
+        @test occursin("other.png", out)
+    end
+end

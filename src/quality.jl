@@ -1310,6 +1310,34 @@ function _docs_prose_files(root::AbstractString, dirs, ignore::AbstractVector)
 end
 
 @doc raw"""
+    test_docs_logo(root)
+
+Assert the package at `root` ships `docs/src/assets/logo.svg`.
+
+The docs navbar, the home page and the README title all read that file, so a
+package without it builds a site with a broken logo. `update` seeds a
+placeholder, so a missing file means it was deleted or never synced. A package
+may add `docs/src/assets/logo-dark.svg` for dark backgrounds, which the docs
+and the README title then pick up.
+
+```julia
+test_docs_logo(pkgdir(MyPackage))
+```
+"""
+function test_docs_logo(root::AbstractString)
+    return @testset "Docs logo: $(basename(abspath(root)))" begin
+        logo = joinpath(root, "docs", "src", "assets", "logo.svg")
+        found = isfile(logo)
+        found || @error(
+            "docs/src/assets/logo.svg is missing; run `update` to seed " *
+                "a placeholder or add the package logo",
+            root = abspath(root)
+        )
+        @test found
+    end
+end
+
+@doc raw"""
     test_docs_prose(root; dirs = ("docs/src",), banned = BANNED_README_WORDS,
         max_sentence_words = 40, ignore = String[])
 

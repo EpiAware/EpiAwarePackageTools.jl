@@ -318,6 +318,16 @@ function _strip_line_comments_outside_code_spans(
     return String(take!(out)), in_comment
 end
 
+# A `<picture>` block that names the package logo (`assets/logo.svg` or
+# `assets/logo-dark.svg`), which may span lines. The home page shows the logo
+# in the navbar, so the whole block goes, not only its `<img>`.
+const _LOGO_PICTURE = Regex(
+    "[ \\t]*<picture>(?:(?!</picture>).)*?assets/logo(?:-dark)?\\.svg" *
+        "(?:(?!</picture>).)*</picture>[ \\t]*", "s"
+)
+
+_without_logo_picture(text::AbstractString) = replace(text, _LOGO_PICTURE => "")
+
 @doc raw"""
     build_index(; readme, dest, repo, execute=true,
                 rewrites=Pair{String,String}[], strip_sections=String[])
@@ -325,8 +335,8 @@ end
 Generate `dest` (the docs home page) from the package `readme`.
 
 The managed badge block (between the `<!-- badges:start -->` /
-`<!-- badges:end -->` markers) and an inline logo `<img>` in the title are
-removed. Every other HTML comment is stripped too, including multi-line ones:
+`<!-- badges:end -->` markers) and the logo in the title are removed, whether
+it is an inline `<img>` or a `<picture>` block with a dark-mode `<source>`. Every other HTML comment is stripped too, including multi-line ones:
 DocumenterVitepress' typographic pass turns the `--` inside a surviving
 comment into an en-dash, rendering the marker as literal text. The
 README itself is left untouched. All four CommonMark code forms are
@@ -355,7 +365,7 @@ function build_index(;
     strip_level = 0
     in_fence = false
     in_comment = false
-    for line in eachline(readme)
+    for line in eachline(IOBuffer(_without_logo_picture(read(readme, String))))
         if occursin("<!-- badges:start -->", line)
             in_badges = true
             continue

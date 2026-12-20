@@ -2513,3 +2513,41 @@ end
         @test isempty(r.problems)
     end
 end
+
+@testitem "test_docs_logo fails visibly when logo.svg is missing" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mutable struct CountingTestSet <: Test.AbstractTestSet
+        description::String
+        fails::Int
+    end
+    CountingTestSet(desc::String; kwargs...) = CountingTestSet(desc, 0)
+    function Test.record(ts::CountingTestSet, child::CountingTestSet)
+        ts.fails += child.fails
+        return child
+    end
+    function Test.record(ts::CountingTestSet, res::Test.Result)
+        (res isa Test.Fail || res isa Test.Error) && (ts.fails += 1)
+        return res
+    end
+    function Test.finish(ts::CountingTestSet)
+        Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
+        return ts
+    end
+    function check_flags(f)
+        ts = @testset CountingTestSet "check_flags" begin
+            f()
+        end
+        return ts.fails > 0
+    end
+
+    mktempdir() do dir
+        assets = joinpath(dir, "docs", "src", "assets")
+        mkpath(assets)
+        write(joinpath(assets, "logo.svg"), "<svg/>")
+        @test !check_flags(() -> test_docs_logo(dir))
+        rm(joinpath(assets, "logo.svg"))
+        @test check_flags(() -> test_docs_logo(dir))
+    end
+end

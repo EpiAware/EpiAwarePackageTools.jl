@@ -125,7 +125,7 @@ export test_docstring_format, test_ext_ambiguities, test_doctest,
     test_formatting, test_linting
 export test_readme_sections
 export test_readme_placeholders, test_readme_prose, test_readme_bullets,
-    test_docs_prose
+    test_docs_prose, test_docs_logo
 export test_docs_layout, test_docs_pages_in_sync
 export test_comment_history, test_no_news_file
 export test_option_validation
