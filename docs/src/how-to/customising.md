@@ -33,8 +33,9 @@ The `Extensions` group sits under Reference.
 Write what the extension adds and what a reader must load to get it.
 
 Both `scaffold` and `update` seed a page that is missing, and never rewrite one that exists.
-The seeded API block is inert unless `docs/Project.toml` already lists the extension's trigger packages; `update` does not add weak dependencies to `docs/Project.toml`.
-To turn a seeded page on, add the trigger package to `docs/Project.toml` and replace the outer block with the one inside it.
+They also add each extension's trigger packages to `docs/Project.toml`, with the bound the package gives them, so the seeded API block is live and the extension's docstrings render.
+To keep a heavy trigger out of the docs environment, set `const EXTENSION_TRIGGERS_IN_DOCS = false` in `docs/docs_config.jl`.
+The seeded block is then inert: add the trigger package to `docs/Project.toml` and replace the outer block with the one inside it.
 
 For one `docs/src/extensions.md` page with a section per extension, set `const EXTENSIONS_SINGLE_PAGE = true` in `docs/docs_config.jl`.
 
