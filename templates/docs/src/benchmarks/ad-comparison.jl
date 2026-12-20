@@ -307,12 +307,13 @@ end
 
 ## What this build is missing, as prose: empty when it has every backend the
 ## registry declares, naming any backend that stopped while being measured here.
+failure_note(failures) = string(
+    "These backends stopped while being measured here, so they have no ",
+    "timings on this page: ",
+    join((string(n, " (", r, ")") for (n, r) in failures), ", "), ".\n"
+)
 status_note = if published === nothing
-    isempty(live_failures) ? "" : string(
-        "These backends stopped while being measured here, so they have no ",
-        "timings on this page: ",
-        join((string(n, " (", r, ")") for (n, r) in live_failures), ", "), ".\n"
-    )
+    isempty(live_failures) ? "" : failure_note(live_failures)
 else
     EpiAwarePackageTools.ad_benchmark_note(published)
 end
