@@ -5145,7 +5145,7 @@
                 @test res.workspace === :injected
                 proj = read(joinpath(dir, "Project.toml"), String)
                 @test occursin("[workspace]", proj)
-                @test occursin("projects = [\"test\", \"docs\"]", proj)
+                @test occursin("projects = [\"test\"]", proj)
                 # Injected once; a later update preserves it (a package may
                 # extend `projects`, so it is never reverted).
                 res2 = update(dir; ad = false)
@@ -5154,7 +5154,7 @@
             end
         end
 
-        @testset "update mirrors root git pins into docs when it is out of the workspace" begin
+        @testset "update mirrors root git pins into docs outside the workspace" begin
             sibling = "22222222-2222-2222-2222-222222222222"
             pin = "Sibling = {url = \"https://example.org/Sibling.jl\", " *
                 "rev = \"abc123\"}"
@@ -5187,12 +5187,20 @@
                 after = read(joinpath(dir, "docs", "Project.toml"), String)
                 @test after == before
             end
-            # Docs inside the workspace reads the root pins: nothing is copied.
+            # Docs inside a package-extended workspace reads the root pins:
+            # nothing is copied.
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")
                 scaffold(dir; ad = false)
                 path = joinpath(dir, "Project.toml")
-                write(path, read(path, String) * root_pins)
+                write(
+                    path,
+                    replace(
+                        read(path, String),
+                        "projects = [\"test\"]" =>
+                            "projects = [\"test\", \"docs\", \"bench\"]"
+                    ) * root_pins
+                )
                 update(dir; ad = false)
                 docs = Pkg.TOML.parsefile(joinpath(dir, "docs", "Project.toml"))
                 @test !haskey(docs["sources"], "Sibling")
