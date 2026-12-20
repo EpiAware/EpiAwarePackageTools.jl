@@ -263,6 +263,8 @@ The docs build resolves the branch with `git`, as the performance-history page d
 
 If the run has no gradient numbers, the docs build measures every (backend, scenario) pair itself.
 That is fine for a small registry but does not fit in a CI job for a large one.
+It measures each backend in a process of its own, so an abort inside one backend's compiler ends that process only and returns its memory.
+A backend whose process stops has no timings, and the page names it and the reason in a note above the summary, and the build log carries the last output.
 
 `AD_BENCHMARK_RESULTS` names a results file or a directory of them.
 In a directory, `latest.json` wins, otherwise the most recently written file.
