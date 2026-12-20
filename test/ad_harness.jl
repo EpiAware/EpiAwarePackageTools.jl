@@ -691,3 +691,64 @@ end
         @test !run_check()
     end
 end
+
+@testitem "check_broken replays a tape prepared at the preparation point" begin
+    using Test
+    using EpiAwarePackageTools
+    using ADTypes: AutoForwardDiff, AutoReverseDiff
+    using DifferentiationInterface: DifferentiationInterface
+    import DifferentiationInterfaceTest as DIT
+    import ForwardDiff, ReverseDiff
+
+    ref(f, θ) = DifferentiationInterface.gradient(f, AutoForwardDiff(), θ)
+    # A branch on the value: a tape recorded at the zero vector takes the
+    # linear branch, so it is stale at a point on the other side.
+    branching(x) = x[1] > 0.5 ? sum(abs2, x) : sum(x)
+    steady(x) = sum(abs2, x)
+    θ = [1.0, 2.0]
+    stale = DIT.Scenario{:gradient, :out}(
+        branching, θ; name = "branching", res1 = ref(branching, θ)
+    )
+    fine = DIT.Scenario{:gradient, :out}(
+        steady, θ; name = "steady", res1 = ref(steady, θ)
+    )
+    compiled = AutoReverseDiff(compile = true)
+    # The tape is recorded at the zero vector, so a fresh gradient at `θ`
+    # would be right and the replay is wrong.
+    @test DifferentiationInterface.gradient(branching, compiled, θ) ≈
+        ref(branching, θ)
+    mutable struct Tally <: Test.AbstractTestSet
+        description::String
+        fails::Int
+        broken::Int
+    end
+    Tally(desc::String; kwargs...) = Tally(desc, 0, 0)
+    function Test.record(ts::Tally, child::Tally)
+        ts.fails += child.fails
+        ts.broken += child.broken
+        return child
+    end
+    function Test.record(ts::Tally, res::Test.Result)
+        (res isa Test.Fail || res isa Test.Error) && (ts.fails += 1)
+        res isa Test.Broken && (ts.broken += 1)
+        return res
+    end
+    function Test.finish(ts::Tally)
+        Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
+        return ts
+    end
+    function tally(s, b)
+        return @testset Tally "t" begin
+            check_broken([s], b; strict = true, label = "b")
+        end
+    end
+    # A declared-broken entry whose replay is wrong stays broken.
+    r = tally(stale, compiled)
+    @test (r.fails, r.broken) == (0, 1)
+    # One that works is reported as fixed, a failure under `strict`.
+    r = tally(fine, compiled)
+    @test (r.fails, r.broken) == (1, 0)
+    # A backend with no recorded tape takes the same path and is unchanged.
+    r = tally(stale, AutoForwardDiff())
+    @test (r.fails, r.broken) == (1, 0)
+end

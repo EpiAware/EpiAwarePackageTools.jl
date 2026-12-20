@@ -368,12 +368,32 @@ function _gradient_tolerance(reg, name, rtol, atol)
     )
 end
 
+# The gradient at `scen.x` from a preparation at `scen.prep_args`, as
+# `DifferentiationInterfaceTest` takes it, or a plain gradient with no
+# preparation point.
+function _prepared_gradient(DI, scen, backend)
+    prep_args = hasproperty(scen, :prep_args) ? scen.prep_args : nothing
+    if prep_args === nothing || !hasproperty(prep_args, :x)
+        return DI.gradient(scen.f, backend, scen.x, scen.contexts...)
+    end
+    prep = DI.prepare_gradient(
+        scen.f, backend, prep_args.x, prep_args.contexts...
+    )
+    return DI.gradient(scen.f, prep, backend, scen.x, scen.contexts...)
+end
+
 @doc raw"""
     check_broken(scenarios_list, backend; rtol = 1e-6, atol = 1e-6,
         strict = false, label = "")
 
-Run each scenario through plain `DifferentiationInterface.gradient` and record
-whether it matches its reference.
+Run each scenario as the correctness tests do and record whether it matches
+its reference.
+The gradient is prepared at the scenario's preparation point (`prep_args`, the
+zero vector by default) and then taken at its test point.
+For a backend that records its preparation, such as compiled ReverseDiff, this
+replays a tape recorded elsewhere, so a function whose branches depend on the
+input and give a wrong gradient on replay is reported as broken.
+A scenario with no `prep_args` takes a plain `DifferentiationInterface.gradient`.
 
 A scenario passes (`@test true`) when the gradient is a finite vector matching
 `scen.res1` within tolerance, and is marked `@test_broken` otherwise. This lets
@@ -395,9 +415,7 @@ function check_broken(
     )
     for scen in scenarios_list
         ok = try
-            g = Base.invokelatest(
-                DI.gradient, scen.f, backend, scen.x, scen.contexts...
-            )
+            g = Base.invokelatest(_prepared_gradient, DI, scen, backend)
             ref = scen.res1
             g isa AbstractVector && all(isfinite, g) && ref !== nothing &&
                 isapprox(g, ref; rtol = rtol, atol = atol)
