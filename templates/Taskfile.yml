@@ -61,21 +61,25 @@ tasks:
       - echo "✅ Formatting check completed"
 
   test-ad:
-    desc: Run AD gradient tests directly (isolated environment)
+    desc: >-
+      Run AD gradient tests directly (isolated environment), with the Julia
+      flags of the CI AD job, so code coverage is on. Enzyme type failures
+      show only with it. For a quick run, COVERAGE=none task test-ad
     cmds:
       - echo "🔁 Running AD gradient tests..."
       - julia --project=test/ad -e 'using Pkg; Pkg.instantiate()'
-      - julia --project=test/ad test/ad/runtests.jl
+      - julia --project=test/ad --code-coverage={{.COVERAGE | default "user"}} test/ad/runtests.jl
       - echo "✅ AD gradient tests completed"
 
   test-ad-backend:
     desc: >-
       Run AD gradient tests for a single backend tag, as the per-backend CI
-      does (e.g. TAG=enzyme_reverse task test-ad-backend)
+      does (e.g. TAG=enzyme_reverse task test-ad-backend), with code coverage
+      on as in CI. For a quick run, COVERAGE=none TAG=... task test-ad-backend
     cmds:
       - echo "🔁 Running AD gradient tests for {{.TAG}}..."
       - julia --project=test/ad -e 'using Pkg; Pkg.instantiate()'
-      - julia --project=test/ad test/ad/runtests.jl {{.TAG}}
+      - julia --project=test/ad --code-coverage={{.COVERAGE | default "user"}} test/ad/runtests.jl {{.TAG}}
       - echo "✅ AD gradient tests for {{.TAG}} completed"
 
   test-extensions:

@@ -121,6 +121,9 @@ An extension whose triggers are not in that environment is not checked, and no t
 - `task test-ad` runs every backend in the AD environment.
 - `TAG=enzyme_reverse task test-ad-backend` runs one backend by tag, as CI does.
 
+Both run with the Julia flags of the CI AD job, so code coverage is on.
+Enzyme type failures show only with coverage on, and a run without it can pass what CI fails.
+For a quick run, set `COVERAGE=none`, for example `COVERAGE=none task test-ad`.
 Running one backend by tag is the fastest way to reproduce a CI failure that only one backend hits.
 
 ## The backend matrix
