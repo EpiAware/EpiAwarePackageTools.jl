@@ -2312,8 +2312,8 @@ end
         end
         return ts.fails > 0
     end
-    problems(root; kwargs...) =
-        EpiAwarePackageTools._source_pin_problems(root, "test", String[])
+    report(root; ignore = String[]) =
+        EpiAwarePackageTools._source_pin_report(root, "test", ignore)
 
     pin(rev) = "{url = \"https://github.com/EpiAware/EpiAwareADTools.jl\", " *
         "rev = \"$rev\"}"
@@ -2338,53 +2338,68 @@ end
             "path = \"../deps/Dep\"\nrepo-rev = \"8e41530aa\"\n"
         write(joinpath(root, "test", "Manifest.toml"), manifest)
 
-        # The environment does not pin the shared package at all.
+        # The environment does not pin the shared package at all: an error
+        # naming the package and the rev the dependency pins.
         write(
             joinpath(root, "test", "Project.toml"),
             "[deps]\nDep = \"00000000-0000-0000-0000-000000000002\"\n"
         )
-        found = problems(root)
-        @test length(found) == 1
-        @test occursin("EpiAwareADTools", only(found))
-        @test occursin("Dep@8e41530", only(found))
+        r = report(root)
+        @test length(r.problems) == 1
+        @test occursin("EpiAwareADTools", only(r.problems))
+        @test occursin("9a2e659 (Dep@8e41530)", only(r.problems))
+        @test isempty(r.warnings)
         @test check_flags(() -> test_source_pins(root))
 
-        # It pins another rev: both revs and who pins each are named.
+        # A direct pin at another rev only warns, naming both revs.
         write(
             joinpath(root, "test", "Project.toml"),
             "[deps]\nDep = \"00000000-0000-0000-0000-000000000002\"\n" *
                 "[sources]\nEpiAwareADTools = " * pin("337ecaa") * "\n"
         )
-        found = problems(root)
-        @test length(found) == 1
-        @test occursin("337ecaa (test/Project.toml)", only(found))
-        @test occursin("9a2e659 (Dep@8e41530)", only(found))
-        @test check_flags(() -> test_source_pins(root))
+        r = report(root)
+        @test isempty(r.problems)
+        @test length(r.warnings) == 1
+        @test occursin("337ecaa (test/Project.toml)", only(r.warnings))
+        @test occursin("9a2e659 (Dep@8e41530)", only(r.warnings))
+        test_source_pins(root)
 
-        # The same rev passes, and so does an ignored package name.
+        # The same rev gives neither, and an ignored name is left out.
         write(
             joinpath(root, "test", "Project.toml"),
             "[deps]\nDep = \"00000000-0000-0000-0000-000000000002\"\n" *
                 "[sources]\nEpiAwareADTools = " * pin("9a2e659") * "\n"
         )
-        @test isempty(problems(root))
-        test_source_pins(root)
+        r = report(root)
+        @test isempty(r.problems) && isempty(r.warnings)
         write(
             joinpath(root, "test", "Project.toml"),
-            "[deps]\nDep = \"00000000-0000-0000-0000-000000000002\"\n" *
-                "[sources]\nEpiAwareADTools = " * pin("337ecaa") * "\n"
+            "[deps]\nDep = \"00000000-0000-0000-0000-000000000002\"\n"
         )
         test_source_pins(root; ignore = ["EpiAwareADTools"])
 
-        # A source outside the org is not compared, and an environment with no
-        # manifest cannot be read, so it is skipped.
+        # A source outside the org is not compared.
         write(
             joinpath(root, "deps", "Dep", "Project.toml"),
             "name = \"Dep\"\n[sources]\nOther = " *
                 "{url = \"https://github.com/Org/Other.jl\", rev = \"x\"}\n"
         )
         test_source_pins(root)
+
+        # An environment with no manifest is skipped with a reason, and so is
+        # a dependency whose checkout is missing.
         rm(joinpath(root, "test", "Manifest.toml"))
+        r = report(root)
+        @test occursin("no Manifest.toml", r.skipped)
         test_source_pins(root)
+        write(
+            joinpath(root, "test", "Manifest.toml"),
+            "[deps]\n\n[[deps.Dep]]\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000002\"\n" *
+                "path = \"../deps/Gone\"\n"
+        )
+        r = report(root)
+        @test occursin("Dep", r.skipped)
+        @test isempty(r.problems)
     end
 end
