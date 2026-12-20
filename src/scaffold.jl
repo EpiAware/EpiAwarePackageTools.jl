@@ -1580,7 +1580,8 @@ function scaffold_inputs(
         REVIEWER = owner.reviewer, YEAR = string(yr), LICENSE = license,
         DOCS_DEPLOY_URL = docs_deploy_url, DOCS_URL = docs_url,
         DOCS_TIMEOUT_WITH = _docs_timeout_with(
-            docs_timeout; split_deploy = _docs_split_deploy(target_dir)
+            docs_timeout; split_deploy = _docs_split_deploy(target_dir),
+            committed = _docs_timeout_committed(target_dir)
         ),
         AD_TIMEOUT_LINE = _ad_timeout_line(ad_timeout),
         DOWNGRADE_TIMEOUT_LINE = _downgrade_timeout_line(downgrade_timeout),
@@ -4874,6 +4875,13 @@ function _docs_split_deploy(target_dir::AbstractString)
     return String(something(m.captures[3])) == _seed_ref("documentation.yml")
 end
 
+# Whether the committed documentation caller already sets `timeout_minutes`.
+function _docs_timeout_committed(target_dir::AbstractString)
+    f = joinpath(target_dir, ".github", "workflows", "document.yaml")
+    isfile(f) || return false
+    return occursin(r"(?m)^\s+timeout_minutes:", read(f, String))
+end
+
 # The docs job timeout in minutes when a package sets none. The reusable's own
 # 45 is too short for a package whose AD comparison page measures each backend
 # in a process of its own (one build needed about 46), so the caller passes
@@ -4881,13 +4889,15 @@ end
 const _DOCS_TIMEOUT_DEFAULT = 90
 
 function _docs_timeout_with(
-        docs_timeout::Union{Nothing, Integer}; split_deploy::Bool = false
+        docs_timeout::Union{Nothing, Integer}; split_deploy::Bool = false,
+        committed::Bool = false
     )
     # Build and deploy run as separate jobs, so a cancelled pull request
     # build never interrupts a gh-pages push.
     split = split_deploy ? "      split_deploy: true\n" : ""
     head = "    with:\n" * split
-    docs_timeout === nothing && !split_deploy && return ""
+    # A timeout already committed is the package's, so the kit adds none.
+    docs_timeout === nothing && committed && return split_deploy ? head : ""
     docs_timeout === nothing && return string(
         head, "      timeout_minutes: ", _DOCS_TIMEOUT_DEFAULT, "\n"
     )

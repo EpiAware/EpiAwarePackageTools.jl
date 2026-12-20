@@ -4670,8 +4670,10 @@
 
         @testset "docs_timeout sets the Documenter build timeout (#154)" begin
             using EpiAwarePackageTools: _docs_timeout_with
-            # No timeout and no split deploy -> nothing to render.
-            @test _docs_timeout_with(nothing) == ""
+            # A committed timeout is kept and the kit adds none.
+            @test _docs_timeout_with(nothing; committed = true) == ""
+            @test _docs_timeout_with(nothing) ==
+                "    with:\n      timeout_minutes: 90\n"
             # The kit default outlasts the reusable's 45 min.
             @test _docs_timeout_with(nothing; split_deploy = true) ==
                 "    with:\n      split_deploy: true\n" *
