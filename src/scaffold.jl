@@ -5633,16 +5633,13 @@ const _MIRRORED_ENVS = (
 )
 
 # An environment outside the root workspace does not read the root
-# `[sources]`. A dependency the package pins by git is then unregistered there.
-# For `docs`, each such pin is copied into `docs/Project.toml`, with the
-# `[deps]` entry Pkg requires of a source and the package's own compat bound,
-# so the docs build resolves. For the other environments a pin is copied only
-# for a package the environment already lists in `[deps]` or `[extras]`, which
-# is exactly where `test_source_pins` asks for it: a package that is only a
-# transitive dependency there takes the package's own pin and needs none. Only
-# an environment that depends on the package is changed, and existing entries
-# are kept. The kit's own pin is managed separately. Returns the relative
-# paths rewritten.
+# `[sources]`. A dependency the package pins by git is then unregistered there
+# and cannot resolve, and Pkg reaches that pin only through the package, which
+# `test_source_pins` reports. Each such pin is copied into the environment's
+# `Project.toml`, with the `[deps]` entry Pkg requires of a source and the
+# package's own compat bound. Only an environment that depends on the package
+# is changed, and existing entries are kept. The kit's own pin is managed
+# separately. Returns the relative paths rewritten.
 function _mirror_env_sources!(target_dir::AbstractString, rel::AbstractString)
     root = joinpath(target_dir, "Project.toml")
     isfile(root) || return String[]
@@ -5655,7 +5652,6 @@ function _mirror_env_sources!(target_dir::AbstractString, rel::AbstractString)
     root_sources = get(root_toml, "sources", Dict{String, Any}())
     root_deps = get(root_toml, "deps", Dict{String, Any}())
     root_compat = get(root_toml, "compat", Dict{String, Any}())
-    add_deps = rel == "docs/Project.toml"
     edited = _edit_project!(_dest_path(target_dir, rel)) do project
         haskey(get(project, "deps", Dict{String, Any}()), own) || return nothing
         for name in sort!(collect(keys(root_sources)))
@@ -5665,10 +5661,7 @@ function _mirror_env_sources!(target_dir::AbstractString, rel::AbstractString)
             haskey(get(project, "sources", Dict{String, Any}()), name) &&
                 continue
             haskey(root_deps, name) || continue
-            direct = haskey(get(project, "deps", Dict{String, Any}()), name) ||
-                haskey(get(project, "extras", Dict{String, Any}()), name)
-            (add_deps || direct) || continue
-            add_deps && get!(_table!(project, "deps"), name, root_deps[name])
+            get!(_table!(project, "deps"), name, root_deps[name])
             _table!(project, "sources")[name] = copy(spec)
             haskey(root_compat, name) || continue
             get!(_table!(project, "compat"), name, root_compat[name])
