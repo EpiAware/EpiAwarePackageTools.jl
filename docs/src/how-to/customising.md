@@ -20,7 +20,8 @@ See [Infrastructure and template sync](@ref infrastructure) for the full split.
 ## Making it your own
 
 - Replace the quickstart in `tutorials/index.md` with real install steps and a runnable first example.
-- Add a page in the folder of its group (tutorials, how-to, explanation, reference), then list it in `docs/docs_config.jl`. `update` writes it into `docs/pages.jl`.
+- Add a page in the folder of its group (tutorials, how-to, explanation, reference), then list it in `docs/docs_config.jl`.
+  `update` writes it into `docs/pages.jl`.
 - Pages appear in the order you list them.
   The kit fixes the order of the groups.
 

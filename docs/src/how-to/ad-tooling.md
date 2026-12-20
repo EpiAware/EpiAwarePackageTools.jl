@@ -79,11 +79,15 @@ Each backend's open failures are printed with their causes, and added to the Git
 ### Checking the reference
 
 Every backend is compared to the ForwardDiff reference, so an error specific to ForwardDiff would pass unseen.
-The ForwardDiff job therefore also checks each reference against finite differences ([`test_reference_gradients`](@ref)), for scenarios with at most 20 inputs, at `rtol = 1e-4`.
-The check calls `DifferentiationInterface.gradient` with the `AutoFiniteDifferences` backend (a 5-point central method from FiniteDifferences.jl), so it needs `FiniteDifferences` in the `test/ad` environment.
+The ForwardDiff job therefore also checks each reference against finite differences ([`test_reference_gradients`](@ref)).
+It does this for scenarios with at most 20 inputs, at `rtol = 1e-4`.
+The check calls `DifferentiationInterface.gradient` with the `AutoFiniteDifferences` backend, a 5-point central method from FiniteDifferences.jl.
+It therefore needs `FiniteDifferences` in the `test/ad` environment.
 `scaffold` seeds it, and `update` adds it to an existing `test/ad/Project.toml`.
 Where they are meaningless (a non-smooth scenario), name it in `reference_skip_scenarios()` with the reason.
-Where a scenario holds part of its computation out of differentiation, so that `f` is not what its gradient is of, name the function to difference instead in `reference_function_overrides()`, a `Dict` from scenario name to a function with the signature of `f`.
+Where a scenario holds part of its computation out of differentiation, `f` is not what its gradient is of.
+Name the function to difference instead in `reference_function_overrides()`.
+It is a `Dict` from scenario name to a function with the signature of `f`.
 A skipped reference is an open failure and is reported with the others, under the ForwardDiff backend.
 Pass `check_reference = false` to `test_working_backend` to turn the check off.
 
