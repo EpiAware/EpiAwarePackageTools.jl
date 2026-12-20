@@ -9332,6 +9332,7 @@ end
 @testitem "the benchmark page reads an optional benchmark_scenario_names" begin
     using Test
     using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
 
     mktempdir() do dir
         write(
