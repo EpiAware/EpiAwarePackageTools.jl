@@ -9357,3 +9357,41 @@ end
         @test occursin("envs = (\"test/ad\",)", ad)
     end
 end
+
+@testitem "the benchmark page reads an optional benchmark_scenario_names" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true)
+        page = read(
+            joinpath(dir, "docs", "src", "benchmarks", "ad-comparison.jl"),
+            String
+        )
+        # The page keeps the scenarios the accessor names, when it exists.
+        @test occursin("isdefined(ADFixtures, :benchmark_scenario_names)", page)
+        @test occursin("filter(s -> s.name in keep_names, scenario_list)", page)
+        # The seed leaves the accessor undefined, so the full registry runs.
+        fixtures = read(
+            joinpath(dir, "test", "ADFixtures", "src", "ADFixtures.jl"), String
+        )
+        @test !occursin(
+            "benchmark_scenario_names()", replace(
+                fixtures, r"(?m)^#.*$" => ""
+            )
+        )
+        # A resync leaves the page as the template renders it.
+        update(dir)
+        @test read(
+            joinpath(dir, "docs", "src", "benchmarks", "ad-comparison.jl"),
+            String
+        ) == page
+    end
+end

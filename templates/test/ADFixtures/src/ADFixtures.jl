@@ -88,6 +88,11 @@ reason each cannot run.
 """
 backend_skip_scenarios() = Dict{String, Dict{String, String}}()
 
+# Optional, so it is not defined here: define `benchmark_scenario_names()` in
+# this module to return the scenario names the docs benchmark page measures,
+# when the full registry makes that build too slow. The managed page reads it
+# when it exists.
+
 @doc raw"""
 Scenarios whose ForwardDiff reference is not cross-checked against finite
 differences (non-smooth ones), as `name => reason`.

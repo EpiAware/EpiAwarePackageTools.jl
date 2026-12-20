@@ -64,6 +64,9 @@ Optional accessors, which default to empty:
 
 Each is a `Dict` from scenario name to the reason it is broken, and the per-backend ones are keyed by backend name first.
 
+A package can also define `benchmark_scenario_names()`, a vector of scenario names, to limit what the docs benchmark page measures when the full registry makes the docs build too slow.
+The seed does not define it, and the managed page reads it when it exists.
+
 ```julia
 backend_broken_scenarios() = Dict(
     "Enzyme reverse" => Dict("AR" => "needs runtime activity: ..."),
