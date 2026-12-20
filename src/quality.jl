@@ -1992,7 +1992,10 @@ function _manifest_entry_dir(
         name::AbstractString, entry::AbstractDict, manifest_dir::AbstractString
     )
     path = get(entry, "path", nothing)
-    path isa AbstractString && return normpath(manifest_dir, path)
+    if path isa AbstractString
+        dir = normpath(manifest_dir, path)
+        return isdir(dir) ? dir : nothing
+    end
     tree = get(entry, "git-tree-sha1", nothing)
     uuid = get(entry, "uuid", nothing)
     (tree isa AbstractString && uuid isa AbstractString) || return nothing
@@ -2043,73 +2046,106 @@ function _dependency_pins(manifest::AbstractString)
     return pins
 end
 
-# The problems with the org git pins of one environment, as messages.
-function _source_pin_problems(
+# The names of the dependencies in a manifest whose checkout is not on this
+# machine, so their `[sources]` could not be read.
+function _unread_dependencies(manifest::AbstractString)
+    parsed = Pkg.TOML.tryparse(read(manifest, String))
+    parsed isa AbstractDict || return String[]
+    deps = get(parsed, "deps", parsed)
+    deps isa AbstractDict || return String[]
+    missing_ = String[]
+    for name in sort!(collect(keys(deps)))
+        entries = deps[name]
+        entries isa AbstractVector || continue
+        for entry in entries
+            entry isa AbstractDict || continue
+            haskey(entry, "path") || haskey(entry, "git-tree-sha1") || continue
+            _manifest_entry_dir(name, entry, dirname(manifest)) === nothing &&
+                push!(missing_, String(name))
+        end
+    end
+    return unique(missing_)
+end
+
+# What the org git pins of one environment show: `problems` (errors),
+# `warnings` and `skipped`, a reason the environment was not read or `nothing`.
+#
+# A pin in the environment's own `[sources]` wins over the `[sources]` of a
+# dependency, so a package a dependency pins but the environment does not is a
+# problem: Pkg falls back to the dependency's rev. A direct pin that differs
+# from a dependency's pin only warns, since upstream pins lag routinely.
+function _source_pin_report(
         root::AbstractString, env::AbstractString, ignore::AbstractVector
     )
+    none = (; problems = String[], warnings = String[], skipped = nothing)
     rel = isempty(env) ? "Project.toml" : string(env, "/Project.toml")
     file = joinpath(root, split(rel, '/')...)
-    isfile(file) || return String[]
+    isfile(file) || return none
     project = Pkg.TOML.tryparse(read(file, String))
-    project isa AbstractDict || return String[]
-    own = get(project, "name", "")
-    direct = _org_git_pins(get(project, "sources", nothing), rel)
+    project isa AbstractDict || return none
     manifest = _workspace_manifest_path(root, env)
-    reachable = if isfile(manifest)
-        _dependency_pins(manifest)
-    else
-        Pair{String, Tuple{String, String}}[]
-    end
-    skip = Set{String}(vcat(String[own], String.(ignore)))
+    isfile(manifest) || return (;
+        problems = String[], warnings = String[],
+        skipped = "no Manifest.toml, so the environment is not instantiated",
+    )
+    direct = _org_git_pins(get(project, "sources", nothing), rel)
+    reachable = _dependency_pins(manifest)
+    skip = Set{String}(vcat(String[get(project, "name", "")], String.(ignore)))
     problems = String[]
-    names = sort!(unique(first.(vcat(direct, reachable))))
-    for name in filter(!in(skip), names)
+    warnings = String[]
+    for name in sort!(unique(first.(reachable)))
+        name in skip && continue
         mine = [rev_who for (n, rev_who) in direct if n == name]
         theirs = [rev_who for (n, rev_who) in reachable if n == name]
-        isempty(theirs) && continue
         if isempty(mine)
+            revs = join((string(r, " (", w, ")") for (r, w) in theirs), ", ")
             push!(
                 problems,
                 string(
-                    name, ": pinned by ", join(last.(theirs), ", "),
-                    " but not in [sources] of ", rel
+                    name, ": pinned only by dependencies, ", revs,
+                    "; pin it in [sources] of ", rel
+                )
+            )
+        elseif any(!=(first(only(mine))), first.(theirs))
+            pins = vcat(mine, theirs)
+            push!(
+                warnings,
+                string(
+                    name, ": ",
+                    join((string(r, " (", w, ")") for (r, w) in pins), ", ")
                 )
             )
         end
-        pins = vcat(mine, theirs)
-        length(unique(first.(pins))) > 1 || continue
-        push!(
-            problems,
-            string(
-                name, ": ",
-                join((string(r, " (", w, ")") for (r, w) in pins), ", ")
-            )
-        )
     end
-    return problems
+    unread = _unread_dependencies(manifest)
+    skipped = isempty(unread) ? nothing :
+        string("dependencies not installed, so not read: ", join(unread, ", "))
+    return (; problems, warnings, skipped)
 end
 
 @doc raw"""
     test_source_pins(root; ignore = String[])
 
-Assert every org package pinned by git `[sources]` in a dependency is pinned
-the same way in each environment of the package at `root`.
+Assert every org package that a dependency pins by git `[sources]` is also
+pinned in the environment's own `[sources]`.
 
-Pkg reads `[sources]` from the dependencies of an environment, so two
-dependencies that pin different revs of a shared package leave one of them
-silently in effect. For the root, `test`, `test/ad`, `test/jet`, `docs`,
-`benchmark` and `test/ADFixtures` environments that have a `Project.toml`, the
-check reads the git sources of the `EpiAware` org in the project and in each
-dependency of its `Manifest.toml`, and fails when
+Pkg reads `[sources]` from the dependencies of an environment, but a pin in the
+environment itself wins. A package that only a dependency pins therefore takes
+that dependency's rev, and with two such dependencies one of them wins
+silently. For the root, `test`, `test/ad`, `test/jet`, `docs`, `benchmark` and
+`test/ADFixtures` environments that have a `Project.toml`, the check reads the
+git sources of the `EpiAware` org in the project and in each dependency of its
+`Manifest.toml`.
 
-  - a dependency pins a package that the environment does not pin in its own
-    `[sources]`, or
-  - the pins of one package name more than one rev. The message names the
-    package, each rev and the project that pins it.
+  - It fails for a package pinned only by dependencies, naming the package and
+    the revs they pin.
+  - It warns when the environment's own pin differs from a dependency's, since
+    upstream pins lag routinely.
 
-A dependency whose checkout is not on the machine, and an environment with no
-`Manifest.toml`, cannot be read and are skipped. The package itself is never
-reported.
+An environment with no `Manifest.toml`, and a dependency whose checkout is not
+on the machine, cannot be read. Each is logged with its environment and the
+reason, and does not fail. Run the check after the environments are
+instantiated. The package itself is never reported.
 
 # Keyword Arguments
   - `ignore`: package names to leave out of the check.
@@ -2123,12 +2159,22 @@ function test_source_pins(
     )
     return @testset "Source pins: $(basename(abspath(root)))" begin
         for env in _PIN_ENVS
-            problems = _source_pin_problems(root, env, ignore)
+            report = _source_pin_report(root, env, ignore)
             where_ = isempty(env) ? "." : env
-            for problem in problems
+            for warning in report.warnings
+                @warn(
+                    "Source pin differs from a dependency's",
+                    env = where_, warning
+                )
+            end
+            report.skipped === nothing || @info(
+                "Source pins not fully checked", env = where_,
+                reason = report.skipped
+            )
+            for problem in report.problems
                 @error "Source pin" env = where_ problem
             end
-            @test isempty(problems)
+            @test isempty(report.problems)
         end
     end
 end
