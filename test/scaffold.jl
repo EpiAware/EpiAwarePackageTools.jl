@@ -9500,11 +9500,11 @@ end
         scaffold(dir; ad = true)
         taskfile = read(joinpath(dir, "Taskfile.yml"), String)
         # Both local entry points pass the CI flag, and `COVERAGE` overrides it.
-        flag = "--code-coverage={{.COVERAGE | default \"user\"}} " *
+        flag = "--code-coverage={{.COVERAGE | default \"@.\"}} " *
             "test/ad/runtests.jl"
         @test count(flag, taskfile) == 2
         @test occursin("COVERAGE=none task test-ad", taskfile)
-        # The one-off coverage task keeps its fixed flag.
-        @test occursin("--code-coverage=user test/ad/runtests.jl", taskfile)
+        # The one-off coverage task uses the same flag.
+        @test occursin("--code-coverage=@. test/ad/runtests.jl", taskfile)
     end
 end
