@@ -1595,14 +1595,7 @@ function scaffold_inputs(
         DOI = resolved_doi, ZENODO_BADGE = resolved_zenodo,
         TUTORIALS_SUBDIR = tutorials_subdir, AD_BUILD_COUNT = ad_build_count,
         AD_CODECOV_FLAGS = _ad_codecov_flags(target_dir, ad_bs),
-        AD_BACKENDS_JSON = _ad_backends_json(_ad_main_backends(ad_bs)),
-        AD_ENZYME_JOB = _ad_enzyme_job(
-            ad_bs,
-            string(
-                _ad_shards_line(ad_shard_map), _ad_timeout_line(ad_timeout),
-                _julia_threads_line(ad_julia_threads)
-            )
-        ),
+        AD_BACKENDS_JSON = _ad_backends_json(ad_bs),
         AD_BACKEND_PACKAGES = _ad_backend_packages(ad_bs),
         AD_BACKEND_DEPS = _ad_backend_deps(ad_bs),
         AD_ADTYPES_IMPORTS = _ad_adtypes_imports(ad_bs),
@@ -2776,46 +2769,6 @@ function _ad_backends_json(bs = _ad_default_backends())
         ) for b in bs
     ]
     return "[" * join(entries, ",") * "]"
-end
-
-# The Julia version the Enzyme reverse backends run on. Enzyme's reverse-mode
-# compilation can segfault in LLVM 20 (`ADCEPass`) on Julia 1.13, which ships
-# it; Julia 1.12 is unaffected. The cause in a package is usually Enzyme
-# tracing something it should treat as inactive (primal-only quadrature
-# hyperparameters, or a `const` array folded into a kernel). Only the reverse
-# backends move, so forward mode and every other backend test the current
-# release.
-const _AD_ENZYME_REVERSE_JULIA = "1.12"
-
-_ad_enzyme_reverse(b) = startswith(b.tag, "enzyme_reverse")
-
-# The backends the `ad` job keeps: all of them, less the Enzyme reverse ones
-# that `_ad_enzyme_job` moves to a job of their own.
-_ad_main_backends(bs) = [b for b in bs if !_ad_enzyme_reverse(b)]
-
-# The AD caller jobs after the first (`ad`): one more reusable call for the
-# Enzyme reverse backends, empty when none is selected. The reusable takes one
-# Julia version per call, so a per-backend version is a second job. Built with
-# the seed ref, which `_preserve_reusable_refs` overwrites with the
-# destination's Dependabot-bumped ref, like the `downgrade-compat` job.
-function _ad_enzyme_job(bs, extra_lines::AbstractString)
-    pinned = [b for b in bs if _ad_enzyme_reverse(b)]
-    isempty(pinned) && return ""
-    return string(
-        "\n\n  # Enzyme reverse can segfault on Julia 1.13 (LLVM 20 ADCE) ",
-        "until a\n",
-        "  # package marks the quantities Enzyme should not trace as ",
-        "inactive.\n",
-        "  ad-enzyme-reverse:\n",
-        "    uses: ", WORKFLOWS_ORG, "/.github/.github/workflows/ad.yml@",
-        _seed_ref("ad.yml"), "\n",
-        "    with:\n",
-        "      backends: '", _ad_backends_json(pinned), "'\n",
-        extra_lines,
-        "      julia-version: '", _AD_ENZYME_REVERSE_JULIA, "'\n",
-        "    secrets:\n",
-        "      CODECOV_TOKEN: \${{ secrets.CODECOV_TOKEN }}"
-    )
 end
 
 # The packages the scaffolded `test/ad/setup.jl` `using` line loads, derived
