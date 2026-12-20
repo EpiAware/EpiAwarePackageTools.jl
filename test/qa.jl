@@ -2255,6 +2255,8 @@ end
         )
         @test check_flags(() -> test_docs_prose(dir))
 
+        rm(joinpath(src, "tutorials", "t.jl"))
+
         # A sentence that starts with a code span is a new sentence, so two
         # short sentences on two lines are not read as one long one.
         first = join(fill("word", 25), " ") * "."
@@ -2269,7 +2271,6 @@ end
         rm(joinpath(src, "span.md"))
 
         # A git-ignored page, such as the generated index, is skipped.
-        rm(joinpath(src, "tutorials", "t.jl"))
         write(joinpath(dir, ".gitignore"), "docs/src/index.md\n")
         write(joinpath(src, "index.md"), "# Index\n\nIt runs. It is small.\n")
         test_docs_prose(dir)
