@@ -5091,7 +5091,7 @@ function _seed_readme_body(
         "- _Say which problem $pkg removes for its users._\n",
         "- _Say what a user gains over writing it by hand._\n\n",
         "## Getting started\n\n",
-        "See $docs_link for a full walkthrough.\n\n",
+        "The $docs_link has the install steps and worked examples.\n\n",
         "```julia\nusing $pkg\n```\n\n",
         "## Related packages\n\n",
         "- _One bullet per sibling package with a real relationship to " *

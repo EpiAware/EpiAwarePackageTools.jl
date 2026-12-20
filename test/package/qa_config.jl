@@ -51,6 +51,14 @@ const QA_CONFIG = (
     # `placeholders = false`, `prose = false` or `bullets = false` here.
     readme = (; path = joinpath(@__DIR__, "..", "..")),
 
+    # Documentation prose check (`test_docs_prose`). The AD docs use "harness"
+    # as the name of the shared test harness, so it is allowed here.
+    docs = (;
+        banned = filter(
+            !=("harness"), EpiAwarePackageTools.BANNED_README_WORDS
+        ),
+    ),
+
     # Whether to check the managed docs/pages.jl is current with
     # docs/docs_config.jl (`test_docs_pages_in_sync`). On by default; set
     # `false`, with a comment saying why, to switch it off.

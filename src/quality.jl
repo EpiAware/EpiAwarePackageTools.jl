@@ -966,11 +966,13 @@ and padding when they stand in for one. A package that uses either as a domain
 term drops it from its own `banned` list rather than dropping the check.
 """
 const BANNED_README_WORDS = [
-    "comprehensive", "cornerstone",
-    "current approaches", "facilitate", "foster", "framework", "harness",
+    "comprehensive", "cornerstone", "crucial",
+    "current approaches", "effortless", "facilitate", "foster", "framework",
+    "full walkthrough", "harness", "in one place", "in various fields",
     "landscape", "leverage", "multifaceted", "novel", "nuanced", "overarching",
-    "pivotal", "practitioner", "robust", "streamline", "synergy", "utilise",
-    "utilize",
+    "pivotal", "plays a role", "practitioner", "ready to", "robust",
+    "seamless", "simply", "straight into", "streamline", "synergy",
+    "through one", "utilise", "utilize", "welcome to",
 ]
 
 # Entries the stem rule below gets wrong, as the body of their own regex.
@@ -980,6 +982,11 @@ const BANNED_README_WORDS = [
 # `current approach`.
 const _BANNED_WORD_PATTERNS = Dict(
     "novel" => "novel(?:s|ly|ty|ties)?",
+    "plays a role" => "play(?:s|ed|ing)?\\s+a\\s+role",
+    "ready to" => "ready\\s+to",
+    "straight into" => "straight\\s+into",
+    "through one" => "through\\s+one",
+    "welcome to" => "welcome\\s+to",
     "synergy" => "synerg(?:y|ies|i[sz]e[sd]?|i[sz]ing|istic(?:ally)?)",
     "current approaches" => "current\\s+approach(?:es)?"
 )
@@ -1154,12 +1161,27 @@ function _sentences(text::AbstractString)
     return sentences
 end
 
+# The `(line number, text)` of every prose line that holds more than one
+# sentence. One sentence per line keeps a diff to the sentence that changed.
+function _multi_sentence_lines(lines)
+    hits = Tuple{Int, String}[]
+    for (i, text) in lines
+        s = strip(text)
+        # A heading or list marker is not a sentence end (`1. Set ...`).
+        body = strip(replace(s, r"^(?:(?:#{1,6}|[-*+]|\d+[.)])\s+)+" => ""))
+        isempty(body) && continue
+        length(_sentences(body)) > 1 && push!(hits, (i, String(s)))
+    end
+    return hits
+end
+
+
 @doc raw"""
     test_readme_prose(path; banned = BANNED_README_WORDS,
         max_sentence_words = 40)
 
 Assert the README at `path` reads as plain prose: no banned word, no
-overlong sentence.
+overlong sentence, one sentence per line.
 
 `path` is a README file or the directory containing a `README.md`. Only prose
 is in scope — fenced code blocks, tables (the managed badge table included),
@@ -1170,7 +1192,8 @@ it.
 
 Sentence length is measured in words over the prose lines of a block (a run of
 lines a wrapped sentence can span), so a sentence split across three source
-lines is measured once, whole.
+lines is measured once, whole. A line holding more than one sentence also
+fails: write one sentence per line.
 
 # Keyword Arguments
   - `banned`: the words and phrases to reject; default
@@ -1226,6 +1249,137 @@ function test_readme_prose(
                 )
             end
             @test isempty(long)
+        end
+        @testset "one sentence per line" begin
+            hits = _multi_sentence_lines(lines)
+            for (line, text) in hits
+                @error "README line holds more than one sentence" line text
+            end
+            @test isempty(hits)
+        end
+    end
+end
+
+# The prose of a Literate tutorial as Markdown lines: each `# ` comment line,
+# with the marker stripped, and a blank line in place of everything else, so
+# line numbers stay the file's own. Literate directives (`#-`, `#src`, `#md`,
+# `#nb`, `#hide`, `# %%`) are not prose.
+function _literate_prose(body::AbstractString)
+    out = String[]
+    for raw in split(body, '\n')
+        line = String(raw)
+        directive = occursin(r"#(?:src|md|nb|hide)\b", line)
+        if occursin(r"^# (?!%%)", line) && !directive
+            push!(out, line[3:end])
+        else
+            push!(out, "")
+        end
+    end
+    return join(out, "\n")
+end
+
+# A page's Markdown with a leading `---` front-matter block blanked.
+function _without_front_matter(body::AbstractString)
+    lines = split(body, '\n')
+    (!isempty(lines) && strip(lines[1]) == "---") || return String(body)
+    close = findnext(l -> strip(l) == "---", lines, 2)
+    close === nothing && return String(body)
+    return join(vcat(fill("", close), lines[(close + 1):end]), '\n')
+end
+
+# The `(relative path, file)` of every documentation page under `dirs` of
+# `root`: Markdown pages and Literate tutorial sources. Git-ignored files
+# (the generated index and release notes) and the `ignore` paths are left out.
+function _docs_prose_files(root::AbstractString, dirs, ignore::AbstractVector)
+    files = Tuple{String, String}[]
+    skip = Set(normpath.(ignore))
+    for dir in dirs
+        base = joinpath(root, dir)
+        isdir(base) || continue
+        for (path, _, names) in walkdir(base), name in names
+            endswith(name, ".md") || endswith(name, ".jl") || continue
+            file = joinpath(path, name)
+            rel = relpath(file, root)
+            normpath(rel) in skip && continue
+            _git_ignored(file) && continue
+            push!(files, (rel, file))
+        end
+    end
+    return sort!(files)
+end
+
+@doc raw"""
+    test_docs_prose(root; dirs = ("docs/src",), banned = BANNED_README_WORDS,
+        max_sentence_words = 40, ignore = String[])
+
+Assert the documentation pages under `dirs` of the package at `root` read as
+plain prose: no banned word, no overlong sentence, one sentence per line.
+
+The same rules as [`test_readme_prose`](@ref) apply to each Markdown page and
+to the `# ` comment lines of each Literate tutorial (a `.jl` file). Code
+fences, tables, inline code, link URLs and bare URLs are not prose. Git-ignored
+files, such as the generated index and release notes, are skipped.
+
+# Keyword Arguments
+  - `dirs`: directories under `root` to scan.
+  - `banned`: the words and phrases to reject; default
+    [`BANNED_README_WORDS`](@ref).
+  - `max_sentence_words`: the longest sentence accepted, in words.
+  - `ignore`: file paths, relative to `root`, to skip.
+
+```julia
+test_docs_prose(pkgdir(MyPackage))
+```
+"""
+function test_docs_prose(
+        root::AbstractString; dirs = ("docs/src",),
+        banned = BANNED_README_WORDS, max_sentence_words::Integer = 40,
+        ignore::AbstractVector = String[]
+    )
+    return @testset "Docs prose: $(basename(abspath(root)))" begin
+        patterns = [(word, _banned_word_regex(word)) for word in banned]
+        for (rel, file) in _docs_prose_files(root, dirs, ignore)
+            body = read(file, String)
+            body = endswith(file, ".jl") ? _literate_prose(body) :
+                _without_front_matter(body)
+            lines = _readme_prose_lines(body)
+            @testset "$rel" begin
+                hits = Tuple{Int, String, String}[]
+                for (word, pattern) in patterns, (i, text) in lines
+                    m = match(pattern, text)
+                    m === nothing || push!(hits, (i, word, String(m.match)))
+                end
+                for (line, word, found) in hits
+                    @error(
+                        "Banned word in docs prose",
+                        file = rel, line, word, found
+                    )
+                end
+                @test isempty(hits)
+                long = Tuple{Int, Int, String}[]
+                for (i, block) in _prose_blocks(lines)
+                    for sentence in _sentences(block)
+                        words = length(split(sentence))
+                        words > max_sentence_words &&
+                            push!(long, (i, words, sentence))
+                    end
+                end
+                for (line, words, sentence) in long
+                    @error(
+                        "Docs sentence over the word limit",
+                        file = rel, line, words, max_sentence_words, sentence
+                    )
+                end
+                @test isempty(long)
+                multi = _multi_sentence_lines(lines)
+                for (line, text) in multi
+                    @error(
+                        "Docs line holds more than one sentence",
+                        file = rel, line, text
+                    )
+                end
+                @test isempty(multi)
+            end
         end
     end
 end
