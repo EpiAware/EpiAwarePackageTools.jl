@@ -949,6 +949,54 @@
                 )
             end
 
+            # The phrases the writing standard keeps out are flagged, and the
+            # near misses are not.
+            for phrase in (
+                    "This is crucial.", "A seamless route.", "Simply run it.",
+                    "Welcome to the docs.", "Everything in one place.",
+                    "It plays a role here.", "Ready to use.",
+                    "Pipe it straight into the model.", "Run through one case.",
+                    "See the full walkthrough.", "Used in various fields.",
+                    "An effortless start.",
+                )
+                mktempdir() do dir
+                    write(
+                        joinpath(dir, "README.md"),
+                        replace(legitimate, lead => phrase)
+                    )
+                    @test check_flags(() -> test_readme_prose(dir))
+                end
+            end
+            for phrase in (
+                    "It is already used together.", "Run through online help.",
+                    "A role for each user.", "It is ready tomorrow.",
+                )
+                mktempdir() do dir
+                    write(
+                        joinpath(dir, "README.md"),
+                        replace(legitimate, lead => phrase)
+                    )
+                    test_readme_prose(dir)
+                end
+            end
+
+            # Two sentences on one line fail, even when each is short. A list
+            # number or heading marker is not a sentence end.
+            mktempdir() do dir
+                write(
+                    joinpath(dir, "README.md"),
+                    replace(legitimate, lead => "It runs. It is small.")
+                )
+                @test check_flags(() -> test_readme_prose(dir))
+                write(
+                    joinpath(dir, "README.md"),
+                    replace(
+                        legitimate, lead => "### 1. Heading\n\n1. Item one."
+                    )
+                )
+                test_readme_prose(dir)
+            end
+
             # Link text is prose (a reader reads it), so a banned word there is
             # flagged even though the URL beside it is not read.
             linked = replace(legitimate, "[setup guide]" => "[robust guide]")
@@ -2135,5 +2183,87 @@ end
         rm(joinpath(dir, "docs"); recursive = true)
         @test isempty(_source_path_hits(dir))
         EpiAwarePackageTools.test_source_paths(dir)
+    end
+end
+
+@testitem "test_docs_prose reads pages and tutorial comments" begin
+    using Test
+    using EpiAwarePackageTools
+
+    # A testset that tallies Fail/Error and never throws, so the failing path
+    # of the check can run.
+    mutable struct CountingTestSet <: Test.AbstractTestSet
+        description::String
+        fails::Int
+    end
+    CountingTestSet(desc::String; kwargs...) = CountingTestSet(desc, 0)
+    function Test.record(ts::CountingTestSet, child::CountingTestSet)
+        ts.fails += child.fails
+        return child
+    end
+    function Test.record(ts::CountingTestSet, res::Test.Result)
+        (res isa Test.Fail || res isa Test.Error) && (ts.fails += 1)
+        return res
+    end
+    function Test.finish(ts::CountingTestSet)
+        Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
+        return ts
+    end
+    function check_flags(f)
+        ts = @testset CountingTestSet "check_flags" begin
+            f()
+        end
+        return ts.fails > 0
+    end
+
+    mktempdir() do dir
+        src = joinpath(dir, "docs", "src")
+        mkpath(joinpath(src, "tutorials"))
+        run(`git -C $dir init -q`)
+        write(
+            joinpath(src, "ok.md"),
+            "---\ntitle: x. y.\n---\n# Page\n\nA short page.\n\n" *
+                "```julia\nrobust = seamless()\n```\n"
+        )
+        write(
+            joinpath(src, "tutorials", "t.jl"),
+            "# A short tutorial.\n\nx = 1 # a robust value. Yes.\n"
+        )
+        test_docs_prose(dir)
+
+        # A banned word or a second sentence on a line in a page fails.
+        write(joinpath(src, "bad.md"), "# Page\n\nWelcome to the page.\n")
+        @test check_flags(() -> test_docs_prose(dir))
+        write(joinpath(src, "bad.md"), "# Page\n\nIt runs. It is small.\n")
+        @test check_flags(() -> test_docs_prose(dir))
+        # A listed ignore skips the file, and a custom banned list applies.
+        test_docs_prose(dir; ignore = ["docs/src/bad.md"])
+        write(joinpath(src, "bad.md"), "# Page\n\nA harness page.\n")
+        @test check_flags(() -> test_docs_prose(dir))
+        test_docs_prose(dir; banned = ["seamless"])
+        rm(joinpath(src, "bad.md"))
+
+        # A banned word or a second sentence in a tutorial comment fails.
+        write(
+            joinpath(src, "tutorials", "t.jl"),
+            "# A robust tutorial.\n\nx = 1\n"
+        )
+        @test check_flags(() -> test_docs_prose(dir))
+        write(
+            joinpath(src, "tutorials", "t.jl"),
+            "# It runs. It is small.\n\nx = 1\n"
+        )
+        @test check_flags(() -> test_docs_prose(dir))
+
+        # A git-ignored page, such as the generated index, is skipped.
+        rm(joinpath(src, "tutorials", "t.jl"))
+        write(joinpath(dir, ".gitignore"), "docs/src/index.md\n")
+        write(joinpath(src, "index.md"), "# Index\n\nIt runs. It is small.\n")
+        test_docs_prose(dir)
+    end
+
+    # A package without docs/src has nothing to check.
+    mktempdir() do dir
+        test_docs_prose(dir)
     end
 end
