@@ -5605,37 +5605,58 @@ function _ensure_ad_env_deps!(target_dir::AbstractString)
     return edited ? [rel] : String[]
 end
 
-# The docs environment is not in the root workspace, so it does not read the
-# root `[sources]`, and a dependency the package pins by git is unregistered
-# there and the docs build cannot resolve it. Each such pin is copied into
-# `docs/Project.toml`, with the `[deps]` entry Pkg requires of a source and the
-# package's own compat bound. Existing entries are kept. The kit's own pin is
-# managed separately. Returns the relative paths rewritten.
-function _mirror_docs_sources!(target_dir::AbstractString)
-    rel = "docs/Project.toml"
+# The environments outside the root workspace that load the package, so reach
+# the root `[sources]` only through the package's own `[sources]`.
+const _MIRRORED_ENVS = (
+    "docs/Project.toml", "test/jet/Project.toml", "test/ad/Project.toml",
+    "benchmark/Project.toml",
+)
+
+# An environment outside the root workspace does not read the root
+# `[sources]`. A dependency the package pins by git is then unregistered there
+# and cannot resolve, and Pkg reaches that pin only through the package, which
+# `test_source_pins` reports. Each such pin is copied into the environment's
+# `Project.toml`, with the `[deps]` entry Pkg requires of a source and the
+# package's own compat bound. Only an environment that depends on the package
+# is changed, and existing entries are kept. The kit's own pin is managed
+# separately. Returns the relative paths rewritten.
+function _mirror_env_sources!(target_dir::AbstractString, rel::AbstractString)
     root = joinpath(target_dir, "Project.toml")
     isfile(root) || return String[]
-    "docs" in _workspace_projects(root) && return String[]
+    isfile(_dest_path(target_dir, rel)) || return String[]
+    env = dirname(rel)
+    env in _workspace_projects(root) && return String[]
     root_toml = Pkg.TOML.tryparse(read(root, String))
     root_toml isa AbstractDict || return String[]
+    own = get(root_toml, "name", nothing)
     root_sources = get(root_toml, "sources", Dict{String, Any}())
     root_deps = get(root_toml, "deps", Dict{String, Any}())
     root_compat = get(root_toml, "compat", Dict{String, Any}())
-    edited = _edit_project!(_dest_path(target_dir, rel)) do docs
+    edited = _edit_project!(_dest_path(target_dir, rel)) do project
+        haskey(get(project, "deps", Dict{String, Any}()), own) || return nothing
         for name in sort!(collect(keys(root_sources)))
             spec = root_sources[name]
             spec isa AbstractDict && haskey(spec, "url") || continue
             name == KIT_NAME && continue
-            haskey(get(docs, "sources", Dict{String, Any}()), name) && continue
+            haskey(get(project, "sources", Dict{String, Any}()), name) &&
+                continue
             haskey(root_deps, name) || continue
-            get!(_table!(docs, "deps"), name, root_deps[name])
-            _table!(docs, "sources")[name] = copy(spec)
+            get!(_table!(project, "deps"), name, root_deps[name])
+            _table!(project, "sources")[name] = copy(spec)
             haskey(root_compat, name) || continue
-            get!(_table!(docs, "compat"), name, root_compat[name])
+            get!(_table!(project, "compat"), name, root_compat[name])
         end
         return nothing
     end
     return edited ? [rel] : String[]
+end
+
+# `_mirror_env_sources!` over every environment that may need it.
+function _mirror_all_env_sources!(target_dir::AbstractString)
+    return reduce(
+        vcat, (_mirror_env_sources!(target_dir, rel) for rel in _MIRRORED_ENVS);
+        init = String[]
+    )
 end
 
 # The weak dependencies that trigger a package extension, as `name => uuid`,
@@ -6867,7 +6888,7 @@ function _apply(
     for rel in vcat(
             _raise_env_floors!(target_dir), _ensure_ad_env_deps!(target_dir),
             _ensure_kit_sources!(target_dir, _kit_pin()),
-            _mirror_docs_sources!(target_dir),
+            _mirror_all_env_sources!(target_dir),
             _raise_workflow_julia_versions!(target_dir)
         )
         rel in updated || rel in created || push!(updated, rel)

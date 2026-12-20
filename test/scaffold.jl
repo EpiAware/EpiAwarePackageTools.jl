@@ -9395,3 +9395,56 @@ end
         ) == page
     end
 end
+
+@testitem "update mirrors root git pins into every environment that loads the package" begin
+    using Test
+    using Pkg
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    sibling = "22222222-2222-2222-2222-222222222222"
+    pin = "Sibling = {url = \"https://example.org/Sibling.jl\", rev = \"abc123\"}"
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true, benchmarks = true)
+        root = joinpath(dir, "Project.toml")
+        write(
+            root,
+            read(root, String) * string(
+                "\n[deps]\nSibling = \"", sibling, "\"\n",
+                "\n[sources]\n", pin, "\n",
+                "\n[compat]\nSibling = \"0.3\"\n"
+            )
+        )
+        parse_env(rel) = Pkg.TOML.parsefile(joinpath(dir, split(rel, '/')...))
+        update(dir; ad = true, benchmarks = true)
+        # Each environment that depends on the package pins what the package
+        # pins, at the same rev, so the pin is no longer reached only through
+        # the package.
+        for rel in (
+                "docs/Project.toml", "test/jet/Project.toml",
+                "test/ad/Project.toml", "benchmark/Project.toml",
+            )
+            env = parse_env(rel)
+            @test env["deps"]["Sibling"] == sibling
+            @test env["sources"]["Sibling"] ==
+                Dict("url" => "https://example.org/Sibling.jl", "rev" => "abc123")
+            @test env["compat"]["Sibling"] == "0.3"
+        end
+        # The test environment is a workspace member and reads the root pin.
+        @test !haskey(
+            get(parse_env("test/Project.toml"), "sources", Dict()), "Sibling"
+        )
+        # A second sync changes nothing, including the managed jet environment.
+        before = read(joinpath(dir, "test", "jet", "Project.toml"), String)
+        res = update(dir; ad = true, benchmarks = true)
+        @test read(joinpath(dir, "test", "jet", "Project.toml"), String) ==
+            before
+        @test !("docs/Project.toml" in res.updated)
+    end
+end
