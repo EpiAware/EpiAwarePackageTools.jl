@@ -5501,37 +5501,30 @@ end
 # --- managed [workspace] stanza in the root Project.toml --------------------
 #
 # The root Project.toml is package-owned, but the `[workspace]` table that
-# makes the `test` and `docs` sub-projects share the root manifest is part of
-# the standard. Injected once when absent and left alone thereafter, so a
-# package may extend `projects` without it being reverted.
+# makes the `test` sub-project share the root manifest is part of the
+# standard. Injected once when absent and left alone thereafter, so a package
+# may extend `projects` without it being reverted.
+#
+# The docs environment is not a member. It resolves standalone, like the other
+# isolated environments, so a docs-only dependency that allows no pre-release
+# Julia (Mooncake on 1.14) cannot make `test (pre)` unresolvable:
+# `julia-buildpkg` resolves the whole root workspace.
 
-const WORKSPACE_PROJECTS = ["test", "docs"]
-
-# With `ad = true` the docs environment carries `ADFixtures`, and so every AD
-# backend (Mooncake, Enzyme, ...). `julia-buildpkg` resolves the whole root
-# workspace, so a docs-only backend that allows no pre-release Julia (Mooncake
-# on 1.14) made `test (pre)` unresolvable in every AD package. The docs
-# environment then resolves standalone, like the other isolated environments,
-# and the test job never sees its AD dependencies.
-_workspace_projects_for(ad::Bool) = ad ? ["test"] : WORKSPACE_PROJECTS
-
-_workspace_stanza(projects) =
-    "[workspace]\nprojects = [" *
-    join(("\"" * p * "\"" for p in projects), ", ") * "]\n"
+const _WORKSPACE_STANZA = "[workspace]\nprojects = [\"test\"]\n"
+const _RETIRED_WORKSPACE = ["test", "docs"]
 
 # Ensure the root Project.toml declares a `[workspace]` table. Returns
 # `:injected` when one was appended, `:migrated` when a stanza holding the
-# retired `["test", "docs"]` default was narrowed for an `ad = true` package,
-# `:preserved` when already present, or `:skipped` when there is no
-# Project.toml to amend. Only that exact retired default is rewritten, so a
-# package that extended `projects` keeps its list.
-function _apply_workspace(target_dir::AbstractString; ad::Bool = false)
+# retired `["test", "docs"]` default was narrowed, `:preserved` when already
+# present, or `:skipped` when there is no Project.toml to amend. Only that
+# exact retired default is rewritten, so a package that extended `projects`
+# keeps its list.
+function _apply_workspace(target_dir::AbstractString)
     proj = joinpath(target_dir, "Project.toml")
     isfile(proj) || return :skipped
     text = read(proj, String)
     if occursin(r"(?m)^\[workspace\]", text)
-        ad || return :preserved
-        _workspace_projects(proj) == WORKSPACE_PROJECTS || return :preserved
+        _workspace_projects(proj) == _RETIRED_WORKSPACE || return :preserved
         # Rewritten by pattern, so spacing the kit did not write still migrates.
         rx = r"(?m)^(projects\s*=\s*)\[[^\]]*\]"
         occursin(rx, text) || return :preserved
@@ -5539,7 +5532,7 @@ function _apply_workspace(target_dir::AbstractString; ad::Bool = false)
         return :migrated
     end
     endswith(text, "\n") || (text *= "\n")
-    write(proj, text * "\n" * _workspace_stanza(_workspace_projects_for(ad)))
+    write(proj, text * "\n" * _WORKSPACE_STANZA)
     return :injected
 end
 
@@ -5607,13 +5600,12 @@ function _ensure_ad_env_deps!(target_dir::AbstractString)
     return edited ? [rel] : String[]
 end
 
-# When the docs environment is not in the root workspace (`ad = true` lists
-# only `test`), it no longer reads the root `[sources]`, so a dependency the
-# package pins by git is unregistered there and the docs build cannot resolve
-# it. Each such pin is copied into `docs/Project.toml`, with the `[deps]` entry
-# Pkg requires of a source and the package's own compat bound. Existing entries
-# are kept. The kit's own pin is managed separately. Returns the relative paths
-# rewritten.
+# The docs environment is not in the root workspace, so it does not read the
+# root `[sources]`, and a dependency the package pins by git is unregistered
+# there and the docs build cannot resolve it. Each such pin is copied into
+# `docs/Project.toml`, with the `[deps]` entry Pkg requires of a source and the
+# package's own compat bound. Existing entries are kept. The kit's own pin is
+# managed separately. Returns the relative paths rewritten.
 function _mirror_docs_sources!(target_dir::AbstractString)
     rel = "docs/Project.toml"
     root = joinpath(target_dir, "Project.toml")
@@ -6862,7 +6854,7 @@ function _apply(
     # it runs first.
     _push_gap!(warnings, _undeclared_stdlibs_warning(target_dir))
     _push_gap!(warnings, _test_env_jet_gap(target_dir))
-    workspace_action = _apply_workspace(target_dir; ad)
+    workspace_action = _apply_workspace(target_dir)
     # The licence declaration the badge and later syncs read back.
     _apply_license_field(target_dir, String(inputs.LICENSE))
     # The managed floor under the package-owned test environments, raised on
@@ -7342,9 +7334,8 @@ is where Pkg writes and reads that environment's dependencies and
 `<subdir>/Manifest.toml` plays no part in it. Base's code loading falls back
 to `<subdir>/Manifest.toml` only when the root `Manifest.toml` is absent, so
 the shared root manifest is the oracle wherever one exists. This is the
-managed shape `_apply_workspace` writes, sharing one resolve across `test`
-and `docs`. Earlier Julia versions have no `[workspace]` support and always
-read `<subdir>/Manifest.toml`.
+managed shape `_apply_workspace` writes, sharing one resolve with `test`. Earlier Julia versions have no
+`[workspace]` support and always read `<subdir>/Manifest.toml`.
 """
 function _workspace_manifest_path(
         target_dir::AbstractString, subdir::AbstractString;

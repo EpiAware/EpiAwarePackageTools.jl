@@ -5145,7 +5145,7 @@
                 @test res.workspace === :injected
                 proj = read(joinpath(dir, "Project.toml"), String)
                 @test occursin("[workspace]", proj)
-                @test occursin("projects = [\"test\", \"docs\"]", proj)
+                @test occursin("projects = [\"test\"]", proj)
                 # Injected once; a later update preserves it (a package may
                 # extend `projects`, so it is never reverted).
                 res2 = update(dir; ad = false)
@@ -5154,7 +5154,7 @@
             end
         end
 
-        @testset "update mirrors root git pins into docs when it is out of the workspace" begin
+        @testset "update mirrors root git pins into docs outside the workspace" begin
             sibling = "22222222-2222-2222-2222-222222222222"
             pin = "Sibling = {url = \"https://example.org/Sibling.jl\", " *
                 "rev = \"abc123\"}"
@@ -5187,12 +5187,20 @@
                 after = read(joinpath(dir, "docs", "Project.toml"), String)
                 @test after == before
             end
-            # Docs inside the workspace reads the root pins: nothing is copied.
+            # Docs inside a package-extended workspace reads the root pins:
+            # nothing is copied.
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")
                 scaffold(dir; ad = false)
                 path = joinpath(dir, "Project.toml")
-                write(path, read(path, String) * root_pins)
+                write(
+                    path,
+                    replace(
+                        read(path, String),
+                        "projects = [\"test\"]" =>
+                            "projects = [\"test\", \"docs\", \"bench\"]"
+                    ) * root_pins
+                )
                 update(dir; ad = false)
                 docs = Pkg.TOML.parsefile(joinpath(dir, "docs", "Project.toml"))
                 @test !haskey(docs["sources"], "Sibling")
@@ -5217,56 +5225,52 @@
             end
         end
 
-        @testset "ad = true keeps docs out of the workspace (#639)" begin
-            # Spacing the kit did not write still migrates.
-            mktempdir() do dir
-                _fake_pkg(dir; name = "Wombat")
-                scaffold(dir; ad = false)
-                path = joinpath(dir, "Project.toml")
-                spaced = replace(
-                    read(path, String),
-                    "[\"test\", \"docs\"]" => "[\"test\",\"docs\"]"
-                )
-                write(path, spaced)
-                @test update(dir; ad = true).workspace === :migrated
-                @test occursin("projects = [\"test\"]", read(path, String))
+        @testset "the workspace holds only test (#639)" begin
+            # The retired default migrates for any package, once, and spacing
+            # the kit did not write still migrates.
+            for ad in (false, true)
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "Wombat")
+                    scaffold(dir; ad)
+                    path = joinpath(dir, "Project.toml")
+                    write(
+                        path,
+                        replace(
+                            read(path, String),
+                            "projects = [\"test\"]" =>
+                                "projects = [\"test\",\"docs\"]"
+                        )
+                    )
+                    @test update(dir; ad).workspace === :migrated
+                    proj = read(path, String)
+                    @test occursin("projects = [\"test\"]", proj)
+                    @test update(dir; ad).workspace === :preserved
+                    @test read(path, String) == proj
+                end
             end
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")
-                res = scaffold(dir; ad = true)
+                res = scaffold(dir)
                 @test res.workspace === :injected
                 proj = read(joinpath(dir, "Project.toml"), String)
                 @test occursin("projects = [\"test\"]", proj)
                 @test !occursin("\"docs\"", proj)
-                res2 = update(dir; ad = true)
-                @test res2.workspace === :preserved
-                @test read(joinpath(dir, "Project.toml"), String) == proj
             end
-            # The retired `["test", "docs"]` default is narrowed on update,
-            # once; a package-extended list is left alone.
+            # A package-extended list is left alone.
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")
-                scaffold(dir; ad = false)
-                res = update(dir; ad = true)
-                @test res.workspace === :migrated
-                proj = read(joinpath(dir, "Project.toml"), String)
-                @test occursin("projects = [\"test\"]", proj)
-                @test update(dir; ad = true).workspace === :preserved
-            end
-            mktempdir() do dir
-                _fake_pkg(dir; name = "Wombat")
-                scaffold(dir; ad = false)
+                scaffold(dir)
                 path = joinpath(dir, "Project.toml")
                 write(
                     path,
                     replace(
                         read(path, String),
-                        "projects = [\"test\", \"docs\"]" =>
+                        "projects = [\"test\"]" =>
                             "projects = [\"test\", \"docs\", \"bench\"]"
                     )
                 )
                 before = read(path, String)
-                @test update(dir; ad = true).workspace === :preserved
+                @test update(dir).workspace === :preserved
                 @test read(path, String) == before
             end
         end
