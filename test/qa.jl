@@ -2285,6 +2285,7 @@ end
 @testitem "test_source_pins compares the org git pins an environment reaches" begin
     using Test
     using EpiAwarePackageTools
+    using EpiAwarePackageTools: test_source_pins
 
     # A testset that tallies Fail/Error and never throws, so the failing path
     # of the check can run.
