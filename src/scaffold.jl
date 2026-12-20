@@ -5688,7 +5688,7 @@ end
 # the root `[sources]` only through the package's own `[sources]`.
 const _MIRRORED_ENVS = (
     "docs/Project.toml", "test/jet/Project.toml", "test/ad/Project.toml",
-    "benchmark/Project.toml",
+    "test/ADFixtures/Project.toml", "benchmark/Project.toml",
 )
 
 # An environment outside the root workspace does not read the root
