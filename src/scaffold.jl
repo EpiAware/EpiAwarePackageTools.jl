@@ -225,7 +225,7 @@ const SCAFFOLD_TEMPLATES = Template[
     # The AD harness drivers are opt-in (managed, but only when `ad = true`).
     Template("test/ad/setup.jl", "test/ad/setup.jl", true, true, :ad_only),
     Template(
-        "test/ad/runtests.jl", "test/ad/runtests.jl", true, false,
+        "test/ad/runtests.jl", "test/ad/runtests.jl", true, true,
         :ad_only
     ),
     # A named-filter diagnostic runner, thin over `run_selected`: fast

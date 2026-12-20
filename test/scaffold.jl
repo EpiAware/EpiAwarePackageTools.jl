@@ -9219,3 +9219,34 @@ end
         @test ":ad_extensions" in tags
     end
 end
+
+@testitem "a scaffolded package has no unfilled template placeholder" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true, benchmarks = true)
+        # The pre-commit config names the placeholder it scans for.
+        skip = joinpath(dir, ".pre-commit-config.yaml")
+        unfilled = String[]
+        for (root, _, files) in walkdir(dir), name in files
+            file = joinpath(root, name)
+            file == skip && continue
+            occursin(joinpath(dir, ".git") * "/", file) && continue
+            text = try
+                read(file, String)
+            catch
+                continue
+            end
+            occursin(r"\{\{[A-Z][A-Z0-9_]*\}\}", text) &&
+                push!(unfilled, relpath(file, dir))
+        end
+        @test isempty(unfilled)
+    end
+end
