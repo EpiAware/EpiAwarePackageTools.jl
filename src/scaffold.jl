@@ -3862,7 +3862,13 @@ function _ad_backend_tag_gap(
     # No items at all means the package has not seeded its AD suite yet,
     # which is the scaffold's own starting state rather than drift.
     occursin("@testitem", text) || return nothing
-    gaps = filter(b -> !occursin(Regex(":$(b.tag)\\b"), text), bs)
+    # Only a tag list counts: the managed `runtests.jl` names the first
+    # backend's tag too, which is no test item.
+    tag_lists = join(
+        (m.captures[1] for m in eachmatch(r"tags\s*=\s*\[([^\]]*)\]", text)),
+        " "
+    )
+    gaps = filter(b -> !occursin(Regex(":$(b.tag)\\b"), tag_lists), bs)
     isempty(gaps) && return nothing
     example = first(gaps)
     return string(
