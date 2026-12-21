@@ -9823,3 +9823,58 @@ end
         @test env["sources"]["Sibling"]["rev"] == "new222"
     end
 end
+
+@testitem "update moves a workspace member's own pin to the root's re-pinned rev" begin
+    using Test
+    using Pkg
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    sibling = "22222222-2222-2222-2222-222222222222"
+    url = "https://example.org/Sibling.jl"
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir)
+        root = joinpath(dir, "Project.toml")
+        base = read(root, String)
+        function pin_root(rev)
+            return write(
+                root,
+                base * string(
+                    "\n[deps]\nSibling = \"", sibling, "\"\n",
+                    "\n[sources]\n",
+                    "Sibling = {url = \"", url, "\", rev = \"", rev, "\"}\n"
+                )
+            )
+        end
+        member = joinpath(dir, "test", "Project.toml")
+        function set_member(sources)
+            proj = Pkg.TOML.parsefile(member)
+            proj["sources"] = sources
+            open(io -> Pkg.TOML.print(io, proj), member, "w")
+        end
+        sources() = get(Pkg.TOML.parsefile(member), "sources", Dict())
+        pin_root("old111")
+        # A member with no entry of its own gets none: it reads the root's.
+        update(dir)
+        @test !haskey(sources(), "Sibling")
+        # A member with its own entry for the same url follows the root.
+        set_member(Dict("Sibling" => Dict("url" => url, "rev" => "old111")))
+        pin_root("new222")
+        update(dir)
+        @test sources()["Sibling"] == Dict("url" => url, "rev" => "new222")
+        # An entry with another url or a path stays.
+        fork = Dict("url" => "https://example.org/Fork.jl", "rev" => "fork1")
+        set_member(Dict("Sibling" => fork))
+        update(dir)
+        @test sources()["Sibling"] == fork
+        set_member(Dict("Sibling" => Dict("path" => "../Sib")))
+        update(dir)
+        @test sources()["Sibling"] == Dict("path" => "../Sib")
+    end
+end
