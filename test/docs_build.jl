@@ -4342,3 +4342,56 @@ end
         @test occursin("other.png", out)
     end
 end
+
+@testitem "build_index leaves environment-changing and REPL fences as code" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    mktempdir() do dir
+        readme = joinpath(dir, "README.md")
+        fence = "```"
+        write(
+            readme,
+            """
+            # Pkg
+
+            $(fence)julia
+            using Pkg
+            Pkg.add(url = "https://github.com/Org/Pkg.jl")
+            $(fence)
+
+            $(fence)julia
+            x = 1 + 1
+            $(fence)
+
+            $(fence)julia-repl
+            julia> 1 + 1
+            2
+            $(fence)
+
+            $(fence)julia
+            using Pkg
+            Pkg.status()
+            $(fence)
+            """
+        )
+        dest = joinpath(dir, "index.md")
+        DB.build_index(;
+            readme = readme, dest = dest, repo = "Org/Pkg.jl", execute = true
+        )
+        out = read(dest, String)
+        # Only the plain computation and the read-only Pkg call run.
+        @test count("```@example readme", out) == 2
+        @test occursin("x = 1 + 1", split(out, "```@example readme")[2])
+        @test occursin("Pkg.status()", split(out, "```@example readme")[3])
+        # The install snippet and the REPL transcript stay plain code.
+        @test occursin("```julia\nusing Pkg\nPkg.add(url", out)
+        @test occursin("```julia-repl\njulia> 1 + 1", out)
+        # Without `execute` nothing changes.
+        DB.build_index(;
+            readme = readme, dest = dest, repo = "Org/Pkg.jl", execute = false
+        )
+        @test !occursin("@example", read(dest, String))
+    end
+end
