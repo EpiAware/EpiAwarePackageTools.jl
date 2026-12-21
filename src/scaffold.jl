@@ -160,6 +160,13 @@ const SCAFFOLD_TEMPLATES = Template[
         :always, :authorship_only
     ),
 
+    # Rebuilds the README's Contributors section weekly from commits, issues
+    # and reviews, and opens a pull request when it changes.
+    Template(
+        ".github/workflows/contributors.yaml",
+        ".github/workflows/contributors.yaml", true, false
+    ),
+
     # --- benchmark CI (managed, opt-in via `benchmarks = true`) ---
     # `benchmark.yaml` builds the PR base-vs-head comment from
     # `benchmark/compare.jl`; `benchmark-history.yaml` renders the persistent
