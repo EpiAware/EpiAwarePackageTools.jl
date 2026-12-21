@@ -9946,11 +9946,11 @@ end
         @test !occursin("actions/checkout", wf)
         @test occursin(r"actions/github-script@[0-9a-f]{40}\b", wf)
         for login in (
-                "seabbs-bot", "epiaware-agent[bot]", "dependabot[bot]",
-                "github-actions[bot]",
+                "epiaware-agent[bot]", "dependabot[bot]", "github-actions[bot]",
             )
             @test occursin("'$login'", wf)
         end
+        @test occursin(raw"/(\[bot\]|-bot)$/", wf)
         @test occursin(".github/contributors.toml", wf)
         # Co-authors named in a commit trailer are not read.
         @test !occursin("Co-authored-by", wf)

@@ -38,9 +38,10 @@ jobs:
 
             // contributors:start
             // Pure rules, so the kit's tests run them against sample data.
+            // The org's own accounts. Logins ending in `[bot]` or `-bot` are
+            // left out by suffix, so a name here only repeats that rule.
             const ORG_EXCLUDED = [
-              'seabbs-bot', 'epiaware-agent[bot]', 'dependabot[bot]',
-              'github-actions[bot]',
+              'epiaware-agent[bot]', 'dependabot[bot]', 'github-actions[bot]',
             ];
             const START = '<!-- contributors:start -->';
             const END = '<!-- contributors:end -->';
