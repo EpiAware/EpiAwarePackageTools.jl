@@ -10,6 +10,7 @@ Documentation for `EpiAwarePackageTools`'s internal interface.
 
 ## Index
 - [`EpiAwarePackageTools.ReusableRefSource`](#EpiAwarePackageTools.ReusableRefSource)
+- [`EpiAwarePackageTools._ad_return_type_gaps`](#EpiAwarePackageTools._ad_return_type_gaps)
 - [`EpiAwarePackageTools._apply`](#EpiAwarePackageTools._apply)
 - [`EpiAwarePackageTools._apply_agent_file`](#EpiAwarePackageTools._apply_agent_file)
 - [`EpiAwarePackageTools._apply_git_blame_ignore`](#EpiAwarePackageTools._apply_git_blame_ignore)
@@ -74,23 +75,36 @@ Injected rather than called directly so the freshening policy is testable withou
 
 - `is_newer::Any`
 
+EpiAwarePackageTools._ad_return_type_gaps
+
+```julia
+_ad_return_type_gaps(scenarios) -> Vector{String}
+```
+
+```julia
+_ad_return_type_gaps(scenarios) -> Vector{String}
+```
+
+The names of the scenarios whose objective does not infer a single concrete return type when called as the scenario calls it, at the scenario's point `x` and with its contexts unwrapped.
+
+An objective that infers `Any` (for example one that builds a type from a run-time `Int`) can make an AD backend return a wrong gradient without an error. Enzyme forward does this: on such an objective it returned the true gradient plus the function value on every entry. A scenario with a reference gradient catches that by value, one without a reference passes. This check needs no reference, and [`test_working_backend`](/lib/public#EpiAwarePackageTools.test_working_backend) runs it over the scenarios of an Enzyme forward backend, where it fails on any gap.
+
 EpiAwarePackageTools._apply
 
 ```julia
 _apply(
     target_dir::AbstractString;
-    managed_only,
-    force,
-    ad,
-    benchmarks,
-    downgrade_compat,
-    unregistered_sources,
-    inputs,
-    authorship_labels,
-    freshen_reusable_refs,
+    managed_only::Bool,
+    force::Bool,
+    ad::Bool,
+    benchmarks::Bool,
+    downgrade_compat::Bool,
+    unregistered_sources::Bool,
+    inputs::NamedTuple,
+    authorship_labels::Bool,
+    freshen_reusable_refs::Bool,
     ref_source
 )
-
 ```
 
 ```julia
@@ -113,7 +127,6 @@ _apply_agent_file(
     template,
     inputs
 ) -> Tuple{Symbol, Bool}
-
 ```
 
 ```julia
@@ -132,7 +145,6 @@ EpiAwarePackageTools._apply_git_blame_ignore
 _apply_git_blame_ignore(
     target_dir::AbstractString
 ) -> Tuple{Symbol, Bool}
-
 ```
 
 ```julia
@@ -150,7 +162,6 @@ _apply_gitignore(
     target_dir::AbstractString,
     inputs::NamedTuple
 ) -> Tuple{Symbol, Bool}
-
 ```
 
 ```julia
@@ -168,7 +179,6 @@ _apply_org_branding(
     target_dir::AbstractString,
     org_branding::Bool
 ) -> Symbol
-
 ```
 
 ```julia
@@ -190,7 +200,6 @@ _apply_pages(
     target_dir::AbstractString,
     inputs::NamedTuple
 ) -> Tuple{Symbol, Union{Nothing, String}}
-
 ```
 
 ```julia
@@ -209,9 +218,8 @@ EpiAwarePackageTools._apply_standard_sections
 _apply_standard_sections(
     target_dir::AbstractString,
     inputs::NamedTuple;
-    org_branding
+    org_branding::Bool
 ) -> Tuple{Symbol, Bool}
-
 ```
 
 ```julia
@@ -228,8 +236,7 @@ EpiAwarePackageTools._authorship_seed_blocked
 _authorship_seed_blocked(
     t::EpiAwarePackageTools.Template,
     state
-) -> Any
-
+)
 ```
 
 ```julia
@@ -246,7 +253,6 @@ EpiAwarePackageTools._detect_ad_backends
 _detect_ad_backends(
     target_dir::AbstractString
 ) -> Union{Nothing, Vector{String}}
-
 ```
 
 ```julia
@@ -259,7 +265,6 @@ EpiAwarePackageTools._detect_ad_setup_owned
 
 ```julia
 _detect_ad_setup_owned(target_dir::AbstractString) -> Bool
-
 ```
 
 ```julia
@@ -276,7 +281,6 @@ EpiAwarePackageTools._detect_authorship_labels
 _detect_authorship_labels(
     target_dir::AbstractString
 ) -> Bool
-
 ```
 
 ```julia
@@ -293,7 +297,6 @@ EpiAwarePackageTools._detect_benchmark_history_parked
 _detect_benchmark_history_parked(
     target_dir::AbstractString
 ) -> Bool
-
 ```
 
 ```julia
@@ -308,7 +311,6 @@ EpiAwarePackageTools._detect_benchmarks
 
 ```julia
 _detect_benchmarks(target_dir::AbstractString) -> Bool
-
 ```
 
 ```julia
@@ -325,7 +327,6 @@ EpiAwarePackageTools._detect_docs_subdomain
 _detect_docs_subdomain(
     target_dir::AbstractString
 ) -> Union{Nothing, String, Symbol}
-
 ```
 
 ```julia
@@ -344,7 +345,6 @@ EpiAwarePackageTools._detect_doi
 _detect_doi(
     target_dir::AbstractString
 ) -> Union{Tuple{Nothing, Nothing}, Tuple{String, String}}
-
 ```
 
 ```julia
@@ -359,7 +359,6 @@ EpiAwarePackageTools._detect_downgrade_compat
 
 ```julia
 _detect_downgrade_compat(target_dir::AbstractString) -> Bool
-
 ```
 
 ```julia
@@ -376,7 +375,6 @@ EpiAwarePackageTools._detect_license
 _detect_license(
     target_dir::AbstractString
 ) -> Union{Nothing, String}
-
 ```
 
 ```julia
@@ -399,7 +397,6 @@ _detect_managed_override(
     dest::AbstractString,
     rendered::AbstractString
 ) -> Bool
-
 ```
 
 ```julia
@@ -422,7 +419,6 @@ EpiAwarePackageTools._detect_org_branding
 
 ```julia
 _detect_org_branding(target_dir::AbstractString) -> Bool
-
 ```
 
 ```julia
@@ -439,7 +435,6 @@ EpiAwarePackageTools._detect_repo
 _detect_repo(
     target_dir::AbstractString
 ) -> Union{Nothing, String}
-
 ```
 
 ```julia
@@ -456,7 +451,6 @@ EpiAwarePackageTools._detect_reviewer
 _detect_reviewer(
     target_dir::AbstractString
 ) -> Union{Nothing, String}
-
 ```
 
 ```julia
@@ -473,7 +467,6 @@ EpiAwarePackageTools._detect_unregistered_sources
 _detect_unregistered_sources(
     target_dir::AbstractString
 ) -> Bool
-
 ```
 
 ```julia
@@ -496,7 +489,6 @@ _docs_layout_migration(
     target_dir::AbstractString,
     cfg
 ) -> Union{Nothing, String}
-
 ```
 
 ```julia
@@ -510,8 +502,12 @@ It lists the file moves (the Tutorials overview, each `PACKAGE_TUTORIALS` page i
 EpiAwarePackageTools._docs_nav
 
 ```julia
-_docs_nav(target_dir::AbstractString, cfg; benchmarks, ad)
-
+_docs_nav(
+    target_dir::AbstractString,
+    cfg;
+    benchmarks::Bool,
+    ad::Bool
+)
 ```
 
 ```julia
@@ -525,8 +521,7 @@ The top-level groups and their order are the kit's: Home, Tutorials, How-to guid
 EpiAwarePackageTools._docstr_text
 
 ```julia
-_docstr_text(docstr) -> Any
-
+_docstr_text(docstr)
 ```
 
 ```julia
@@ -540,8 +535,7 @@ A `DocStr.text` is a vector of pieces: plain interpolation splits it into severa
 EpiAwarePackageTools._logo_initial
 
 ```julia
-_logo_initial(pkg::Union{Nothing, AbstractString}) -> Any
-
+_logo_initial(pkg::Union{Nothing, AbstractString})
 ```
 
 ```julia
@@ -556,8 +550,7 @@ EpiAwarePackageTools._preserve_action_pins
 _preserve_action_pins(
     content::AbstractString,
     dest::AbstractString
-) -> Any
-
+)
 ```
 
 ```julia
@@ -574,8 +567,7 @@ EpiAwarePackageTools._preserve_downstreams
 _preserve_downstreams(
     content::AbstractString,
     dest::AbstractString
-) -> Any
-
+)
 ```
 
 ```julia
@@ -595,7 +587,6 @@ _preserve_project(
     content::AbstractString,
     dest::AbstractString
 ) -> AbstractString
-
 ```
 
 ```julia
@@ -616,9 +607,8 @@ EpiAwarePackageTools._preserve_reusable_refs
 _preserve_reusable_refs(
     content::AbstractString,
     dest::AbstractString;
-    freshener
-) -> Any
-
+    freshener::Union{Nothing, EpiAwarePackageTools._RefFreshener}
+)
 ```
 
 ```julia
@@ -638,7 +628,6 @@ _remove_authorship(
     target_dir::AbstractString,
     inputs::NamedTuple
 ) -> Vector{String}
-
 ```
 
 ```julia
@@ -655,14 +644,13 @@ EpiAwarePackageTools._render_badges
 _render_badges(
     repo::AbstractString,
     pkg::AbstractString;
-    ad,
-    license,
-    docs_url,
-    doi,
-    zenodo_badge,
+    ad::Bool,
+    license::AbstractString,
+    docs_url::Union{Nothing, AbstractString},
+    doi::Union{Nothing, AbstractString},
+    zenodo_badge::Union{Nothing, AbstractString},
     ad_backends
 )
-
 ```
 
 ```julia
@@ -677,8 +665,7 @@ Render the standard badge block (without the markers) from resolved inputs.
 EpiAwarePackageTools._resolve_docs_subdomain
 
 ```julia
-_resolve_docs_subdomain(_::Nothing, pkg)
-
+_resolve_docs_subdomain(::Nothing, pkg)
 ```
 
 ```julia
@@ -693,7 +680,6 @@ EpiAwarePackageTools._tutorials_subdir
 
 ```julia
 _tutorials_subdir(target_dir::AbstractString) -> String
-
 ```
 
 ```julia
@@ -712,7 +698,6 @@ _warn_local_caller_override!(
     to::AbstractString,
     dest::AbstractString
 )
-
 ```
 
 ```julia
@@ -731,9 +716,8 @@ EpiAwarePackageTools._workspace_manifest_path
 _workspace_manifest_path(
     target_dir::AbstractString,
     subdir::AbstractString;
-    version
+    version::VersionNumber
 ) -> String
-
 ```
 
 ```julia
@@ -742,18 +726,17 @@ _workspace_manifest_path(target_dir, subdir; version = VERSION)
 
 The Manifest.toml path Pkg resolves for the `<subdir>/Project.toml` environment, whether or not that file exists. `version` is the Julia version the answer is wanted for.
 
-From Julia 1.12 a subdirectory named in the root `Project.toml`'s `[workspace] projects` shares the root resolve, so the root `Manifest.toml` is where Pkg writes and reads that environment's dependencies and `<subdir>/Manifest.toml` plays no part in it. Base's code loading falls back to `<subdir>/Manifest.toml` only when the root `Manifest.toml` is absent, so the shared root manifest is the oracle wherever one exists. This is the managed shape `_apply_workspace` writes, sharing one resolve across `test` and `docs`. Earlier Julia versions have no `[workspace]` support and always read `<subdir>/Manifest.toml`.
+From Julia 1.12 a subdirectory named in the root `Project.toml`'s `[workspace] projects` shares the root resolve, so the root `Manifest.toml` is where Pkg writes and reads that environment's dependencies and `<subdir>/Manifest.toml` plays no part in it. Base's code loading falls back to `<subdir>/Manifest.toml` only when the root `Manifest.toml` is absent, so the shared root manifest is the oracle wherever one exists. This is the managed shape `_apply_workspace` writes, sharing one resolve with `test`. Earlier Julia versions have no `[workspace]` support and always read `<subdir>/Manifest.toml`.
 
 EpiAwarePackageTools.run_package_tests
 
 ```julia
-run_package_tests(; ...) -> Any
+run_package_tests(; ...)
 run_package_tests(
     testdir::AbstractString;
     filter,
-    verbose
-) -> Any
-
+    verbose::Bool
+)
 ```
 
 ```julia

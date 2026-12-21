@@ -44,7 +44,7 @@ The kit ships two benchmark workflows that never run on the same event.
 
 ### PR comparison
 
-`benchmark.yaml` runs on pull requests that touch `src`, `ext`, `benchmark` or the AD fixtures. It posts one comparison comment, and a re-run updates that comment.
+`benchmark.yaml` runs on pull requests that touch `src`, `ext`, `benchmark` or the AD fixtures, and only when the pull request has the `run-benchmarks` label and is not a draft. Add the label to benchmark a pull request. A job creates the label when a pull request opens, if the repository has none. It posts one comparison comment, and a re-run updates that comment.
 
 A base revision that fails to run, for example with a compiler crash, does not fail the job. The check shows a warning, and the comment opens with a note naming the benchmark groups concerned. Those groups show the pull request time alone, marked as new, with no comparison and no regression gate. A pull request revision that fails still fails the job.
 

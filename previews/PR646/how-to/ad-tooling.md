@@ -56,6 +56,8 @@ Optional accessors, which default to empty:
 
 Each is a `Dict` from scenario name to the reason it is broken, and the per-backend ones are keyed by backend name first.
 
+A package can also define `benchmark_scenario_names()`, a vector of scenario names, to limit what the docs benchmark page measures when the full registry makes the docs build too slow. The seed does not define it, and the managed page reads it when it exists.
+
 ```julia
 backend_broken_scenarios() = Dict(
     "Enzyme reverse" => Dict("AR" => "needs runtime activity: ..."),
@@ -66,7 +68,7 @@ A broken or skipped scenario is an open failure, so it states its cause. `test_w
 
 ### Checking the reference
 
-Every backend is compared to the ForwardDiff reference, so an error specific to ForwardDiff would pass unseen. The ForwardDiff job therefore also checks each reference against finite differences ([`test_reference_gradients`](/lib/public#EpiAwarePackageTools.test_reference_gradients)), for scenarios with at most 20 inputs, at `rtol = 1e-4`. The check calls `DifferentiationInterface.gradient` with the `AutoFiniteDifferences` backend (a 5-point central method from FiniteDifferences.jl), so it needs `FiniteDifferences` in the `test/ad` environment. `scaffold` seeds it, and `update` adds it to an existing `test/ad/Project.toml`. Where they are meaningless (a non-smooth scenario), name it in `reference_skip_scenarios()` with the reason. Where a scenario holds part of its computation out of differentiation, so that `f` is not what its gradient is of, name the function to difference instead in `reference_function_overrides()`, a `Dict` from scenario name to a function with the signature of `f`. A skipped reference is an open failure and is reported with the others, under the ForwardDiff backend. Pass `check_reference = false` to `test_working_backend` to turn the check off.
+Every backend is compared to the ForwardDiff reference, so an error specific to ForwardDiff would pass unseen. The ForwardDiff job therefore also checks each reference against finite differences ([`test_reference_gradients`](/lib/public#EpiAwarePackageTools.test_reference_gradients)). It does this for scenarios with at most 20 inputs, at `rtol = 1e-4`. The check calls `DifferentiationInterface.gradient` with the `AutoFiniteDifferences` backend, a 5-point central method from FiniteDifferences.jl. It therefore needs `FiniteDifferences` in the `test/ad` environment. `scaffold` seeds it, and `update` adds it to an existing `test/ad/Project.toml`. Where they are meaningless (a non-smooth scenario), name it in `reference_skip_scenarios()` with the reason. Where a scenario holds part of its computation out of differentiation, `f` is not what its gradient is of. Name the function to difference instead in `reference_function_overrides()`. It is a `Dict` from scenario name to a function with the signature of `f`. A skipped reference is an open failure and is reported with the others, under the ForwardDiff backend. Pass `check_reference = false` to `test_working_backend` to turn the check off.
 
 ### Gradient tolerance
 
@@ -87,7 +89,7 @@ The managed `test/ad/setup.jl` carries an "AD extensions load" test item, which 
 
 - `TAG=enzyme_reverse task test-ad-backend` runs one backend by tag, as CI does.
 
-Running one backend by tag is the fastest way to reproduce a CI failure that only one backend hits.
+Both run with the Julia flags of the CI AD job, so code coverage is on. Enzyme type failures show only with coverage on, and a run without it can pass what CI fails. For a quick run, set `COVERAGE=none`, for example `COVERAGE=none task test-ad`. Running one backend by tag is the fastest way to reproduce a CI failure that only one backend hits.
 
 ## The backend matrix
 
@@ -130,9 +132,7 @@ The default backend set uses plain `Enzyme.Forward` and `Enzyme.Reverse`, so a b
 
 ### Running the backends on another Julia version
 
-The backends run on Julia `1`, except the Enzyme reverse backends, which run on Julia 1.12. Enzyme reverse segfaults in LLVM on Julia 1.13 ([Enzyme.jl#4153](https://github.com/EnzymeAD/Enzyme.jl/issues/4153)). The managed `ad.yaml` calls the reusable a second time for them, as the job `ad-enzyme-reverse`. Drop the pin once Enzyme or Julia fixes it. Enzyme forward and every other backend stay on the current release. The check names of these legs change from `ad / Enzyme reverse` to `ad-enzyme-reverse / Enzyme reverse`, so update any required status check on that name. `ad_julia_versions` does not apply to this job, and its package-owned inputs, such as `test_project`, are carried over from the `ad` job.
-
-`ad_julia_versions` runs each backend on each listed version.
+The backends run on Julia `1`, the current release. `ad_julia_versions` runs each backend on each listed version.
 
 ```julia
 using EpiAwarePackageTools
@@ -190,7 +190,7 @@ AD_BENCHMARK_RESULTS=bench-results julia --project=docs docs/make.jl
 >
 > `benchmark/benchmarks.jl` builds its `"AD gradients"` group from the same `test/ADFixtures` registry the tests use, keyed `["AD gradients"][scenario][backend]`. The pull request benchmark comment uses the same keys, so one suite feeds both. `benchmark-history.yaml` runs the suite on each push to `main` and deploys raw per-revision results to `history/results/` on the `benchmarks` branch. `latest.json` there is the revision that run measured. The docs build resolves the branch with `git`, as the performance-history page does for `history/table.md`, so no checkout step is needed.
 >
-> If the run has no gradient numbers, the docs build measures every (backend, scenario) pair itself. That is fine for a small registry but does not fit in a CI job for a large one.
+> If the run has no gradient numbers, the docs build measures every (backend, scenario) pair itself. That is fine for a small registry but does not fit in a CI job for a large one. It measures each backend in a process of its own, so an abort inside one backend's compiler ends that process only and returns its memory. Every backend is tried. If a backend's process stops, the build log carries its reason and the last output. The docs build then fails naming the backends, so a real crash is never hidden.
 >
 > `AD_BENCHMARK_RESULTS` names a results file or a directory of them. In a directory, `latest.json` wins, otherwise the most recently written file. A git checkout gives every file the same modification time, which is why the run names its own revision. A relative path resolves against `docs/`. The environment variable overrides the const, so CI can point at a checkout without editing the package-owned config.
 >

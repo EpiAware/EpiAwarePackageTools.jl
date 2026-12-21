@@ -136,10 +136,8 @@ A package that still declares an older Julia keeps working. Its `[compat] julia`
 
 ## Upgrading to 0.6
 
-Run `update(".")` and commit the result. It changes four things for you:
-- With `ad = true` the root `[workspace]` lists only `test`, so the docs environment resolves on its own. A docs environment outside the workspace no longer reads the root `[sources]`, so `update` copies each git pin of a root dependency into `docs/Project.toml`, with its `[deps]` entry and compat bound. Entries already in `docs/Project.toml` are kept, and path pins are not copied.
-
-- `ad.yaml` gains an `ad-enzyme-reverse` job on Julia 1.12. Update any required status check on `ad / Enzyme reverse`.
+Run `update(".")` and commit the result. It changes three things for you:
+- The root `[workspace]` lists only `test`, so the docs environment resolves on its own (an old `["test", "docs"]` default is narrowed). An environment outside the workspace does not read the root `[sources]`, so `update` copies each git pin of a root dependency into `docs`, `test/jet`, `test/ad` and `benchmark`, where that environment depends on the package. Each copy has its `[deps]` entry and compat bound, so the environment pins it directly, as `test_source_pins` requires. Entries already in those files are kept, and path pins are not copied.
 
 - `TestItemRunner` and `EpiAwarePackageTools` bounds in `test/`, `test/ad`, `docs/` and `benchmark/` are raised to `1.3` and `0.6`. The `0.6` bound resolves once 0.6.0 is registered.
 

@@ -1,6 +1,6 @@
 # Auditing compat bounds
 
-A workspace shares one manifest between the package, `test/` and `docs/`. That hides two problems from the usual tooling.
+A workspace shares one manifest between the package and `test/`. That hides two problems from the usual tooling.
 - A dependency can resolve below the highest version its compat permits, because another workspace member or a package in the manifest caps it. The compat already admits the newer version, so Dependabot never opens a pull request.
 
 - A workspace member can declare a higher floor than the package. The shared resolve takes the tightest floor, so the downgrade-compat job never tests the package's declared floor.

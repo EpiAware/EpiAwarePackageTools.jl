@@ -77,6 +77,8 @@ supplies the reusable scaffolding.
 
 ## `ADRegistry`
 
+
+
     ADRegistry
 
 The contract a package's AD-fixture module must satisfy to drive the harness.
@@ -149,6 +151,11 @@ module as `reg`; the harness calls `reg.f(...)` either way via property access.
 This is a documentation-only marker; the harness duck-types on the methods
 above.
 
+
+
+---
+## Fields
+
 ## `BANNED_README_WORDS`
 
     BANNED_README_WORDS
@@ -163,12 +170,18 @@ stem instead, where the general one either overreaches (`novel` must not match
 `novelist`) or falls short (`synergy` has to reach `synergies` and
 `synergistic`, `current approaches` the singular `current approach`).
 
+`describe what this extension adds` is the placeholder that older kit versions
+seeded into each extension page, so a page that still has it fails the docs
+prose check.
+
 `framework` and `harness` are the two context-sensitive entries: both are
 legitimate when they name a specific thing (a test harness, a named framework)
 and padding when they stand in for one. A package that uses either as a domain
 term drops it from its own `banned` list rather than dropping the check.
 
 ## `CompatAudit`
+
+
 
 The result of [`compat_audit`](@ref).
 
@@ -183,6 +196,11 @@ nothing to report.
     [`HeldBackDependency`](@ref) values.
   - `raised_floors`: floors raised by workspace members, as
     [`RaisedFloor`](@ref) values.
+
+
+
+---
+## Fields
 
 ## `DEFAULT_GRADIENT_ATOL`
 
@@ -200,6 +218,8 @@ margin while still catching a wrong coordinate.
 
 ## `HeldBackDependency`
 
+
+
 A dependency that resolves below the highest registered version its declared
 compat permits.
 
@@ -216,6 +236,11 @@ Built by [`compat_audit`](@ref).
   - `held_by`: what the audit found holding the dependency back, empty if it
     found nothing.
 
+
+
+---
+## Fields
+
 ## `MANAGED_README_SECTIONS`
 
     MANAGED_README_SECTIONS
@@ -231,6 +256,8 @@ checks when the markers are present.
 
 ## `RaisedFloor`
 
+
+
 A dependency whose floor in a workspace member is above the root's floor, so
 the shared resolve never tests the root's floor.
 
@@ -244,6 +271,11 @@ Built by [`compat_audit`](@ref).
   - `member_floor`: the lowest version the member's compat admits.
   - `root_compat`: the root's compat entry, as written.
   - `root_floor`: the lowest version the root's compat admits.
+
+
+
+---
+## Fields
 
 ## `STALE_README_HEADINGS`
 
@@ -286,6 +318,8 @@ alternatives. Extend or relax it per package via the `required` keyword of
 
 ## `ad_backend_support_table`
 
+
+
     ad_backend_support_table(reg; scenario_kwargs = (;)) -> String
 
 Render a Markdown table summarising, per registry backend, how many of the
@@ -319,6 +353,8 @@ Literate as captured `text/markdown` output.
 
 ## `ad_excluded_scenarios`
 
+
+
     ad_excluded_scenarios(reg, name)
 
 The scenario names backend `name` does not run: those declared broken on every
@@ -326,6 +362,8 @@ backend, broken on `name`, or skipped on it. The managed AD-comparison page uses
 it to leave those out of the backend's benchmark rows.
 
 ## `ad_open_failures`
+
+
 
     ad_open_failures(reg, name = nothing)
 
@@ -337,6 +375,8 @@ backend), and `reason` is the stated cause (`""` when none is given). A scenario
 broken on every backend appears once per backend.
 
 ## `ad_shard_filter`
+
+
 
     ad_shard_filter(dir, wanted = _ -> true; env = ENV)
 
@@ -473,6 +513,8 @@ each built output directory (each versioned base in `docs/build/bases.txt`, or
 
 ## `check_broken`
 
+
+
     check_broken(scenarios_list, backend; rtol = 1e-6, atol = 1e-6,
         strict = false, label = "")
 
@@ -489,6 +531,8 @@ what [`test_working_backend`](@ref) uses for its broken entries.
 `DifferentiationInterface` must be loaded by the caller.
 
 ## `compat_audit`
+
+
 
     compat_audit(project_root = "."; registry)
 
@@ -547,6 +591,8 @@ directory itself (a run from inside `docs/`).
 
 ## `dynamicppl_model_filter`
 
+
+
     dynamicppl_model_filter(report) -> Bool
 
 A `report_filter` for [`test_jet`](@ref) that drops reports arising inside a
@@ -594,6 +640,8 @@ ones.
 
 ## `on_surface_ambiguities`
 
+
+
     on_surface_ambiguities(mod, extname; prefixes = (string(nameof(mod)),))
 
 The ambiguous method pairs over `(mod, ext)` that `mod` or its extension owns:
@@ -609,6 +657,8 @@ packages whose methods participate in a legitimate pair (e.g.
 
 ## `raw_ambiguity_count`
 
+
+
     raw_ambiguity_count(mod, extname)
 
 Total (unfiltered) method-ambiguity count over `(mod, ext)`, where `ext` is the
@@ -618,6 +668,8 @@ them out (so the on-surface filter is doing real work, not trivially empty).
 
 ## `report_ad_open_failures`
 
+
+
     report_ad_open_failures(reg, name; io = stderr)
 
 Print backend `name`'s open failures, one line each with its cause, and append
@@ -626,6 +678,8 @@ gap is visible in the CI output rather than only as a broken-test count.
 Does nothing when the backend has none. Returns the number of open failures.
 
 ## `run_selected`
+
+
 
     run_selected(reg; backends = String[], scenarios = String[],
         rtol = nothing, atol = nothing, scenario_kwargs = (;), verbose = true)
@@ -669,6 +723,8 @@ position in scenario-major order; unset or `1/1` runs everything.
 [`test_working_backend`](@ref) shards its scenarios the same way.
 
 ## `scaffold`
+
+
 
     scaffold(target_dir; force = false, ad = true, benchmarks = nothing,
         authorship_labels = nothing, freshen_reusable_refs = false, kwargs...)
@@ -894,6 +950,8 @@ non-fatal `warnings`, and the `suppressed` warnings as
 
 ## `scaffold_generate`
 
+
+
     scaffold_generate(target_dir, package; authors = String[], uuid = <fresh>,
         ad = true, benchmarks = false, unregistered_sources = false, kwargs...)
 
@@ -928,6 +986,8 @@ are forwarded to [`scaffold_inputs`](@ref); e.g. `license = "Apache-2.0"` writes
 the Apache licence. Returns the `scaffold` manifest.
 
 ## `scaffold_inputs`
+
+
 
     scaffold_inputs(target_dir; package = nothing, authors = nothing,
         holder = nothing, org = 
@@ -993,8 +1053,9 @@ MIT, Apache-2.0, GPL-2.0-or-later
     to `nothing`, in which case any DOI badge already committed to the README is
     recovered and preserved. Passing either supplies or overrides it.
   - `docs_timeout` — an optional docs-build job timeout in minutes for the
-    managed `document.yaml` caller. Default `nothing`, which renders no `with:`
-    block so the reusable's own default (45 min) applies. A package-owned
+    managed `document.yaml` caller. Default `nothing`, which renders 90 minutes,
+    since the reusable's own 45 is too short once the AD comparison page
+    measures each backend in its own process. A package-owned
     `with:` block hand-added to `document.yaml` survives a resync (see
     `_preserve_caller_with_inputs`).
   - `ad_timeout` — an optional per-backend job timeout in minutes for the
@@ -1116,6 +1177,8 @@ cleanup once adopters have moved off it.
 
 ## `setup_checklist`
 
+
+
     setup_checklist(target_dir = "."; package = nothing, repo = nothing,
         org = 
 "EpiAware"
@@ -1154,6 +1217,8 @@ setup_checklist()
 
 ## `test_ad_broken_reasons`
 
+
+
     test_ad_broken_reasons(reg)
 
 Assert every broken or skipped entry in the registry states why, and names a
@@ -1167,6 +1232,8 @@ what is loaded can name every backend in an optional `backend_names()`.
 since a name may legitimately refer to a backend loaded elsewhere.
 
 ## `test_aqua`
+
+
 
     test_aqua(mod; kwargs...)
 
@@ -1186,6 +1253,8 @@ allow just that one rather than disabling the whole check with `false`.
 Aqua must be a dependency of the calling test environment.
 
 ## `test_comment_history`
+
+
 
     test_comment_history(root; dirs = ("src", "ext"), ignore = String[])
 
@@ -1207,6 +1276,8 @@ test_comment_history(pkgdir(MyPackage))
 ```
 
 ## `test_docs_layout`
+
+
 
     test_docs_layout(path; layout = true)
 
@@ -1246,7 +1317,27 @@ package loaded (e.g. `EXTRA_MODULES`) fails the first check.
 test_docs_layout(pkgdir(MyPackage))
 ```
 
+## `test_docs_logo`
+
+
+
+    test_docs_logo(root)
+
+Assert the package at `root` ships `docs/src/assets/logo.svg`.
+
+The docs navbar, the home page and the README title all read that file, so a
+package without it builds a site with a broken logo. `update` seeds a
+placeholder, so a missing file means it was deleted or never synced. A package
+may add `docs/src/assets/logo-dark.svg` for dark backgrounds, which the docs
+and the README title then pick up.
+
+```julia
+test_docs_logo(pkgdir(MyPackage))
+```
+
 ## `test_docs_pages_in_sync`
+
+
 
     test_docs_pages_in_sync(path; ad, benchmarks)
 
@@ -1276,7 +1367,35 @@ absent.
 test_docs_pages_in_sync(pkgdir(MyPackage))
 ```
 
+## `test_docs_prose`
+
+
+
+    test_docs_prose(root; dirs = ("docs/src",), banned = BANNED_README_WORDS,
+        max_sentence_words = 40, ignore = String[])
+
+Assert the documentation pages under `dirs` of the package at `root` read as
+plain prose: no banned word, no overlong sentence, one sentence per line.
+
+The same rules as [`test_readme_prose`](@ref) apply to each Markdown page and
+to the `# ` comment lines of each Literate tutorial (a `.jl` file). Code
+fences, tables, inline code, link URLs and bare URLs are not prose. Git-ignored
+files, such as the generated index and release notes, are skipped.
+
+# Keyword Arguments
+  - `dirs`: directories under `root` to scan.
+  - `banned`: the words and phrases to reject; default
+    [`BANNED_README_WORDS`](@ref).
+  - `max_sentence_words`: the longest sentence accepted, in words.
+  - `ignore`: file paths, relative to `root`, to skip.
+
+```julia
+test_docs_prose(pkgdir(MyPackage))
+```
+
 ## `test_docstring_format`
+
+
 
     test_docstring_format(mod; exported_only_examples = true,
         require_field_docs = true, crossref_ignore = ())
@@ -1318,6 +1437,8 @@ The documentation standard this check enforces is
 
 ## `test_doctest`
 
+
+
     test_doctest(mod)
 
 Run Documenter's `doctest` over `mod`.
@@ -1339,6 +1460,8 @@ The active environment is precompiled first, so extension precompile output
 cannot end up inside an example's captured output.
 
 ## `test_explicit_imports`
+
+
 
     test_explicit_imports(mod; ignore = (), implicit_ignore = ignore)
 
@@ -1369,6 +1492,8 @@ ExplicitImports must be a dependency of the calling test environment.
 
 ## `test_ext_ambiguities`
 
+
+
     test_ext_ambiguities(mod, extname; prefixes = (string(nameof(mod)),),
         expect_phantoms = false, broken = false)
 
@@ -1392,6 +1517,8 @@ the extension's trigger package(s) before calling so the extension is loaded.
 
 ## `test_extensions_load`
 
+
+
     test_extensions_load(mod; root = pkgdir(mod),
         env = joinpath(root, "test", "ad"))
 
@@ -1413,6 +1540,8 @@ EpiAwarePackageTools.test_extensions_load(MyPackage)
 ```
 
 ## `test_formatting`
+
+
 
     test_formatting(dirs; verbose = true)
     test_formatting(mod; ...)
@@ -1442,6 +1571,8 @@ The formatting standard is in [Package standards](@ref standards).
 
 ## `test_import_centralisation`
 
+
+
     test_import_centralisation(mod::Module)
 
 Assert every genuine `using`/`import` in `mod`'s package sits in the
@@ -1462,6 +1593,8 @@ syntax — and Julia disallows `using`/`import` inside a function entirely —
 so they never trigger this check.
 
 ## `test_jet`
+
+
 
     test_jet(mod; target_modules = (mod,), env = nothing,
         skip_experimental = true, report_filter = nothing)
@@ -1494,6 +1627,8 @@ release), the test is skipped with the reason rather than failing.
 
 ## `test_linting`
 
+
+
     test_linting(mod; kwargs...)
 
 Run JET static analysis (code linting) over `mod`.
@@ -1504,6 +1639,8 @@ in an isolated environment via `env = joinpath(@__DIR__, "jet")` to keep JET's
 dependency pins from clashing with the rest of the test environment.
 
 ## `test_no_news_file`
+
+
 
     test_no_news_file(root)
 
@@ -1519,6 +1656,8 @@ test_no_news_file(pkgdir(MyPackage))
 ```
 
 ## `test_option_validation`
+
+
 
     test_option_validation(f, valid; n = 50, rng = Random.default_rng())
 
@@ -1549,6 +1688,8 @@ test_option_validation(
 
 ## `test_partial_backend`
 
+
+
     test_partial_backend(reg, name; rtol = nothing, atol = nothing)
 
 Test a partially-supported backend by running every scenario through
@@ -1560,6 +1701,8 @@ backend that cannot run the full `test_differentiation` sweep without
 crashing.
 
 ## `test_readme_bullets`
+
+
 
     test_readme_bullets(path; heading = first(STANDARD_README_SECTIONS),
         min_bullets = 3, max_bullets = 6)
@@ -1594,6 +1737,8 @@ test_readme_bullets(pkgdir(MyPackage))
 
 ## `test_readme_placeholders`
 
+
+
     test_readme_placeholders(path; patterns = _seed_readme_placeholders())
 
 Assert the README at `path` carries no unfilled scaffold placeholder text.
@@ -1618,11 +1763,13 @@ test_readme_placeholders(pkgdir(MyPackage))
 
 ## `test_readme_prose`
 
+
+
     test_readme_prose(path; banned = BANNED_README_WORDS,
         max_sentence_words = 40)
 
 Assert the README at `path` reads as plain prose: no banned word, no
-overlong sentence.
+overlong sentence, one sentence per line.
 
 `path` is a README file or the directory containing a `README.md`. Only prose
 is in scope — fenced code blocks, tables (the managed badge table included),
@@ -1634,6 +1781,7 @@ it.
 Sentence length is measured in words over the prose lines of a block (a run of
 lines a wrapped sentence can span), so a sentence split across three source
 lines is measured once, whole.
+A line holding more than one sentence also fails: write one sentence per line.
 
 # Keyword Arguments
   - `banned`: the words and phrases to reject; default
@@ -1649,6 +1797,8 @@ test_readme_prose(pkgdir(MyPackage);
 ```
 
 ## `test_readme_sections`
+
+
 
     test_readme_sections(path; required = STANDARD_README_SECTIONS,
         order = true, stale = STALE_README_HEADINGS)
@@ -1707,6 +1857,8 @@ test_readme_sections(pkgdir(MyPackage);
 
 ## `test_reference_gradients`
 
+
+
     test_reference_gradients(reg; max_dim = 20, rtol = 1e-4, atol = 1e-6,
         scenario_kwargs = (;))
 
@@ -1730,6 +1882,8 @@ function to difference instead in `reference_function_overrides()`.
 
 ## `test_source_paths`
 
+
+
     test_source_paths(root)
 
 Assert no `Project.toml` under `root` has a `[sources]` entry with an absolute
@@ -1744,7 +1898,54 @@ UNC share is flagged. Hidden directories and `node_modules` are skipped.
 EpiAwarePackageTools.test_source_paths(pkgdir(MyPackage))
 ```
 
+## `test_source_pins`
+
+
+
+    test_source_pins(root; ignore = String[])
+
+Assert every org package that a dependency pins by git `[sources]` is also
+pinned in the environment's own `[sources]`.
+
+Pkg reads `[sources]` from the dependencies of an environment, but a pin in the
+environment itself wins. A package that only a dependency pins therefore takes
+that dependency's rev, and with two such dependencies one of them wins
+silently. For the root, `test`, `test/ad`, `test/jet`, `docs`, `benchmark` and
+`test/ADFixtures` environments that have a `Project.toml`, the check reads the
+git sources of the `EpiAware` org in the project and in each dependency of its
+`Manifest.toml`.
+
+  - It fails for a package that is a direct dependency or extra of the
+    environment, when dependencies pin it and the environment does not. The
+    message names the package and the revs they pin.
+  - It fails for a package that is only a transitive dependency of the
+    environment, when dependencies pin it at different revs, since Pkg takes
+    one silently. The message names the package, each rev and the dependency
+    that pins it.
+  - It warns for a package that is only a transitive dependency of the
+    environment and that dependencies all pin at one rev, since Pkg accepts no
+    `[sources]` entry for it. It also warns when the environment's own pin
+    differs from a dependency's, since upstream pins lag routinely.
+
+An environment with no `Manifest.toml`, and a dependency whose checkout is not
+on the machine, cannot be read. Each is logged with its environment and the
+reason, and does not fail. Run the check after the environments are
+instantiated. The package itself is never reported.
+
+# Keyword Arguments
+  - `ignore`: package names to leave out of the check.
+  - `envs`: the environments to check, as paths relative to `root` (the root
+    itself is `""`). The default is every environment the kit manages.
+
+```julia
+EpiAwarePackageTools.test_source_pins(pkgdir(MyPackage))
+# One environment, right after it is instantiated:
+EpiAwarePackageTools.test_source_pins(pkgdir(MyPackage); envs = ("docs",))
+```
+
 ## `test_source_style`
+
+
 
     test_source_style(root; dirs = ("src", "ext", "test", "benchmark"),
         max_width = 80, ignore = String[])
@@ -1772,6 +1973,8 @@ EpiAwarePackageTools.test_source_style(pkgdir(MyPackage))
 ```
 
 ## `test_working_backend`
+
+
 
     test_working_backend(reg, name; rtol = nothing, atol = nothing,
         scenario_intact = false)
@@ -1803,6 +2006,8 @@ registry's `scenarios` call, e.g. a package's own scenario-group selector
 `DifferentiationInterface` and `DifferentiationInterfaceTest` must be loaded.
 
 ## `update`
+
+
 
     update(target_dir; ad = nothing, benchmarks = nothing,
         downgrade_compat = nothing, unregistered_sources = nothing,
