@@ -31,10 +31,10 @@ function _run_isolated_env(env::AbstractString, runner::AbstractString)
     return result.exitcode == 0
 end
 
-# Instantiate `env`, returning `nothing` on success or the resolver failure
-# message (for example a dependency that does not yet support this Julia).
-# Any other error rethrows. The active
-# project is always restored.
+# Resolve and instantiate `env`, returning `nothing` on success or the
+# resolver failure message (for example a dependency that does not yet support
+# this Julia). Any other error rethrows. The active project is always
+# restored.
 function _instantiate_isolated_env(env::AbstractString)
     Pkg = _require_pkg("44cfe95a-1eb2-52ea-b672-e2afdf69b78f", "Pkg")
     current = Base.active_project()
@@ -42,6 +42,10 @@ function _instantiate_isolated_env(env::AbstractString)
         # See `test_aqua` for why this goes through `invokelatest`; masks
         # locally if Pkg was already loaded, but reproduces on a clean CI run.
         Base.invokelatest(Pkg.activate, env)
+        # Resolve first: an environment that sources the package by path
+        # records the package's dependencies in its manifest, and `instantiate`
+        # alone keeps a manifest from before the package gained a dependency.
+        Base.invokelatest(Pkg.resolve)
         Base.invokelatest(Pkg.instantiate)
         nothing
     catch e
