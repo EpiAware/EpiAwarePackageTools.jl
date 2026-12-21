@@ -7702,6 +7702,42 @@ end
         return caller
     end
 
+    # A docs caller that already passes `split_deploy` and `timeout_minutes`
+    # at a ref from before the input existed, as a repo that took the kit's
+    # input through an earlier `update` has it. Only freshening can move it
+    # without naming the ref, and it takes the workflow's newest commit.
+    @testset "a docs caller with split_deploy at a stale ref is advanced" begin
+        mktempdir() do dir
+            _fake_pkg(dir)
+            scaffold(dir)
+            caller = _dest(dir, ".github/workflows/document.yaml")
+            text = read(caller, String)
+            @test occursin("split_deploy: true", text)
+            pinned = replace(
+                text,
+                r"(documentation\.yml@)\S+" =>
+                    SubstitutionString("\\g<1>" * committed)
+            )
+            write(caller, pinned)
+            # Without freshening the pin is the package's and stays.
+            update(dir)
+            kept = read(caller, String)
+            @test occursin("documentation.yml@" * committed, kept)
+            source, _ = _stub_source(
+                Dict("documentation.yml" => newest),
+                Dict((committed, newest) => true)
+            )
+            with_logger(NullLogger()) do
+                update(dir; freshen_reusable_refs = true, ref_source = source)
+            end
+            moved = read(caller, String)
+            @test occursin("documentation.yml@" * newest, moved)
+            @test !occursin(committed, moved)
+            @test count("split_deploy: true", moved) == 1
+            @test occursin("timeout_minutes: 90", moved)
+        end
+    end
+
     @testset "a ref behind the workflow's newest commit is advanced" begin
         mktempdir() do dir
             _fake_pkg(dir)
