@@ -1976,7 +1976,7 @@ function _adopt_split_deploy_ref(
     occursin("split_deploy", read(dest, String)) && return content
     seed = _seed_ref("documentation.yml")
     pattern = r"(workflows/documentation\.yml@)\S+"
-    return replace(content, pattern => SubstitutionString("\\1" * seed))
+    return replace(content, pattern => SubstitutionString("\\g<1>" * seed))
 end
 
 # A third-party action `uses:` pin in a managed workflow (e.g.
