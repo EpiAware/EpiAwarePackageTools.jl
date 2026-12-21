@@ -9916,3 +9916,101 @@ end
         @test sources()["Sibling"] == Dict("path" => "../Sib")
     end
 end
+
+@testitem "update writes an Installation section that follows registration" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update, test_readme_sections
+    using EpiAwarePackageTools: _render_install_section, _apply_install_section
+
+    function fresh(dir)
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir)
+        return joinpath(dir, "README.md")
+    end
+
+    @testset "the two forms" begin
+        registered = _render_install_section("Wombat", "Org/Wombat.jl", true)
+        @test occursin("Pkg.add(\"Wombat\")", registered)
+        @test !occursin("url =", registered)
+        unregistered = _render_install_section("Wombat", "Org/Wombat.jl", false)
+        @test occursin(
+            "Pkg.add(url = \"https://github.com/Org/Wombat.jl\")", unregistered
+        )
+        @test occursin("not in the General registry yet", unregistered)
+    end
+
+    @testset "a new README gets it between Why and Getting started" begin
+        mktempdir() do dir
+            readme = fresh(dir)
+            text = read(readme, String)
+            @test occursin("<!-- install:start -->\n## Installation", text)
+            @test findfirst("## Why Wombat?", text)[1] <
+                findfirst("## Installation", text)[1] <
+                findfirst("## Getting started", text)[1]
+            # The scaffolded README passes the section order check.
+            test_readme_sections(readme)
+            # A second sync changes nothing.
+            update(dir)
+            @test read(readme, String) == text
+        end
+    end
+
+    @testset "the block is refreshed, and a section of the README's own kept" begin
+        mktempdir() do dir
+            readme = fresh(dir)
+            text = read(readme, String)
+            stale = replace(
+                text,
+                r"(<!-- install:start -->\n).*?(<!-- install:end -->)"s =>
+                    s"\1## Installation\n\nold text\n\2"
+            )
+            write(readme, stale)
+            res = _apply_install_section(
+                dir,
+                (;
+                    PACKAGE = "Wombat", REPO = "Org/Wombat.jl",
+                    UUID = "00000000-0000-0000-0000-000000000000",
+                )
+            )
+            @test res === :refreshed
+            fixed = read(readme, String)
+            # With a registry to ask, the block is rewritten; without one it
+            # stays as it was. Either way the text outside it is untouched.
+            @test occursin("## Why Wombat?", fixed)
+            @test !occursin("old text", fixed) || !occursin("Pkg.add", fixed)
+            # A README with its own install section is left alone.
+            own = replace(
+                text,
+                r"<!-- install:start -->.*<!-- install:end -->\n"s =>
+                    "## Install\n\nRun the installer.\n"
+            )
+            write(readme, own)
+            @test update(dir) isa Any
+            @test read(readme, String) == own
+        end
+    end
+
+    @testset "without a Getting started it goes before the managed sections" begin
+        mktempdir() do dir
+            readme = fresh(dir)
+            text = read(readme, String)
+            why = first(findfirst("## Why Wombat?", text))
+            install = first(findfirst("<!-- install:start -->", text))
+            managed = first(findfirst("<!-- standard-sections:start -->", text))
+            # Keep the head and the managed block, and drop everything between.
+            write(readme, text[1:(install - 1)] * text[managed:end])
+            @test why < install
+            update(dir)
+            out = read(readme, String)
+            @test count("## Installation", out) == 1
+            @test findfirst("## Installation", out)[1] <
+                findfirst("<!-- standard-sections:start -->", out)[1]
+        end
+    end
+end

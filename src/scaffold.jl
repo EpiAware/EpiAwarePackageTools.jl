@@ -5129,7 +5129,7 @@ function _seed_readme_body(
         "- _Say which problem $pkg removes for its users._\n",
         "- _Say what a user gains over writing it by hand._\n\n",
         "## Getting started\n\n",
-        "The $docs_link has the install steps and worked examples.\n\n",
+        "Worked examples are in the $docs_link.\n\n",
         "```julia\nusing $pkg\n```\n\n",
         "## Related packages\n\n",
         "- _One bullet per sibling package with a real relationship to " *
@@ -5435,6 +5435,100 @@ const _STANDARD_SECTIONS_HEADER = string(
 function _coc_url()
     return "https://github.com/" * WORKFLOWS_ORG *
         "/.github/blob/main/CODE_OF_CONDUCT.md"
+end
+
+# --- managed README installation section ------------------------------------
+#
+# `update` writes an `## Installation` section between markers, so the text
+# follows the package's registration: `Pkg.add("Pkg")` once it is in General,
+# a `Pkg.add(url = ...)` from GitHub before. A README with its own install
+# section is left alone.
+
+const INSTALL_SECTION_START = "<!-- install:start -->"
+const INSTALL_SECTION_END = "<!-- install:end -->"
+
+# Whether the package with `uuid` is in the local copy of the General registry:
+# `true` or `false`, or `nothing` when no copy is available to ask.
+function _package_registered(uuid::AbstractString)
+    regs = try
+        Pkg.Registry.reachable_registries()
+    catch
+        return nothing
+    end
+    index = findfirst(r -> r.name == "General", regs)
+    index === nothing && return nothing
+    return haskey(regs[index].pkgs, Base.UUID(uuid))
+end
+
+# The text of the installation section for a package.
+function _render_install_section(
+        pkg::AbstractString, repo::AbstractString, registered::Bool
+    )
+    return string(
+        INSTALL_SECTION_START, "\n",
+        "## Installation\n\n",
+        registered ? string("Install ", pkg, " from the Julia REPL.\n\n") :
+            string(
+                pkg, " is not in the General registry yet, ",
+                "so install it from GitHub.\n\n"
+            ),
+        "```julia\n",
+        "using Pkg\n",
+        registered ? string("Pkg.add(\"", pkg, "\")\n") :
+            string("Pkg.add(url = \"https://github.com/", repo, "\")\n"),
+        "```\n",
+        INSTALL_SECTION_END
+    )
+end
+
+# The headings the installation section goes before, in README order. The
+# section goes ahead of the first one found, so it follows the Why section.
+const _AFTER_INSTALL_HEADINGS = Regex(
+    "(?mi)^#{2}\\s+(getting started|usage|quick ?start|related packages|" *
+        "documentation|where to learn more|learn more|contributing)\\b"
+)
+
+# Write or refresh the `## Installation` block. Returns `:injected`,
+# `:refreshed`, `:unmarked` (a section of the README's own) or `:skipped`.
+function _apply_install_section(
+        target_dir::AbstractString, inputs::NamedTuple
+    )
+    readme = joinpath(target_dir, "README.md")
+    isfile(readme) || return :skipped
+    pkg = inputs.PACKAGE
+    repo = inputs.REPO
+    uuid = inputs.UUID
+    (pkg === nothing || repo === nothing || uuid === nothing) &&
+        return :skipped
+    text = read(readme, String)
+    si = findfirst(INSTALL_SECTION_START, text)
+    ei = findlast(INSTALL_SECTION_END, text)
+    marked = si !== nothing && ei !== nothing && first(ei) > last(si)
+    registered = _package_registered(String(uuid))
+    if marked
+        # Without a registry to ask, the block stays as it is.
+        registered === nothing && return :refreshed
+        block = _render_install_section(String(pkg), String(repo), registered)
+        new = text[1:(first(si) - 1)] * block * text[(last(ei) + 1):end]
+        new == text || write(readme, new)
+        return :refreshed
+    end
+    occursin(r"(?mi)^#{2,6}\s+install(ation)?\b", text) && return :unmarked
+    block = _render_install_section(
+        String(pkg), String(repo), something(registered, true)
+    )
+    # Never inside the managed standard sections, which `update` rewrites.
+    std = findfirst(STANDARD_SECTIONS_START, text)
+    stop = std === nothing ? ncodeunits(text) + 1 : first(std)
+    m = match(_AFTER_INSTALL_HEADINGS, SubString(text, 1, stop - 1))
+    at = m !== nothing ? m.offset : (std === nothing ? nothing : first(std))
+    if at === nothing
+        endswith(text, "\n") || (text *= "\n")
+        write(readme, text * "\n" * block * "\n")
+    else
+        write(readme, text[1:(at - 1)] * block * "\n\n" * text[at:end])
+    end
+    return :injected
 end
 
 # Render the managed standard sections (Contributing / How to cite / Code of
@@ -7085,6 +7179,8 @@ function _apply_readme_parts(
             )
         )
     end
+    # The Installation section sits between the Why section and the rest.
+    _apply_install_section(target_dir, inputs)
     # The dark logo is derived first, so the title below sees it.
     _apply_dark_logo(target_dir)
     # The title's inline logo tag is managed like the badge block: added once

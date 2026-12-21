@@ -388,6 +388,9 @@ alternatives. Extend or relax it per package via the `required` keyword of
 """
 const STANDARD_README_SECTIONS = [
     ("Why", "Overview", "Features", "About"),
+    # Written between markers by `update` (`_apply_install_section`), so it
+    # follows the package's registration.
+    ("Installation", "Install"),
     ("Getting started", "Usage", "Quickstart", "Quick start"),
     # One bullet per sibling package, placed after Getting started
     # and before Documentation. Replaces "What packages work well with X?",
