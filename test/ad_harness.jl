@@ -691,3 +691,85 @@ end
         @test !run_check()
     end
 end
+
+@testitem "AD harness flags an objective that does not infer a concrete type" begin
+    using Test
+    using EpiAwarePackageTools
+    using ADTypes: AutoForwardDiff, AutoEnzyme
+    using DifferentiationInterface: Constant
+    import DifferentiationInterfaceTest as DIT
+    import ForwardDiff
+
+    mutable struct CountingTestSet <: Test.AbstractTestSet
+        description::String
+        fails::Int
+    end
+    CountingTestSet(desc::String; kwargs...) = CountingTestSet(desc, 0)
+    function Test.record(ts::CountingTestSet, child::CountingTestSet)
+        ts.fails += child.fails
+        return child
+    end
+    function Test.record(ts::CountingTestSet, res::Test.Result)
+        (res isa Test.Fail || res isa Test.Error) && (ts.fails += 1)
+        return res
+    end
+    function Test.finish(ts::CountingTestSet)
+        Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
+        return ts
+    end
+    function failures(f)
+        ts = @testset CountingTestSet "failures" begin
+            f()
+        end
+        return ts.fails
+    end
+
+    # A stable objective, one that infers `Any` because a `Ref{Any}` hides the
+    # value's type, and a stable one with a context.
+    stable(θ) = sum(abs2, θ)
+    hidden(θ) = Ref{Any}(sum(abs2, θ))[]
+    with_context(θ, c) = sum(abs2, θ .- c)
+    θ = [1.0, 2.0]
+    scen(f, name, args...) = DIT.Scenario{:gradient, :out}(
+        f, θ, args...; name = name
+    )
+    ctx = Constant([0.5, 0.5])
+    good = [scen(stable, "stable"), scen(with_context, "ctx", ctx)]
+    bad = scen(hidden, "hidden")
+    # A type built from a run-time `Int`, as in the case that returned a wrong
+    # gradient on Enzyme forward: the compiler cannot see which method runs, and
+    # the methods return different types.
+    struct Flag{B} end
+    flag(n::Int) = Flag{n > 0}()
+    weigh(::Flag{true}, θ) = sum(abs2, θ)
+    weigh(::Flag{false}, θ) = 0
+    by_int(θ) = weigh(flag(length(θ)), θ)
+    typed_by_int = scen(by_int, "typed_by_int")
+
+    @testset "the helper names the scenarios that do not infer" begin
+        gaps = EpiAwarePackageTools._ad_return_type_gaps
+        @test isempty(gaps(good))
+        @test gaps([good; bad]) == ["hidden"]
+        @test gaps([typed_by_int]) == ["typed_by_int"]
+    end
+
+    # A stand-in for Enzyme forward: the check reads only the backend's type
+    # and its mode's type name, so Enzyme need not be loaded.
+    struct ForwardMode end
+    struct ReverseMode end
+    forward = AutoEnzyme(mode = ForwardMode())
+    reverse_mode = AutoEnzyme(mode = ReverseMode())
+    check = EpiAwarePackageTools._check_return_types
+
+    @testset "Enzyme forward fails on an objective that infers Any" begin
+        @test failures(() -> check("Enzyme", forward, [bad])) == 1
+        @test failures(() -> check("Enzyme", forward, [bad, typed_by_int])) == 1
+        @test failures(() -> check("Enzyme", forward, good)) == 0
+    end
+
+    @testset "other backends are not checked" begin
+        @test_logs check("ForwardDiff", AutoForwardDiff(), [bad])
+        @test_logs check("Enzyme reverse", reverse_mode, [bad])
+        @test failures(() -> check("Enzyme reverse", reverse_mode, [bad])) == 0
+    end
+end

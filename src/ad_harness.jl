@@ -432,6 +432,64 @@ function _split_shard_scenarios(reg, name::AbstractString, all_scenarios)
     return filter(!is_broken, runnable), filter(is_broken, runnable)
 end
 
+# --- objective return types --------------------------------------------------
+
+@doc raw"""
+    _ad_return_type_gaps(scenarios) -> Vector{String}
+
+The names of the scenarios whose objective does not infer a single concrete
+return type when called as the scenario calls it, at the scenario's point `x`
+and with its contexts unwrapped.
+
+An objective that infers `Any` (for example one that builds a type from a
+run-time `Int`) can make an AD backend return a wrong gradient without an
+error. Enzyme forward does this: on such an objective it returned the true
+gradient plus the function value on every entry. A scenario with a reference
+gradient catches that by value, one without a reference passes. This check
+needs no reference, and [`test_working_backend`](@ref) runs it over the
+scenarios of an Enzyme forward backend, where it fails on any gap.
+"""
+function _ad_return_type_gaps(scenarios)
+    DI = _require_pkg(
+        "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63", "DifferentiationInterface"
+    )
+    gaps = String[]
+    for scen in scenarios
+        unwrapped = map(c -> Base.invokelatest(DI.unwrap, c), scen.contexts)
+        argtypes = Tuple{typeof(scen.x), map(typeof, unwrapped)...}
+        types = Base.invokelatest(Base.return_types, scen.f, argtypes)
+        (length(types) == 1 && isconcretetype(only(types))) ||
+            push!(gaps, String(scen.name))
+    end
+    return gaps
+end
+
+# Whether `backend` is Enzyme in forward mode, by the mode's type name so Enzyme
+# need not be loaded.
+function _enzyme_forward(backend)
+    nameof(typeof(backend)) === :AutoEnzyme || return false
+    mode = hasproperty(backend, :mode) ? backend.mode : nothing
+    return mode !== nothing && occursin("Forward", string(nameof(typeof(mode))))
+end
+
+# The return-type gaps among `scenarios` for backend `name`. Enzyme forward
+# fails on any: it can return a wrong gradient silently, so there is no
+# exception list and the objective must be made type-stable. Another backend
+# gives a right answer, so it is not checked.
+function _check_return_types(name::AbstractString, backend, scenarios)
+    _enzyme_forward(backend) || return nothing
+    gaps = _ad_return_type_gaps(scenarios)
+    isempty(gaps) && return nothing
+    @error(
+        "These objectives infer a non-concrete return type, and Enzyme " *
+            "forward can return a wrong gradient silently for them. " *
+            "Make each objective type-stable.",
+        backend = name, scenarios = gaps
+    )
+    @test isempty(gaps)
+    return nothing
+end
+
 @doc raw"""
     test_working_backend(reg, name; rtol = nothing, atol = nothing,
         scenario_intact = false)
@@ -481,6 +539,7 @@ function test_working_backend(
     first_shard = _ad_shard()[1] == 1
     first_shard && test_ad_broken_reasons(reg; check_names = false)
     ok, broken_scens = _split_shard_scenarios(reg, name, all_scenarios)
+    _check_return_types(name, backend, ok)
     isempty(ok) || Base.invokelatest(
         DIT.test_differentiation,
         [backend], ok;
