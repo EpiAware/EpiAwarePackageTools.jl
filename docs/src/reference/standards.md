@@ -27,8 +27,6 @@ A reader deciding whether to install needs a reason to care before a list of par
 
 Show real executed values, with no placeholders or bare booleans, and use the package's natural-syntax macro over the functional form.
 [`test_readme_placeholders`](@ref) catches unfilled text, and the docs build runs the README's `julia` blocks (`README_EXECUTE`).
-A block that calls `Pkg.add`, `Pkg.develop` or another `Pkg` call that changes the environment stays plain code, because running it would rewrite the docs environment's `[sources]`.
-A `julia-repl` block is never run.
 Whether the example makes the package's point is reviewed by hand.
 
 ::: details Why
