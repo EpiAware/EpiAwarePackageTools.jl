@@ -4,6 +4,7 @@ This page is for anyone opening an issue or pull request on `{{PACKAGE}}`.
 
 {{CONTRIBUTING_GUIDE}}
 Open issues and pull requests on [GitHub](https://github.com/{{REPO}}).
+How the project is governed, and who agrees a change, is in the [organisation governance document](https://github.com/EpiAware/.github/blob/main/GOVERNANCE.md).
 
 ## What a pull request needs
 

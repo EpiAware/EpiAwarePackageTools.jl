@@ -9916,3 +9916,27 @@ end
         @test sources()["Sibling"] == Dict("path" => "../Sib")
     end
 end
+
+@testitem "the managed contributing page links the organisation governance document" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"FakePkg\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir)
+        page = read(
+            joinpath(dir, "docs", "src", "developer", "contributing.md"), String
+        )
+        link = "https://github.com/EpiAware/.github/blob/main/GOVERNANCE.md"
+        @test count(link, page) == 1
+        # One sentence on its own line.
+        line = only(filter(l -> occursin(link, l), split(page, '\n')))
+        @test startswith(line, "How the project is governed")
+        @test endswith(line, ").")
+    end
+end
