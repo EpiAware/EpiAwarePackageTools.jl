@@ -2560,8 +2560,9 @@ end
     mktempdir() do dir
         pkg = joinpath(dir, "Wombat")
         env = joinpath(dir, "env")
-        mkpath(pkg)
+        mkpath(joinpath(pkg, "src"))
         mkpath(env)
+        write(joinpath(pkg, "src", "Wombat.jl"), "module Wombat end\n")
         wombat = "00000000-0000-0000-0000-0000000000aa"
         dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
         random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
@@ -2570,11 +2571,16 @@ end
             "name = \"Wombat\"\nuuid = \"$wombat\"\n\n[deps]\n" *
                 "Dates = \"$dates\"\n"
         )
-        write(
-            joinpath(env, "Project.toml"),
-            "[deps]\nWombat = \"$wombat\"\n\n[sources]\n" *
-                "Wombat = {path = \"../Wombat\"}\n"
-        )
+        # `Pkg.develop` rather than a `[sources]` entry: `[sources]` needs Julia
+        # 1.11, and the isolated environment has to follow the package on the
+        # LTS release too.
+        current = Base.active_project()
+        try
+            Pkg.activate(env; io = devnull)
+            Pkg.develop(path = pkg; io = devnull)
+        finally
+            Pkg.activate(current; io = devnull)
+        end
         manifest = joinpath(env, "Manifest.toml")
         function deps_of_wombat()
             entry = first(Pkg.TOML.parsefile(manifest)["deps"]["Wombat"])
