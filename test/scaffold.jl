@@ -4719,7 +4719,7 @@
                 @test count("split_deploy: true", read(doc, String)) == 1
                 # A reusable from before the input does not declare it, so a
                 # caller pinned there never gains it.
-                old = "a039a6060ed897a8dc4fc724ccb3c9fca2c49a2f"  # pragma: allowlist secret
+                old = first(EpiAwarePackageTools._DOCS_NO_SPLIT_REFS)
                 write(
                     doc, replace(
                         replace(txt, r"\n *split_deploy: true" => ""),
