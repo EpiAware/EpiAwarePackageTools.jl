@@ -27,8 +27,15 @@ for (const association of ["OWNER", "MEMBER", "COLLABORATOR"]) {
   check(association, exempt({ association, user: user("ada") }), true);
 }
 check("dependabot", exempt({ association: "NONE", user: user("dependabot[bot]", "Bot") }), true);
-check("sync bot", exempt({ association: "NONE", user: user("github-actions[bot]") }), true);
-check("bot type", exempt({ association: "NONE", user: user("some-app", "Bot") }), true);
+check("sync bot", exempt({ association: "NONE", user: user("github-actions[bot]", "Bot") }), true);
+check("org agent", exempt({ association: "NONE", user: user("epiaware-agent[bot]", "Bot") }), true);
+check("exempt list ignores case", exempt({ association: "NONE", user: user("Dependabot[bot]", "Bot") }), true);
+// Any other bot or agent is exactly what the policy is for.
+check("unknown [bot]", exempt({ association: "NONE", user: user("x[bot]", "Bot") }), false);
+check("unknown [bot] without type", exempt({ association: "NONE", user: user("x[bot]") }), false);
+check("other Bot type", exempt({ association: "NONE", user: user("some-app", "Bot") }), false);
+check("-bot login", exempt({ association: "NONE", user: user("someone-bot") }), false);
+check("lookalike", exempt({ association: "NONE", user: user("not-dependabot[bot]", "Bot") }), false);
 check("contributor", exempt({ association: "CONTRIBUTOR", user: user("ada") }), false);
 check("first timer", exempt({ association: "FIRST_TIME_CONTRIBUTOR", user: user("ada") }), false);
 check("none", exempt({ association: "NONE", user: user("ada") }), false);

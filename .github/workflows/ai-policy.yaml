@@ -35,11 +35,15 @@ jobs:
 
             // policy:start
             // Pure rules, so the kit's tests run them against sample payloads.
-            // The team, Dependabot and the template-sync bot are exempt.
+            // The team and a fixed list of the org's own bots are exempt.
+            // Any other bot, a GitHub App or an outside agent, is checked.
+            const EXEMPT_BOTS = [
+              'dependabot[bot]', 'github-actions[bot]', 'epiaware-agent[bot]',
+            ];
             function exempt({ association, user }) {
-              const login = (user && user.login) || '';
+              const login = ((user && user.login) || '').toLowerCase();
               return ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(association) ||
-                (user && user.type === 'Bot') || /\[bot\]$/i.test(login);
+                EXEMPT_BOTS.includes(login);
             }
             // The issue numbers a pull request links and whether it ticks an
             // AI-use box. Comments in the template do not count.
