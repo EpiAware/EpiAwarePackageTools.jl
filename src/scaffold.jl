@@ -4220,15 +4220,19 @@ function _contributing_guide(pkg, org, org_branding::Bool)
     return string(name, " follows ", colprac, ".")
 end
 
-# The see-also line under the Contributing page's "Use of AI tools" section,
-# under the same condition as `_contributing_guide`'s org link. Empty
-# otherwise: the section stands on its own.
+# The see-also lines under the Contributing page's "Use of AI tools" section:
+# the org's policy on AI tools and its governance document, under the same
+# condition as `_contributing_guide`'s org link. Empty otherwise: the section
+# stands on its own.
 function _contributing_ai_see_also(org, org_branding::Bool)
     (org_branding || org == WORKFLOWS_ORG) || return ""
     return string(
         "See also the ", WORKFLOWS_ORG, " [policy on AI tools](",
         "https://github.com/", WORKFLOWS_ORG,
-        "/.github/blob/main/CONTRIBUTING.md#use-of-ai-tools).\n"
+        "/.github/blob/main/CONTRIBUTING.md#use-of-ai-tools).\n",
+        "How the project is governed, and who agrees a change, is in the ",
+        "[organisation governance document](https://github.com/",
+        WORKFLOWS_ORG, "/.github/blob/main/GOVERNANCE.md).\n"
     )
 end
 

@@ -4,7 +4,6 @@ This page is for anyone opening an issue or pull request on `EpiAwarePackageTool
 
 `EpiAwarePackageTools` follows the EpiAware [contributing guide](https://github.com/EpiAware/.github/blob/main/CONTRIBUTING.md) and [ColPrac](https://github.com/SciML/ColPrac).
 Open issues and pull requests on [GitHub](https://github.com/EpiAware/EpiAwarePackageTools.jl).
-How the project is governed, and who agrees a change, is in the [organisation governance document](https://github.com/EpiAware/.github/blob/main/GOVERNANCE.md).
 
 ## What a pull request needs
 
@@ -33,6 +32,7 @@ Bot accounts say they are bots and name the person responsible.
 
 A package sets its own policy by listing `contributing.md` in `DEVELOPMENT_OWNED_PAGES` in `docs/docs_config.jl` and editing this page.
 See also the EpiAware [policy on AI tools](https://github.com/EpiAware/.github/blob/main/CONTRIBUTING.md#use-of-ai-tools).
+How the project is governed, and who agrees a change, is in the [organisation governance document](https://github.com/EpiAware/.github/blob/main/GOVERNANCE.md).
 
 ## Managed files
 

@@ -9934,7 +9934,7 @@ end
         )
         link = "https://github.com/EpiAware/.github/blob/main/GOVERNANCE.md"
         @test count(link, page) == 1
-        # One sentence on its own line.
+        # One sentence on its own line, under the AI policy link.
         line = only(filter(l -> occursin(link, l), split(page, '\n')))
         @test startswith(line, "How the project is governed")
         @test endswith(line, ").")
