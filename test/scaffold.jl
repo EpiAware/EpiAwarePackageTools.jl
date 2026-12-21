@@ -9602,7 +9602,7 @@ end
         @test occursin("ignorestatus(cmd)", page)
         # Each scenario's objective is compiled by one gradient before any
         # timing, and that happens before the benchmark call.
-        worker = match(r"const BACKEND_WORKER = raw\"\"\"(.*?)\"\"\"", page)
+        worker = match(r"const BACKEND_WORKER = raw\"\"\"(.*?)\"\"\""s, page)
         @test worker !== nothing
         body = worker.captures[1]
         call = "DIT.DI.gradient(s.f, entry.backend, s.x, s.contexts...)"
