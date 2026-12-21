@@ -2551,3 +2551,45 @@ end
         @test check_flags(() -> test_docs_logo(dir))
     end
 end
+
+@testitem "the isolated environment follows a dependency the package gains" begin
+    using Test
+    using Pkg
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        pkg = joinpath(dir, "Wombat")
+        env = joinpath(dir, "env")
+        mkpath(pkg)
+        mkpath(env)
+        wombat = "00000000-0000-0000-0000-0000000000aa"
+        dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
+        random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+        write(
+            joinpath(pkg, "Project.toml"),
+            "name = \"Wombat\"\nuuid = \"$wombat\"\n\n[deps]\n" *
+                "Dates = \"$dates\"\n"
+        )
+        write(
+            joinpath(env, "Project.toml"),
+            "[deps]\nWombat = \"$wombat\"\n\n[sources]\n" *
+                "Wombat = {path = \"../Wombat\"}\n"
+        )
+        manifest = joinpath(env, "Manifest.toml")
+        function deps_of_wombat()
+            entry = first(Pkg.TOML.parsefile(manifest)["deps"]["Wombat"])
+            return sort(String.(get(entry, "deps", String[])))
+        end
+        @test EpiAwarePackageTools._instantiate_isolated_env(env) === nothing
+        @test deps_of_wombat() == ["Dates"]
+        # The package gains a dependency, as the root of a package does between
+        # runs. The stale manifest must follow, or loading it fails.
+        write(
+            joinpath(pkg, "Project.toml"),
+            "name = \"Wombat\"\nuuid = \"$wombat\"\n\n[deps]\n" *
+                "Dates = \"$dates\"\nRandom = \"$random\"\n"
+        )
+        @test EpiAwarePackageTools._instantiate_isolated_env(env) === nothing
+        @test deps_of_wombat() == ["Dates", "Random"]
+    end
+end
