@@ -964,6 +964,10 @@ stem instead, where the general one either overreaches (`novel` must not match
 `novelist`) or falls short (`synergy` has to reach `synergies` and
 `synergistic`, `current approaches` the singular `current approach`).
 
+`describe what this extension adds` is the placeholder that older kit versions
+seeded into each extension page, so a page that still has it fails the docs
+prose check.
+
 `framework` and `harness` are the two context-sensitive entries: both are
 legitimate when they name a specific thing (a test harness, a named framework)
 and padding when they stand in for one. A package that uses either as a domain
@@ -971,7 +975,8 @@ term drops it from its own `banned` list rather than dropping the check.
 """
 const BANNED_README_WORDS = [
     "comprehensive", "cornerstone", "crucial",
-    "current approaches", "effortless", "facilitate", "foster", "framework",
+    "current approaches", "describe what this extension adds", "effortless",
+    "facilitate", "foster", "framework",
     "full walkthrough", "harness", "in one place", "in various fields",
     "landscape", "leverage", "multifaceted", "novel", "nuanced", "overarching",
     "pivotal", "plays a role", "practitioner", "ready to", "robust",
