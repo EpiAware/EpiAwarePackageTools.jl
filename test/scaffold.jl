@@ -9916,3 +9916,78 @@ end
         @test sources()["Sibling"] == Dict("path" => "../Sib")
     end
 end
+
+@testitem "the managed AI policy workflow is minimal and never runs PR code" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    const WF = ".github/workflows/ai-policy.yaml"
+    const AUTHORSHIP = ".github/workflows/authorship-labels.yaml"
+    rd(dir, rel) = read(joinpath(dir, split(rel, '/')...), String)
+    function fake_pkg(dir)
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"FakePkg\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        return dir
+    end
+
+    mktempdir() do dir
+        scaffold(fake_pkg(dir))
+        wf = rd(dir, WF)
+        @test occursin("MANAGED by EpiAwarePackageTools.scaffold", wf)
+        @test !occursin(r"(?<!\$)\{\{", wf)
+        trigger = "  pull_request_target:\n    types: [opened, edited, "
+        @test occursin(trigger, wf)
+        @test occursin("reopened]\n", wf)
+        @test !occursin(r"(?m)^  pull_request:", wf)
+        m = match(r"(?m)^permissions:\n((?:  .*\n)+)", wf)
+        @test m !== nothing
+        perms = sort(strip.(split(strip(m.captures[1]), '\n')))
+        @test perms == ["issues: read", "pull-requests: write"]
+        @test length(collect(eachmatch(r"permissions:", wf))) == 1
+        @test !occursin("actions/checkout", wf)
+        @test !occursin("head.sha", wf)
+        @test !occursin("head.ref", wf)
+        @test occursin(r"actions/github-script@[0-9a-f]{40}\b", wf)
+        @test occursin(
+            "https://github.com/EpiAware/.github/blob/main/CONTRIBUTING.md" *
+                "#use-of-ai-tools", wf
+        )
+        # The `agreed` label exists in a repo that has the workflow.
+        @test occursin("name: 'agreed'", rd(dir, AUTHORSHIP))
+        # A resync keeps it. An opt-out of the authorship labelling, whose
+        # pull request template holds the boxes it reads, leaves it out.
+        update(dir)
+        @test isfile(joinpath(dir, split(WF, '/')...))
+    end
+    mktempdir() do dir
+        scaffold(fake_pkg(dir); authorship_labels = false)
+        @test !isfile(joinpath(dir, split(WF, '/')...))
+    end
+
+    @testset "the policy rules (node)" begin
+        node = Sys.which("node")
+        if node === nothing
+            @warn "node not found; skipping the AI policy rules test"
+            @test_skip false
+        else
+            harness = joinpath(@__DIR__, "ai_policy_behaviour.mjs")
+            root = pkgdir(EpiAwarePackageTools)
+            for path in (
+                    joinpath(root, "templates", split(WF, '/')...),
+                    joinpath(root, split(WF, '/')...),
+                )
+                @test success(
+                    pipeline(
+                        `$node $harness $path`;
+                        stdout = stdout, stderr = stderr
+                    )
+                )
+            end
+        end
+    end
+end

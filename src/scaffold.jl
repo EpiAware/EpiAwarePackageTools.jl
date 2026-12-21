@@ -160,6 +160,16 @@ const SCAFFOLD_TEMPLATES = Template[
         :always, :authorship_only
     ),
 
+    # Enforces the AI policy on pull requests from outside the team: a linked
+    # issue with the `agreed` label and an AI-use box ticked, else one comment
+    # and the pull request is closed. It reads the pull request template's
+    # boxes, so it goes with the authorship labelling.
+    Template(
+        ".github/workflows/ai-policy.yaml",
+        ".github/workflows/ai-policy.yaml", true, false, :always,
+        :always, :authorship_only
+    ),
+
     # --- benchmark CI (managed, opt-in via `benchmarks = true`) ---
     # `benchmark.yaml` builds the PR base-vs-head comment from
     # `benchmark/compare.jl`; `benchmark-history.yaml` renders the persistent
