@@ -172,6 +172,16 @@ excluded = EpiAwarePackageTools.ad_excluded_scenarios(ADFixtures, name)
 scens = filter(
     s -> s.name in keep && !(s.name in excluded), ADFixtures.scenarios()
 )
+## Warm-up: one gradient per scenario before anything is timed. The first call
+## compiles the objective, which should not count as benchmark time. It also
+## keeps Julia 1.13 from inferring the objective inside the benchmark closure,
+## which can run away in the compiler (`append_edges!`) on a large objective.
+## `DIT.DI` is DifferentiationInterface, which the docs environment reaches
+## through DifferentiationInterfaceTest.
+for s in scens
+    s isa DIT.Scenario{:gradient} || continue
+    DIT.DI.gradient(s.f, entry.backend, s.x, s.contexts...)
+end
 part = DataFrame(
     DIT.benchmark_differentiation(
         [entry.backend], scens;
