@@ -1,0 +1,142 @@
+# MANAGED by EpiAwarePackageTools.scaffold — do not edit by hand.
+#
+# Enforces the AI policy on pull requests from outside the team. A pull
+# request must link an issue that carries the `agreed` label (`Closes #N` or
+# `Agreed in: #N`) and tick one of the two AI-use boxes of the pull request
+# template. When it does neither, the workflow posts one comment, updated on
+# later edits, and closes the pull request.
+#
+# `pull_request_target` lets a pull request from a fork be commented on and
+# closed. It runs with a write token, so this workflow never checks out or
+# runs the pull request's code: it reads only the event payload and calls the
+# issues and pull requests APIs.
+
+name: AI policy
+
+on:
+  pull_request_target:
+    types: [opened, edited, reopened]
+
+permissions:
+  pull-requests: write
+  issues: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the AI policy
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const MARKER = '<!-- ai-policy -->';
+            const POLICY =
+              'https://github.com/EpiAware/.github/blob/main/CONTRIBUTING.md#use-of-ai-tools';
+
+            // policy:start
+            // Pure rules, so the kit's tests run them against sample payloads.
+            // The team and a fixed list of the org's own bots are exempt.
+            // Any other bot, a GitHub App or an outside agent, is checked.
+            const EXEMPT_BOTS = [
+              'dependabot[bot]', 'github-actions[bot]', 'epiaware-agent[bot]',
+            ];
+            function exempt({ association, user }) {
+              const login = ((user && user.login) || '').toLowerCase();
+              return ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(association) ||
+                EXEMPT_BOTS.includes(login);
+            }
+            // The issue numbers a pull request links and whether it ticks an
+            // AI-use box. Comments in the template do not count.
+            function parseBody(body) {
+              const text = (body || '').replace(/<!--[\s\S]*?-->/g, '');
+              const issues = new Set();
+              const link = /\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed)|agreed in):?\s+#(\d+)\b/gi;
+              for (const m of text.matchAll(link)) issues.add(Number(m[1]));
+              const lines = text.split(/\r?\n/).map((l) => l.trim());
+              const aiBox = lines.some((l) =>
+                /^[-*]\s*\[[xX]\]\s*(No AI tools were used|AI tools were used)/.test(l));
+              return { issues: [...issues], aiBox };
+            }
+            // The reasons a pull request fails, given the linked issues that
+            // carry the `agreed` label. Empty when it meets the policy.
+            function reasons({ agreed, aiBox }) {
+              const out = [];
+              if (agreed.length === 0) {
+                out.push('No linked issue has the `agreed` label. Link an issue ' +
+                  'a maintainer has agreed, with `Closes #N` or `Agreed in: #N`.');
+              }
+              if (!aiBox) {
+                out.push('Neither AI-use box is ticked. Tick one in the "AI use" ' +
+                  'section of the pull request description.');
+              }
+              return out;
+            }
+            // policy:end
+
+            const pr = context.payload.pull_request;
+            const { owner, repo } = context.repo;
+            const issue_number = pr.number;
+            if (exempt({ association: pr.author_association, user: pr.user })) {
+              core.info('Exempt author: ' + pr.user.login);
+              return;
+            }
+
+            const { issues, aiBox } = parseBody(pr.body);
+            const agreed = [];
+            for (const number of issues) {
+              const { data } = await github.rest.issues.get({
+                owner, repo, issue_number: number,
+              }).catch((e) => {
+                if (e.status === 404) return { data: null };
+                throw e;
+              });
+              if (data && !data.pull_request &&
+                  (data.labels || []).some((l) => (l.name || l) === 'agreed')) {
+                agreed.push(number);
+              }
+            }
+            const failed = reasons({ agreed, aiBox });
+
+            const comments = await github.paginate(
+              github.rest.issues.listComments, { owner, repo, issue_number }
+            );
+            const existing = comments.find(
+              (c) => (c.body || '').startsWith(MARKER)
+            );
+            const write = async (body) => {
+              body = MARKER + '\n' + body;
+              if (existing) {
+                if (existing.body === body) return;
+                await github.rest.issues.updateComment({
+                  owner, repo, comment_id: existing.id, body,
+                });
+              } else {
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number, body,
+                });
+              }
+            };
+
+            if (failed.length === 0) {
+              // An earlier comment is brought up to date and nothing else.
+              if (existing) {
+                await write('This pull request now meets the AI policy.');
+              }
+              core.info('#' + issue_number + ' meets the AI policy');
+              return;
+            }
+            await write([
+              'This pull request does not meet the project\'s AI policy, so it is closed.',
+              '',
+              ...failed.map((r) => '- ' + r),
+              '',
+              'The policy is in the [contributing guide](' + POLICY + ').',
+              'Please open or join an issue to discuss the change first.',
+              'Once a maintainer has agreed it, open a new pull request.',
+            ].join('\n'));
+            if (pr.state === 'open') {
+              await github.rest.pulls.update({
+                owner, repo, pull_number: issue_number, state: 'closed',
+              });
+            }
+            core.setFailed(failed.join(' '));

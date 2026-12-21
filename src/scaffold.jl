@@ -160,6 +160,16 @@ const SCAFFOLD_TEMPLATES = Template[
         :always, :authorship_only
     ),
 
+    # Enforces the AI policy on pull requests from outside the team: a linked
+    # issue with the `agreed` label and an AI-use box ticked, else one comment
+    # and the pull request is closed. It reads the pull request template's
+    # boxes, so it goes with the authorship labelling.
+    Template(
+        ".github/workflows/ai-policy.yaml",
+        ".github/workflows/ai-policy.yaml", true, false, :always,
+        :always, :authorship_only
+    ),
+
     # Rebuilds the README's Contributors section weekly from commits, issues
     # and reviews, and opens a pull request when it changes.
     Template(
