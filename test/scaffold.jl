@@ -9991,3 +9991,65 @@ end
         end
     end
 end
+
+@testitem "the managed contributors workflow rebuilds a README section weekly" begin
+    using Test
+    using EpiAwarePackageTools
+
+    const WF = ".github/workflows/contributors.yaml"
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"FakePkg\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir)
+        wf = read(joinpath(dir, split(WF, '/')...), String)
+        @test occursin("MANAGED by EpiAwarePackageTools.scaffold", wf)
+        @test !occursin(r"(?<!\$)\{\{", wf)
+        @test occursin("schedule:", wf)
+        @test occursin(r"cron: '\d+ \d+ \* \* \d'", wf)
+        @test occursin("workflow_dispatch:", wf)
+        # Not triggered by anything a contributor controls.
+        @test !occursin(r"(?m)^  pull_request", wf)
+        @test !occursin(r"(?m)^  (issues|issue_comment|push):", wf)
+        m = match(r"(?m)^permissions:\n((?:  .*\n)+)", wf)
+        @test m !== nothing
+        perms = sort(strip.(split(strip(m.captures[1]), '\n')))
+        @test perms == ["contents: write", "pull-requests: write"]
+        @test !occursin("actions/checkout", wf)
+        @test occursin(r"actions/github-script@[0-9a-f]{40}\b", wf)
+        for login in (
+                "epiaware-agent[bot]", "dependabot[bot]", "github-actions[bot]",
+            )
+            @test occursin("'$login'", wf)
+        end
+        @test occursin(raw"/(\[bot\]|-bot)$/", wf)
+        @test occursin(".github/contributors.toml", wf)
+        # Co-authors named in a commit trailer are not read.
+        @test !occursin("Co-authored-by", wf)
+    end
+
+    @testset "the filtering and rendering rules (node)" begin
+        node = Sys.which("node")
+        if node === nothing
+            @warn "node not found; skipping the contributors rules test"
+            @test_skip false
+        else
+            harness = joinpath(@__DIR__, "contributors_behaviour.mjs")
+            root = pkgdir(EpiAwarePackageTools)
+            for path in (
+                    joinpath(root, "templates", split(WF, '/')...),
+                    joinpath(root, split(WF, '/')...),
+                )
+                @test success(
+                    pipeline(
+                        `$node $harness $path`;
+                        stdout = stdout, stderr = stderr
+                    )
+                )
+            end
+        end
+    end
+end
