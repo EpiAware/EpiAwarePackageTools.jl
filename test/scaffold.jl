@@ -4707,27 +4707,29 @@
                 txt = read(doc, String)
                 @test occursin("timeout_minutes: 120", txt)
                 @test count("split_deploy: true", txt) == 1
-                # A pin that Dependabot moved past the seed still gets it.
+                # A caller pinned at a ref the kit did not seed, whatever the
+                # ref, gains `split_deploy` and moves to the template's ref,
+                # because a reusable from before the input rejects it.
+                seed = EpiAwarePackageTools._seed_ref("documentation.yml")
+                stale = "documentation.yml@" * "0"^40
                 write(
                     doc, replace(
                         replace(txt, r"\n *split_deploy: true" => ""),
-                        r"documentation\.yml@\S+" =>
-                            "documentation.yml@" * "0"^40
+                        r"documentation\.yml@\S+" => stale
                     )
                 )
                 update(dir)
-                @test count("split_deploy: true", read(doc, String)) == 1
-                # A reusable from before the input does not declare it, so a
-                # caller pinned there never gains it.
-                old = first(EpiAwarePackageTools._DOCS_NO_SPLIT_REFS)
-                write(
-                    doc, replace(
-                        replace(txt, r"\n *split_deploy: true" => ""),
-                        r"documentation\.yml@\S+" => "documentation.yml@" * old
-                    )
-                )
+                moved = read(doc, String)
+                @test count("split_deploy: true", moved) == 1
+                @test occursin("documentation.yml@" * seed, moved)
+                @test !occursin(stale, moved)
+                # Once it passes the input, a newer pin is the package's.
+                newer = "documentation.yml@" * "1"^40
+                write(doc, replace(moved, r"documentation\.yml@\S+" => newer))
                 update(dir)
-                @test !occursin("split_deploy", read(doc, String))
+                kept = read(doc, String)
+                @test occursin(newer, kept)
+                @test count("split_deploy: true", kept) == 1
             end
         end
 
