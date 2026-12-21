@@ -1960,6 +1960,25 @@ function _preserve_reusable_refs(
     )
 end
 
+# Moves the documentation caller's pinned ref to the template's when `update`
+# adds `split_deploy` to a caller that has none. A reusable pinned before the
+# input existed rejects it and the workflow fails at startup, so the new input
+# and a ref that declares it go in together. A caller that already passes
+# `split_deploy` keeps its pin, so a Dependabot bump is not reverted, and a
+# freshened ref is the live tip, which declares it.
+function _adopt_split_deploy_ref(
+        content::AbstractString, dest::AbstractString;
+        freshener::Union{Nothing, _RefFreshener} = nothing
+    )
+    occursin("split_deploy: true", content) || return content
+    freshener === nothing || return content
+    isfile(dest) || return content
+    occursin("split_deploy", read(dest, String)) && return content
+    seed = _seed_ref("documentation.yml")
+    pattern = r"(workflows/documentation\.yml@)\S+"
+    return replace(content, pattern => SubstitutionString("\\g<1>" * seed))
+end
+
 # A third-party action `uses:` pin in a managed workflow (e.g.
 # `actions/checkout@v7`, `julia-actions/cache@v3`), capturing the prefix up to
 # the action path, the action path, and the pinned ref. Local `./…` actions
@@ -2452,6 +2471,7 @@ function _emit(
     substitute && (content = _substitute(content, inputs, from))
     # Each pass leaves content it does not apply to alone.
     content = _preserve_reusable_refs(content, to; freshener = freshener)
+    content = _adopt_split_deploy_ref(content, to; freshener = freshener)
     content = _preserve_action_pins(content, to)
     content = _preserve_caller_with_inputs(content, to)
     content = _preserve_downstreams(content, to)
@@ -4863,25 +4883,10 @@ end
 # caller. Defaults to `_DOCS_TIMEOUT_DEFAULT`. A package can set another value
 # or hand-edit the block, which `_preserve_caller_with_inputs` keeps across
 # `update()`.
-# The `documentation.yml` refs that predate the `split_deploy` input. A caller
-# pinned at one would have its workflow rejected, so it is left without it.
-const _DOCS_NO_SPLIT_REFS = (
-    "a039a6060ed897a8dc4fc724ccb3c9fca2c49a2f",  # pragma: allowlist secret
-)
-
-# Whether the documentation caller passes `split_deploy: true`. A new package
-# gets it. An existing caller gets it unless it is pinned at a ref that
-# predates the input. Dependabot moves the pin past the seed, so requiring the
-# seed ref exactly left those callers without it, and the reusable's shared
-# deploy group let one pending run replace another. Once committed, the
-# caller-input pass keeps it on later syncs.
-function _docs_split_deploy(target_dir::AbstractString)
-    f = joinpath(target_dir, ".github", "workflows", "document.yaml")
-    isfile(f) || return true
-    m = match(_REUSABLE_USES, read(f, String))
-    m === nothing && return true
-    return !(String(something(m.captures[3])) in _DOCS_NO_SPLIT_REFS)
-end
+# The documentation caller always passes `split_deploy: true`. A caller whose
+# pinned reusable lacks the input gets its ref moved to the template's by
+# `_adopt_split_deploy_ref`, so no list of old refs is kept.
+_docs_split_deploy(::AbstractString) = true
 
 # Whether the committed documentation caller already sets `timeout_minutes`.
 function _docs_timeout_committed(target_dir::AbstractString)

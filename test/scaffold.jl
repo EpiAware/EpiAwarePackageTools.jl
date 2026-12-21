@@ -4707,27 +4707,29 @@
                 txt = read(doc, String)
                 @test occursin("timeout_minutes: 120", txt)
                 @test count("split_deploy: true", txt) == 1
-                # A pin that Dependabot moved past the seed still gets it.
+                # A caller pinned at a ref the kit did not seed, whatever the
+                # ref, gains `split_deploy` and moves to the template's ref,
+                # because a reusable from before the input rejects it.
+                seed = EpiAwarePackageTools._seed_ref("documentation.yml")
+                stale = "documentation.yml@" * "0"^40
                 write(
                     doc, replace(
                         replace(txt, r"\n *split_deploy: true" => ""),
-                        r"documentation\.yml@\S+" =>
-                            "documentation.yml@" * "0"^40
+                        r"documentation\.yml@\S+" => stale
                     )
                 )
                 update(dir)
-                @test count("split_deploy: true", read(doc, String)) == 1
-                # A reusable from before the input does not declare it, so a
-                # caller pinned there never gains it.
-                old = first(EpiAwarePackageTools._DOCS_NO_SPLIT_REFS)
-                write(
-                    doc, replace(
-                        replace(txt, r"\n *split_deploy: true" => ""),
-                        r"documentation\.yml@\S+" => "documentation.yml@" * old
-                    )
-                )
+                moved = read(doc, String)
+                @test count("split_deploy: true", moved) == 1
+                @test occursin("documentation.yml@" * seed, moved)
+                @test !occursin(stale, moved)
+                # Once it passes the input, a newer pin is the package's.
+                newer = "documentation.yml@" * "1"^40
+                write(doc, replace(moved, r"documentation\.yml@\S+" => newer))
                 update(dir)
-                @test !occursin("split_deploy", read(doc, String))
+                kept = read(doc, String)
+                @test occursin(newer, kept)
+                @test count("split_deploy: true", kept) == 1
             end
         end
 
@@ -7698,6 +7700,42 @@ end
             )
         )
         return caller
+    end
+
+    # A docs caller that already passes `split_deploy` and `timeout_minutes`
+    # at a ref from before the input existed, as a repo that took the kit's
+    # input through an earlier `update` has it. Only freshening can move it
+    # without naming the ref, and it takes the workflow's newest commit.
+    @testset "a docs caller with split_deploy at a stale ref is advanced" begin
+        mktempdir() do dir
+            _fake_pkg(dir)
+            scaffold(dir)
+            caller = _dest(dir, ".github/workflows/document.yaml")
+            text = read(caller, String)
+            @test occursin("split_deploy: true", text)
+            pinned = replace(
+                text,
+                r"(documentation\.yml@)\S+" =>
+                    SubstitutionString("\\g<1>" * committed)
+            )
+            write(caller, pinned)
+            # Without freshening the pin is the package's and stays.
+            update(dir)
+            kept = read(caller, String)
+            @test occursin("documentation.yml@" * committed, kept)
+            source, _ = _stub_source(
+                Dict("documentation.yml" => newest),
+                Dict((committed, newest) => true)
+            )
+            with_logger(NullLogger()) do
+                update(dir; freshen_reusable_refs = true, ref_source = source)
+            end
+            moved = read(caller, String)
+            @test occursin("documentation.yml@" * newest, moved)
+            @test !occursin(committed, moved)
+            @test count("split_deploy: true", moved) == 1
+            @test occursin("timeout_minutes: 90", moved)
+        end
     end
 
     @testset "a ref behind the workflow's newest commit is advanced" begin
