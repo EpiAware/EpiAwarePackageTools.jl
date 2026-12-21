@@ -9947,7 +9947,15 @@ end
         m = match(r"(?m)^permissions:\n((?:  .*\n)+)", wf)
         @test m !== nothing
         perms = sort(strip.(split(strip(m.captures[1]), '\n')))
-        @test perms == ["issues: read", "pull-requests: write"]
+        # `contents: read` is for reading CODEOWNERS at the base branch.
+        @test perms ==
+            ["contents: read", "issues: read", "pull-requests: write"]
+        # Membership of the organisation exempts no one: only the code owners
+        # and the named service bots do.
+        @test occursin("CODEOWNERS", wf)
+        @test !occursin("author_association", wf)
+        @test !occursin("'MEMBER'", wf)
+        @test !occursin("'COLLABORATOR'", wf)
         @test length(collect(eachmatch(r"permissions:", wf))) == 1
         @test !occursin("actions/checkout", wf)
         @test !occursin("head.sha", wf)

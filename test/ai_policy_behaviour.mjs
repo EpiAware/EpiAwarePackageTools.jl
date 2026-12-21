@@ -8,8 +8,8 @@ import assert from "node:assert/strict";
 const text = readFileSync(process.argv[2], "utf8");
 const m = text.match(/\/\/ policy:start\n([\s\S]*?)\/\/ policy:end/);
 assert.ok(m, "policy markers not found");
-const { exempt, parseBody, reasons } = new Function(
-  `${m[1]}\nreturn { exempt, parseBody, reasons };`
+const { exempt, parseOwners, parseBody, reasons } = new Function(
+  `${m[1]}\nreturn { exempt, parseOwners, parseBody, reasons };`
 )();
 
 const user = (login, type = "User") => ({ login, type });
@@ -22,23 +22,41 @@ const check = (name, got, want) => {
   n += 1;
 };
 
-// Exempt authors.
-for (const association of ["OWNER", "MEMBER", "COLLABORATOR"]) {
-  check(association, exempt({ association, user: user("ada") }), true);
-}
-check("dependabot", exempt({ association: "NONE", user: user("dependabot[bot]", "Bot") }), true);
-check("sync bot", exempt({ association: "NONE", user: user("github-actions[bot]", "Bot") }), true);
-check("org agent", exempt({ association: "NONE", user: user("epiaware-agent[bot]", "Bot") }), true);
-check("exempt list ignores case", exempt({ association: "NONE", user: user("Dependabot[bot]", "Bot") }), true);
-// Any other bot or agent is exactly what the policy is for.
-check("unknown [bot]", exempt({ association: "NONE", user: user("x[bot]", "Bot") }), false);
-check("unknown [bot] without type", exempt({ association: "NONE", user: user("x[bot]") }), false);
-check("other Bot type", exempt({ association: "NONE", user: user("some-app", "Bot") }), false);
-check("-bot login", exempt({ association: "NONE", user: user("someone-bot") }), false);
-check("lookalike", exempt({ association: "NONE", user: user("not-dependabot[bot]", "Bot") }), false);
-check("contributor", exempt({ association: "CONTRIBUTOR", user: user("ada") }), false);
-check("first timer", exempt({ association: "FIRST_TIME_CONTRIBUTOR", user: user("ada") }), false);
-check("none", exempt({ association: "NONE", user: user("ada") }), false);
+// The owners a CODEOWNERS file names.
+const CODEOWNERS = [
+  "# Owners of this package",
+  "*       @Ada @bob  # everything",
+  "/docs/  @EpiAware/docs-team ada@example.org",
+  "src/    @carol",
+  "",
+].join("\n");
+const owners = parseOwners(CODEOWNERS);
+check("users, lower case", owners.users, ["ada", "bob", "carol"]);
+check("team entry", owners.teams, [{ org: "epiaware", slug: "docs-team" }]);
+check("e-mail owners are ignored", owners.users.includes("ada@example.org"), false);
+check("no file", parseOwners(null), { users: [], teams: [] });
+check("only comments", parseOwners("# nothing\n\n"), { users: [], teams: [] });
+check("a pattern alone", parseOwners("docs/"), { users: [], teams: [] });
+check("CRLF", parseOwners("* @ada\r\n").users, ["ada"]);
+check("repeated team", parseOwners("a @o/t\nb @O/T").teams.length, 1);
+const none = parseOwners(null);
+
+// Who is exempt: the code owners and the named service bots, no one else.
+check("a code owner", exempt({ login: "ada", owners }), true);
+check("a code owner, other case", exempt({ login: "Bob", owners }), true);
+check("an org member who is not a code owner", exempt({ login: "dave", owners }), false);
+check("a team owner, confirmed by the token", exempt({ login: "erin", owners, memberOfTeam: true }), true);
+check("a team owner the token cannot resolve", exempt({ login: "erin", owners, memberOfTeam: false }), false);
+check("a team owner, nothing said", exempt({ login: "erin", owners }), false);
+check("missing CODEOWNERS exempts no one", exempt({ login: "ada", owners: none }), false);
+check("dependabot", exempt({ login: "dependabot[bot]", owners: none }), true);
+check("github-actions", exempt({ login: "github-actions[bot]", owners: none }), true);
+check("org agent", exempt({ login: "epiaware-agent[bot]", owners: none }), true);
+check("exempt bots ignore case", exempt({ login: "Dependabot[bot]", owners: none }), true);
+check("unknown [bot]", exempt({ login: "x[bot]", owners }), false);
+check("-bot login", exempt({ login: "someone-bot", owners }), false);
+check("lookalike", exempt({ login: "not-dependabot[bot]", owners }), false);
+check("no login", exempt({ login: null, owners }), false);
 
 // Linked issues, in the forms the policy names.
 check("Closes", parseBody(body("Closes #12", "x", " ")).issues, [12]);
