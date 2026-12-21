@@ -464,6 +464,9 @@
             ## Overview
             why.
 
+            ## Installation
+            add it.
+
             ## Usage
             how.
 
@@ -509,6 +512,9 @@
             ## Overview
             why.
 
+            ## Installation
+            add it.
+
             ## Related packages
             siblings.
 
@@ -537,6 +543,9 @@
             ```julia
             ## not a heading
             ```
+
+            ## Installation
+            add it.
 
             ## Usage
             u.
@@ -601,6 +610,9 @@
             ## Overview
             why.
 
+            ## Installation
+            add it.
+
             ## Usage
             how.
 
@@ -633,11 +645,11 @@
             ## Overview
             why.
 
-            ## Usage
-            how.
-
             ## Installation
             add it.
+
+            ## Usage
+            how.
 
             ## Related packages
             siblings.
@@ -670,6 +682,9 @@
 
             ## Overview
             why.
+
+            ## Installation
+            add it.
 
             ## Usage
             how.

@@ -16,20 +16,6 @@
 
 Package-specific content — the actual distributions, models, or fixtures — stays in each adopting package; the kit only supplies the reusable machinery.
 
-## Quick start
-
-Add EpiAwarePackageTools to a package's test environment, then adopt the standard tooling:
-
-```julia
-using EpiAwarePackageTools
-
-scaffold(pkgdir(MyPackage))   # adopt the standard tooling once
-
-# re-apply managed files later, report drift; `update` is `public`,
-# not exported, so call it qualified.
-EpiAwarePackageTools.update(pkgdir(MyPackage))
-```
-
 ## Installation
 
 Install it from the General registry:
@@ -43,6 +29,20 @@ or, equivalently:
 ```julia
 using Pkg
 Pkg.add("EpiAwarePackageTools")
+```
+
+## Quick start
+
+Add EpiAwarePackageTools to a package's test environment, then adopt the standard tooling:
+
+```julia
+using EpiAwarePackageTools
+
+scaffold(pkgdir(MyPackage))   # adopt the standard tooling once
+
+# re-apply managed files later, report drift; `update` is `public`,
+# not exported, so call it qualified.
+EpiAwarePackageTools.update(pkgdir(MyPackage))
 ```
 
 ## Related packages
