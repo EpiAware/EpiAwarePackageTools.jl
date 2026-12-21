@@ -2593,3 +2593,54 @@ end
         @test deps_of_wombat() == ["Dates", "Random"]
     end
 end
+
+@testitem "test_docs_prose fails on the old extension page placeholder" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mutable struct CountingTestSet <: Test.AbstractTestSet
+        description::String
+        fails::Int
+    end
+    CountingTestSet(desc::String; kwargs...) = CountingTestSet(desc, 0)
+    function Test.record(ts::CountingTestSet, child::CountingTestSet)
+        ts.fails += child.fails
+        return child
+    end
+    function Test.record(ts::CountingTestSet, res::Test.Result)
+        (res isa Test.Fail || res isa Test.Error) && (ts.fails += 1)
+        return res
+    end
+    function Test.finish(ts::CountingTestSet)
+        Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
+        return ts
+    end
+    function check_flags(f)
+        ts = @testset CountingTestSet "check_flags" begin
+            f()
+        end
+        return ts.fails > 0
+    end
+
+    mktempdir() do dir
+        ext = joinpath(dir, "docs", "src", "extensions")
+        mkpath(ext)
+        run(`git -C $dir init -q`)
+        page = joinpath(ext, "plots.md")
+        write(
+            page,
+            "# Plots\n\n## Scope\n\nThe extension adds plotting recipes.\n"
+        )
+        @test !check_flags(() -> test_docs_prose(dir))
+        # The placeholder an older kit seeded, as a sentence of its own and
+        # inside the longer scope paragraph.
+        write(page, "# Plots\n\nDescribe what this extension adds.\n")
+        @test check_flags(() -> test_docs_prose(dir))
+        write(
+            page,
+            "# Plots\n\n## Scope\n\nDescribe what this extension adds, and " *
+                "what a reader needs to load to get it.\n"
+        )
+        @test check_flags(() -> test_docs_prose(dir))
+    end
+end
