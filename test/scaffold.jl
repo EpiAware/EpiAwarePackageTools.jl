@@ -9600,6 +9600,17 @@ end
         # build and its memory is returned between backends.
         @test occursin("const BACKEND_WORKER = raw\"\"\"", page)
         @test occursin("ignorestatus(cmd)", page)
+        # Each scenario's objective is compiled by one gradient before any
+        # timing, and that happens before the benchmark call.
+        worker = match(r"const BACKEND_WORKER = raw\"\"\"(.*?)\"\"\"", page)
+        @test worker !== nothing
+        body = worker.captures[1]
+        call = "DIT.DI.gradient(s.f, entry.backend, s.x, s.contexts...)"
+        warm = findfirst(call, body)
+        bench = findfirst("DIT.benchmark_differentiation(", body)
+        @test warm !== nothing
+        @test bench !== nothing
+        @test first(warm) < first(bench)
         @test occursin("Base.julia_cmd()", page)
         # Every backend is tried, then a backend that stopped fails the build,
         # so a real crash is never hidden.
