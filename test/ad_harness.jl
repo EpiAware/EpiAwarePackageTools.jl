@@ -691,3 +691,83 @@ end
         @test !run_check()
     end
 end
+
+@testitem "AD harness flags an objective that does not infer a concrete type" begin
+    using Test
+    using EpiAwarePackageTools
+    using ADTypes: AutoForwardDiff, AutoEnzyme
+    using DifferentiationInterface: Constant
+    import DifferentiationInterfaceTest as DIT
+    import ForwardDiff
+
+    mutable struct CountingTestSet <: Test.AbstractTestSet
+        description::String
+        fails::Int
+    end
+    CountingTestSet(desc::String; kwargs...) = CountingTestSet(desc, 0)
+    function Test.record(ts::CountingTestSet, child::CountingTestSet)
+        ts.fails += child.fails
+        return child
+    end
+    function Test.record(ts::CountingTestSet, res::Test.Result)
+        (res isa Test.Fail || res isa Test.Error) && (ts.fails += 1)
+        return res
+    end
+    function Test.finish(ts::CountingTestSet)
+        Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
+        return ts
+    end
+    function failures(f)
+        ts = @testset CountingTestSet "failures" begin
+            f()
+        end
+        return ts.fails
+    end
+
+    # A stable objective, one that infers `Any` because a `Ref{Any}` hides the
+    # value's type, and a stable one with a context.
+    stable(θ) = sum(abs2, θ)
+    hidden(θ) = Ref{Any}(sum(abs2, θ))[]
+    with_context(θ, c) = sum(abs2, θ .- c)
+    θ = [1.0, 2.0]
+    scen(f, name, args...) = DIT.Scenario{:gradient, :out}(
+        f, θ, args...; name = name
+    )
+    ctx = Constant([0.5, 0.5])
+    good = [scen(stable, "stable"), scen(with_context, "ctx", ctx)]
+    bad = scen(hidden, "hidden")
+
+    @testset "the helper names the scenarios that do not infer" begin
+        gaps = EpiAwarePackageTools._ad_return_type_gaps
+        @test isempty(gaps(good))
+        @test gaps([good; bad]) == ["hidden"]
+    end
+
+    # A stand-in for Enzyme forward: the check reads only the backend's type
+    # and its mode's type name, so Enzyme need not be loaded.
+    struct ForwardMode end
+    struct ReverseMode end
+    forward = AutoEnzyme(mode = ForwardMode())
+    reverse_mode = AutoEnzyme(mode = ReverseMode())
+    registry = (;)
+
+    @testset "Enzyme forward fails on an objective that infers Any" begin
+        check = EpiAwarePackageTools._check_return_types
+        @test failures(() -> check(registry, "Enzyme", forward, [bad])) == 1
+        @test failures(() -> check(registry, "Enzyme", forward, good)) == 0
+    end
+
+    @testset "other backends warn once" begin
+        check = EpiAwarePackageTools._check_return_types
+        reg = (; tag = :warns_once)
+        @test_logs (:warn, r"non-concrete return type") check(
+            reg, "ForwardDiff", AutoForwardDiff(), [bad]
+        )
+        @test_logs check(reg, "ForwardDiff", AutoForwardDiff(), [bad])
+        @test failures(
+            () -> check(
+                (; tag = :reverse), "Enzyme reverse", reverse_mode, [bad]
+            )
+        ) == 0
+    end
+end
