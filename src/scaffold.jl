@@ -5695,8 +5695,9 @@ end
 # The environments outside the root workspace that load the package, so reach
 # the root `[sources]` only through the package's own `[sources]`.
 const _MIRRORED_ENVS = (
-    "docs/Project.toml", "test/jet/Project.toml", "test/ad/Project.toml",
-    "test/ADFixtures/Project.toml", "benchmark/Project.toml",
+    "docs/Project.toml", "test/Project.toml", "test/jet/Project.toml",
+    "test/ad/Project.toml", "test/ADFixtures/Project.toml",
+    "benchmark/Project.toml",
 )
 
 # An environment outside the root workspace does not read the root
@@ -5707,14 +5708,16 @@ const _MIRRORED_ENVS = (
 # package's own compat bound. Only an environment that depends on the package
 # is changed. An existing entry with the root's url follows the root's rev or
 # branch, so a re-pin at the root reaches every environment. An entry with
-# another url or a path belongs to that environment and is kept. The kit's own
-# pin is managed separately. Returns the relative paths rewritten.
+# another url or a path belongs to that environment and is kept. A workspace
+# member reads the root's `[sources]`, so nothing is added there, but an entry
+# it already holds with the root's url follows the root's rev too. The kit's
+# own pin is managed separately. Returns the relative paths rewritten.
 function _mirror_env_sources!(target_dir::AbstractString, rel::AbstractString)
     root = joinpath(target_dir, "Project.toml")
     isfile(root) || return String[]
     isfile(_dest_path(target_dir, rel)) || return String[]
     env = dirname(rel)
-    env in _workspace_projects(root) && return String[]
+    member = env in _workspace_projects(root)
     root_toml = Pkg.TOML.tryparse(read(root, String))
     root_toml isa AbstractDict || return String[]
     own = get(root_toml, "name", nothing)
@@ -5722,7 +5725,8 @@ function _mirror_env_sources!(target_dir::AbstractString, rel::AbstractString)
     root_deps = get(root_toml, "deps", Dict{String, Any}())
     root_compat = get(root_toml, "compat", Dict{String, Any}())
     edited = _edit_project!(_dest_path(target_dir, rel)) do project
-        haskey(get(project, "deps", Dict{String, Any}()), own) || return nothing
+        member || haskey(get(project, "deps", Dict{String, Any}()), own) ||
+            return nothing
         for name in sort!(collect(keys(root_sources)))
             spec = root_sources[name]
             spec isa AbstractDict && haskey(spec, "url") || continue
@@ -5733,6 +5737,7 @@ function _mirror_env_sources!(target_dir::AbstractString, rel::AbstractString)
                 _follow_root_rev!(held, spec)
                 continue
             end
+            member && continue
             haskey(root_deps, name) || continue
             get!(_table!(project, "deps"), name, root_deps[name])
             _table!(project, "sources")[name] = copy(spec)
