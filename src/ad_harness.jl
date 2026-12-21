@@ -446,8 +446,8 @@ run-time `Int`) can make an AD backend return a wrong gradient without an
 error. Enzyme forward does this: on such an objective it returned the true
 gradient plus the function value on every entry. A scenario with a reference
 gradient catches that by value, one without a reference passes. This check
-needs no reference, and
-[`test_working_backend`](@ref) runs it over each backend's scenarios.
+needs no reference, and [`test_working_backend`](@ref) runs it over the
+scenarios of an Enzyme forward backend, where it fails on any gap.
 """
 function _ad_return_type_gaps(scenarios)
     DI = _require_pkg(
@@ -472,32 +472,21 @@ function _enzyme_forward(backend)
     return mode !== nothing && occursin("Forward", string(nameof(typeof(mode))))
 end
 
-# The return-type gaps among `scenarios` for backend `name`: an error for
-# Enzyme forward, which can return a wrong gradient silently, and one warning
-# per registry and backend for any other.
-function _check_return_types(reg, name::AbstractString, backend, scenarios)
+# The return-type gaps among `scenarios` for backend `name`. Enzyme forward
+# fails on any: it can return a wrong gradient silently, so there is no
+# exception list and the objective must be made type-stable. Another backend
+# gives a right answer, so it is not checked.
+function _check_return_types(name::AbstractString, backend, scenarios)
+    _enzyme_forward(backend) || return nothing
     gaps = _ad_return_type_gaps(scenarios)
     isempty(gaps) && return nothing
-    if _enzyme_forward(backend)
-        @error(
-            "These objectives infer a non-concrete return type, and Enzyme " *
-                "forward can return a wrong gradient silently for them. " *
-                "Make each objective type-stable.",
-            backend = name, scenarios = gaps
-        )
-        @test isempty(gaps)
-        return nothing
-    end
-    key = (hash(:return_types, hash(reg)), String(name))
-    if !(key in _REPORTED_AD)
-        push!(_REPORTED_AD, key)
-        @warn(
-            "These objectives infer a non-concrete return type, which can " *
-                "make an AD backend slow or wrong. Make each objective " *
-                "type-stable.",
-            backend = name, scenarios = gaps
-        )
-    end
+    @error(
+        "These objectives infer a non-concrete return type, and Enzyme " *
+            "forward can return a wrong gradient silently for them. " *
+            "Make each objective type-stable.",
+        backend = name, scenarios = gaps
+    )
+    @test isempty(gaps)
     return nothing
 end
 
@@ -550,7 +539,7 @@ function test_working_backend(
     first_shard = _ad_shard()[1] == 1
     first_shard && test_ad_broken_reasons(reg; check_names = false)
     ok, broken_scens = _split_shard_scenarios(reg, name, all_scenarios)
-    _check_return_types(reg, name, backend, ok)
+    _check_return_types(name, backend, ok)
     isempty(ok) || Base.invokelatest(
         DIT.test_differentiation,
         [backend], ok;

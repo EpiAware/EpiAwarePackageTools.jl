@@ -736,11 +736,21 @@ end
     ctx = Constant([0.5, 0.5])
     good = [scen(stable, "stable"), scen(with_context, "ctx", ctx)]
     bad = scen(hidden, "hidden")
+    # A type built from a run-time `Int`, as in the case that returned a wrong
+    # gradient on Enzyme forward: the compiler cannot see which method runs, and
+    # the methods return different types.
+    struct Flag{B} end
+    flag(n::Int) = Flag{n > 0}()
+    weigh(::Flag{true}, θ) = sum(abs2, θ)
+    weigh(::Flag{false}, θ) = 0
+    by_int(θ) = weigh(flag(length(θ)), θ)
+    typed_by_int = scen(by_int, "typed_by_int")
 
     @testset "the helper names the scenarios that do not infer" begin
         gaps = EpiAwarePackageTools._ad_return_type_gaps
         @test isempty(gaps(good))
         @test gaps([good; bad]) == ["hidden"]
+        @test gaps([typed_by_int]) == ["typed_by_int"]
     end
 
     # A stand-in for Enzyme forward: the check reads only the backend's type
@@ -749,25 +759,17 @@ end
     struct ReverseMode end
     forward = AutoEnzyme(mode = ForwardMode())
     reverse_mode = AutoEnzyme(mode = ReverseMode())
-    registry = (;)
+    check = EpiAwarePackageTools._check_return_types
 
     @testset "Enzyme forward fails on an objective that infers Any" begin
-        check = EpiAwarePackageTools._check_return_types
-        @test failures(() -> check(registry, "Enzyme", forward, [bad])) == 1
-        @test failures(() -> check(registry, "Enzyme", forward, good)) == 0
+        @test failures(() -> check("Enzyme", forward, [bad])) == 1
+        @test failures(() -> check("Enzyme", forward, [bad, typed_by_int])) == 1
+        @test failures(() -> check("Enzyme", forward, good)) == 0
     end
 
-    @testset "other backends warn once" begin
-        check = EpiAwarePackageTools._check_return_types
-        reg = (; tag = :warns_once)
-        @test_logs (:warn, r"non-concrete return type") check(
-            reg, "ForwardDiff", AutoForwardDiff(), [bad]
-        )
-        @test_logs check(reg, "ForwardDiff", AutoForwardDiff(), [bad])
-        @test failures(
-            () -> check(
-                (; tag = :reverse), "Enzyme reverse", reverse_mode, [bad]
-            )
-        ) == 0
+    @testset "other backends are not checked" begin
+        @test_logs check("ForwardDiff", AutoForwardDiff(), [bad])
+        @test_logs check("Enzyme reverse", reverse_mode, [bad])
+        @test failures(() -> check("Enzyme reverse", reverse_mode, [bad])) == 0
     end
 end
