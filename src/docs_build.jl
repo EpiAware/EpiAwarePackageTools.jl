@@ -328,6 +328,40 @@ const _LOGO_PICTURE = Regex(
 
 _without_logo_picture(text::AbstractString) = replace(text, _LOGO_PICTURE => "")
 
+# An opening fence that names Julia: ```` ```julia ```` with nothing or an
+# attribute after it, not ```` ```julia-repl ````, which holds a REPL
+# transcript and is not runnable code.
+_is_julia_fence(line::AbstractString) = occursin(r"^```julia(?![\w-])", line)
+
+# The Pkg calls that change the active environment.
+const _PKG_MUTATION = Regex(
+    "\\bPkg\\.(?:add|develop|dev|rm|remove|activate|update|up|pin|free|" *
+        "resolve|instantiate|build|gc|compat)\\b"
+)
+
+# The line numbers of the Julia fences in `lines` whose code changes the
+# environment. Run as an `@example`, an install snippet such as
+# `Pkg.add(url = ...)` rewrites the docs environment's `[sources]` entry for
+# the package under build, so those fences stay plain code.
+function _environment_fences(lines::AbstractVector{<:AbstractString})
+    found = Set{Int}()
+    i = 1
+    while i <= length(lines)
+        if _is_julia_fence(lines[i])
+            first = i
+            i += 1
+            while i <= length(lines) && !startswith(lines[i], "```")
+                if occursin(_PKG_MUTATION, lines[i])
+                    push!(found, first)
+                end
+                i += 1
+            end
+        end
+        i += 1
+    end
+    return found
+end
+
 @doc raw"""
     build_index(; readme, dest, repo, execute=true,
                 rewrites=Pair{String,String}[], strip_sections=String[])
@@ -344,7 +378,10 @@ recognised, so a `<!-- -->` shown as literal example text inside a fence, an
 indented block or an inline code span survives verbatim.
 
 ```julia fences become runnable `@example readme` blocks when `execute` is
-`true`. Each `from => to` in `rewrites` is applied line by line. Any heading
+`true`, except a fence that calls `Pkg.add`, `Pkg.develop` or another `Pkg`
+call that changes the environment, which stays plain code: run in the docs
+build, an install snippet would rewrite the docs environment's `[sources]`
+entry for the package. A ```` ```julia-repl ```` fence is never run. Each `from => to` in `rewrites` is applied line by line. Any heading
 listed in `strip_sections` is dropped together with its body, up to the next
 heading of the same or a higher level; the managed build hardcodes no such
 section.
@@ -365,7 +402,10 @@ function build_index(;
     strip_level = 0
     in_fence = false
     in_comment = false
-    for line in eachline(IOBuffer(_without_logo_picture(read(readme, String))))
+    text = _without_logo_picture(read(readme, String))
+    lines = collect(eachline(IOBuffer(text)))
+    env_fences = execute ? _environment_fences(lines) : Set{Int}()
+    for (number, line) in enumerate(lines)
         if occursin("<!-- badges:start -->", line)
             in_badges = true
             continue
@@ -401,7 +441,7 @@ function build_index(;
         was_in_fence = in_fence
         _is_fence_delimiter(line) && (in_fence = !in_fence)
         in_indented_code = !was_in_fence && _is_indented_code_line(line)
-        if execute && startswith(line, "```julia")
+        if execute && _is_julia_fence(line) && !(number in env_fences)
             println(buf, "```@example readme")
         elseif occursin("docs/src/assets/logo.svg", line)
             println(
