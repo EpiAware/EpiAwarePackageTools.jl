@@ -5141,6 +5141,14 @@
                 # Running what the sync runs leaves the owner untouched.
                 update(dir; org = "epiforecasts", ad = false)
                 @test read(joinpath(dir, "README.md"), String) == readme
+                # So does a bare `update`, which reads it from the sync caller.
+                @test scaffold_inputs(dir).ORG == "epiforecasts"
+                update(dir)
+                @test read(
+                    _dest(dir, ".github/workflows/template-sync.yaml"),
+                    String
+                ) == sync
+                @test read(joinpath(dir, "README.md"), String) == readme
             end
         end
 

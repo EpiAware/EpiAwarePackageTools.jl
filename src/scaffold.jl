@@ -1103,6 +1103,15 @@ function _detect_reviewer(target_dir::AbstractString)
     return nothing
 end
 
+# The `org` the managed `template-sync.yaml` passes to the sync, so a bare
+# `update` does not move a package hosted elsewhere to the default org.
+function _detect_org(target_dir::AbstractString)
+    sync = joinpath(target_dir, ".github", "workflows", "template-sync.yaml")
+    isfile(sync) || return DEFAULT_ORG
+    m = match(r"(?m)^\s+org:\s*['\"]?([A-Za-z0-9-]+)", read(sync, String))
+    return m === nothing ? DEFAULT_ORG : String(something(m.captures[1]))
+end
+
 @doc raw"""
     _detect_docs_subdomain(target_dir)
 
@@ -1350,7 +1359,8 @@ into a template:
     `name`. The package UUID (`{{UUID}}`) is read from `Project.toml` `uuid`.
   - `authors` — `{{AUTHORS}}`; default the joined `Project.toml` `authors`.
   - `holder` — copyright holder (`{{HOLDER}}`); default `authors`.
-  - `org` — GitHub org (`{{ORG}}`); default `$(repr(DEFAULT_ORG))`. Names the
+  - `org` — GitHub org (`{{ORG}}`); default the one in the committed
+    `template-sync.yaml`, else `$(repr(DEFAULT_ORG))`. Names the
     package's own repo: badges, docs links and the repo slug. Docs are served
     from `epiaware.org/<Repo>.jl` for `$(repr(DEFAULT_ORG))` and from
     `<org>.github.io/<Repo>.jl` otherwise. Pass the owning org for a package
@@ -1501,7 +1511,7 @@ function scaffold_inputs(
         package::Union{Nothing, AbstractString} = nothing,
         authors::Union{Nothing, AbstractString} = nothing,
         holder::Union{Nothing, AbstractString} = nothing,
-        org::AbstractString = DEFAULT_ORG,
+        org::Union{Nothing, AbstractString} = nothing,
         repo::Union{Nothing, AbstractString} = nothing,
         reviewer::Union{Nothing, AbstractString} = nothing,
         year::Union{Nothing, Integer} = nothing,
@@ -1553,6 +1563,7 @@ function scaffold_inputs(
         something(_detect_license(target_dir), DEFAULT_LICENSE) : license
     _validate_license(license)
     proj = joinpath(target_dir, "Project.toml")
+    org = org === nothing ? _detect_org(target_dir) : org
     pkg, rp = _package_and_repo(target_dir, package, repo, org)
     auth, hold = _authors_and_holder(proj, authors, holder)
     owner = _owner_inputs(target_dir, rp, org, reviewer)

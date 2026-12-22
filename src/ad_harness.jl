@@ -1041,11 +1041,25 @@ function run_selected(
             println(rpad(r.scenario, 46), rpad(r.backend, 22), r.detail)
         end
         println()
-        npass = count(r -> r.status == :pass, results)
-        println("done: ", npass, " PASS")
+        _print_ad_summary(results)
     end
 
     return results
+end
+
+# The count of every status on one line, then each failing pair again, so the
+# end of a long log says what went wrong.
+function _print_ad_summary(results)
+    n(status) = count(r -> r.status == status, results)
+    println(
+        "done: ", n(:pass), " PASS, ", n(:mismatch), " MISMATCH, ",
+        n(:error), " ERROR, ", n(:skipped), " SKIPPED"
+    )
+    for r in results
+        r.status in (:mismatch, :error) || continue
+        println(rpad(r.scenario, 46), rpad(r.backend, 22), r.detail)
+    end
+    return nothing
 end
 
 # --- package extensions load ------------------------------------------------
