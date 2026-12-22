@@ -5130,16 +5130,22 @@ function _render_badges(
     return join(lines, "\n")
 end
 
+# The placeholder for the one plain sentence that opens a README.
+function _readme_opening(pkg::AbstractString)
+    return "One sentence saying what a reader can do with $pkg."
+end
+
 # A starter README body for a package that has none yet, in the standard
 # EpiAware section order (Why / Getting started / Related packages / Where to
 # learn more); `_apply_standard_sections` then appends Contributing / How to
 # cite / Code of conduct. Only seeded when no README exists; thereafter the
 # body is package-owned.
 #
-# Every italic `_..._` span is a placeholder `test_readme_placeholders` derives
-# its patterns from, so an unfilled skeleton is reported rather than published.
-# Add a placeholder in that form. Only a heading and a placeholder are seeded
-# for Related packages, whose bullets are package-specific. The Why
+# The opening sentence and every italic `_..._` span are placeholders
+# `test_readme_placeholders` derives its patterns from, so an unfilled skeleton
+# is reported rather than published. Add a placeholder as an italic span. Only a
+# heading and a placeholder are seeded for Related packages, whose bullets are
+# package-specific. The Why
 # section seeds three bullets, the minimum `test_readme_bullets` accepts, so a
 # fresh skeleton fails only the placeholder check until it is filled in.
 function _seed_readme_body(
@@ -5151,7 +5157,7 @@ function _seed_readme_body(
     docs_link = stable === nothing ? "the documentation" :
         "[documentation](" * stable * ")"
     return string(
-        "_One-line description of $pkg._\n\n",
+        _readme_opening(pkg), "\n\n",
         "## Why $pkg?\n\n",
         "- _List the package's key features here._\n",
         "- _Say which problem $pkg removes for its users._\n",
