@@ -60,8 +60,8 @@ tooling/non-numerical package passes `ad = false` to scaffold none of the AD
 infrastructure. The kit manages its own repo with `ad = false`.
 
 A `Benchmarks` submodule supplies the
-generic benchmark-reporting harness: turning AirspeedVelocity or BenchmarkTools
-result data into a legible Markdown PR comment. A package keeps its own
+generic benchmark-reporting harness: turning BenchmarkTools results into a
+legible Markdown PR comment. A package keeps its own
 benchmark definitions and calls into this module to run and report them.
 
 A `DocsBuild` submodule supplies the
