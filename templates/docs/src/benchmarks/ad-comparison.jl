@@ -285,7 +285,8 @@ end
 function measure_backend(entry, names_file)
     out_file = tempname()
     log_file = tempname()
-    cmd = `$(Base.julia_cmd()) --project=$(Base.active_project()) -e $BACKEND_WORKER $(entry.name) $names_file $out_file`
+    ## Colour codes would end up in the build error.
+    cmd = `$(Base.julia_cmd()) --color=no --project=$(Base.active_project()) -e $BACKEND_WORKER $(entry.name) $names_file $out_file`
     proc = run(pipeline(ignorestatus(cmd); stdout = log_file, stderr = log_file))
     rows, scenario = read_worker(out_file)
     success(proc) && return rows
