@@ -9617,10 +9617,10 @@ end
         @test occursin("live_failures", page)
         @test occursin("stopped while being measured:", page)
         @test occursin("isempty(live_failures) || error(", page)
-        # The page no longer benchmarks in its own process.
-        in_process = "DIT.benchmark_differentiation(\n" *
-            "                [entry.backend]"
-        @test !occursin(in_process, page)
+        # The page no longer benchmarks in its own process: the only call is
+        # the worker's.
+        outside = replace(page, body => "")
+        @test !occursin("DIT.benchmark_differentiation(", outside)
     end
 end
 
@@ -10071,4 +10071,91 @@ end
             end
         end
     end
+end
+
+@testitem "the AD page reports a crashed backend and builds on" begin
+    using Test
+    using EpiAwarePackageTools
+
+    root = pkgdir(EpiAwarePackageTools)
+    page = read(
+        joinpath(
+            root, "templates", "docs", "src", "benchmarks", "ad-comparison.jl"
+        ),
+        String
+    )
+    first_line = first(findfirst("## crash-report:start", page))
+    last_line = last(findfirst("## crash-report:end", page))
+    section = page[first_line:last_line]
+
+    # The page's own reporting code, run against a stand-in worker that writes
+    # two scenarios and dies part way for some backends.
+    worker = raw"""
+    name, names_file, out_file = ARGS
+    open(out_file, "w") do io
+        println(io, "running\ts1")
+        println(io, "row\ts1\t1.0e-6\t1024.0")
+        println(io, "running\ts2")
+        flush(io)
+        name == "Killed" && ccall(:raise, Cint, (Cint,), 9)
+        name == "Aborted" && ccall(:abort, Cvoid, ())
+        name == "Erroring" && error("a bug")
+        println(io, "row\ts2\t2.0e-6\t2048.0")
+    end
+    """
+    function load(names)
+        m = Module(:CrashPage)
+        Core.eval(m, :(DataFrame(x) = x))
+        Core.eval(m, :(const BACKEND_WORKER = $worker))
+        Core.eval(m, :(const backend_entries = [(; name) for name in $names]))
+        scenarios = :([(; name = "s1"), (; name = "s2")])
+        Core.eval(m, :(const scenario_list = $scenarios))
+        include_string(m, section)
+        return m
+    end
+    # The page's globals are newer than this test's world.
+    recorded(m) = Base.invokelatest(getglobal, m, :crashes)
+
+    annotations = tempname()
+    withenv("EPIAWARE_ANNOTATIONS" => annotations) do
+        m = load(["Good", "Killed", "Aborted", "AlsoGood"])
+        rows = Base.invokelatest(m.measure_backends)
+        # A crash does not fail the build, and every other backend's rows stay.
+        @test unique(r.backend for r in rows) == ["Good", "AlsoGood"]
+        @test length(rows) == 4
+        @test rows[1] == (;
+            backend = "Good", scenario = "s1", time_us = 1.0, bytes_kb = 1.0,
+        )
+        @test [(c.backend, c.reason, c.scenario) for c in recorded(m)] == [
+            ("Killed", "signal 9", "s2"), ("Aborted", "signal 6", "s2"),
+        ]
+        note = Base.invokelatest(m.crash_note)
+        @test occursin("`Killed` crashed (signal 9) while measuring `s2`", note)
+        @test occursin("`Aborted` crashed (signal 6)", note)
+        lines = readlines(annotations)
+        @test lines[1] == "::warning title=AD backend crashed::Killed " *
+            "crashed (signal 9) while measuring s2"
+        @test length(lines) == 2
+
+        # A Julia error is a bug, not a crash, and still fails the build.
+        bug = load(["Good", "Erroring"])
+        err = try
+            Base.invokelatest(bug.measure_backends)
+            nothing
+        catch e
+            e
+        end
+        @test err isa ErrorException
+        @test occursin("Erroring (exit code 1)", err.msg)
+        @test isempty(recorded(bug))
+        @test Base.invokelatest(bug.crash_note) == ""
+    end
+
+    # The page shows a crashed backend, and the runner prints the annotations.
+    @test occursin("\"crashed (\$(c.reason))\"", page)
+    runner = read(
+        joinpath(root, "templates", "docs", "run_literate_tutorial.jl"), String
+    )
+    @test occursin("ENV[\"EPIAWARE_ANNOTATIONS\"]", runner)
+    @test occursin("print(read(annotations, String))", runner)
 end
