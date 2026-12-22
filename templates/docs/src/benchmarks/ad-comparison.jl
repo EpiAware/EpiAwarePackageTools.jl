@@ -123,6 +123,8 @@ The figures are the prepared per-call cost.
 Each is the fastest of the recorded samples, whether this build measured it or read it from the benchmark run.
 DifferentiationInterface prepares each backend once, recording a tape for ReverseDiff and compiling a rule for Enzyme and Mooncake.
 We time the reused operator, so that one-off preparation is excluded.
+Where this build measures them, garbage collection is paused inside each timed sample, so timings exclude it.
+Bytes allocated are still reported.
 This matches repeated use such as an MCMC run, where preparation is amortised over many gradient calls.
 Each backend's time and allocations are then divided by the baseline backend's value on the same scenario.
 The baseline (ForwardDiff wherever the registry has it) sits at 1.0 by construction.
@@ -174,6 +176,10 @@ scens = filter(
 )
 ## Each scenario is written as it goes, with the one about to run named first,
 ## so a worker that crashes leaves behind which scenario it was on.
+##
+## Collection is paused inside each timed sample: Enzyme forward can segfault
+## when the garbage collector starts mid-call. Bytes are still counted.
+Chairmarks.DEFAULTS.gc = false
 open(out_file, "w") do io
     mark(scenario) = (println(io, "running\t", scenario); flush(io))
     ## Warm-up: one gradient per scenario before anything is timed. The first

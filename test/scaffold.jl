@@ -9611,6 +9611,13 @@ end
         @test warm !== nothing
         @test bench !== nothing
         @test first(warm) < first(bench)
+        # Collection is paused inside timed samples before anything is timed,
+        # and the page says so.
+        pause = findfirst("Chairmarks.DEFAULTS.gc = false", body)
+        @test pause !== nothing
+        @test first(pause) < first(bench)
+        @test occursin("paused inside each timed sample", page)
+        @test occursin("Bytes allocated are still reported.", page)
         @test occursin("Base.julia_cmd()", page)
         # Every backend is tried, then a backend that stopped fails the build,
         # so a real crash is never hidden.
