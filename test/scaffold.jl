@@ -9651,17 +9651,28 @@ end
                 "authors = [\"Ada Lovelace\"]\n"
         )
         scaffold(dir; ad = true)
-        # One group per workflow and ref for a pull request and for `dev`, so a
-        # new push cancels the older run. Any other run (`main`, a tag, a
-        # release, a merge queue) has a group of its own and is never cancelled.
+        # One group per workflow and ref for a pull request and for `dev`, so
+        # runs of the same ref queue behind each other. Any other run (`main`, a
+        # tag, a release, a merge queue) has a group of its own.
         group = "group: \${{ github.workflow }}-\${{ " *
             "(github.event_name == 'pull_request' || " *
             "github.ref == 'refs/heads/dev') && github.ref || github.run_id }}"
         for name in ("test.yaml", "ad.yaml", "pre-commit.yaml")
             wf = read(joinpath(dir, ".github", "workflows", name), String)
             @test occursin(group, wf)
-            @test occursin("cancel-in-progress: true", wf)
         end
+        # Test and AD cancel only a superseded pull request run, so a run on
+        # `dev` finishes. pre-commit is quick and cancels on `dev` too.
+        only_prs = "cancel-in-progress: " *
+            "\${{ github.event_name == 'pull_request' }}"
+        for name in ("test.yaml", "ad.yaml")
+            wf = read(joinpath(dir, ".github", "workflows", name), String)
+            @test occursin(only_prs, wf)
+        end
+        precommit = read(
+            joinpath(dir, ".github", "workflows", "pre-commit.yaml"), String
+        )
+        @test occursin("cancel-in-progress: true", precommit)
         # The docs workflow cancels only a superseded pull request build, so a
         # push to `dev` or `main` is not cancelled by the next merge.
         docs = read(

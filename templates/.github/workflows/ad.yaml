@@ -34,11 +34,13 @@ on:
   merge_group:
 
 concurrency:
-  # A new push cancels the older run on the same pull request or on `dev`, so
-  # superseded runs do not queue. Every other run (each merge to `main`, a tag,
-  # a release) gets its own group and completes.
+  # A new push cancels the older run on the same pull request. On `dev` the
+  # run in progress finishes and only the newest push waits behind it, so
+  # `dev` still gets results when merges arrive faster than a run takes.
+  # Every other run (each merge to `main`, a tag, a release) gets its own
+  # group and completes.
   group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/dev') && github.ref || github.run_id }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   ad:
