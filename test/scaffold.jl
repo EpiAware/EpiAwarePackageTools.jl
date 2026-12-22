@@ -4760,18 +4760,23 @@
         end
 
         @testset "test and AD runs on main are not cancelled" begin
-            # A pull request and `dev` share a group per ref, so a new push
-            # cancels the older run; every other run has a group of its own.
-            for wf in ("test.yaml", "ad.yaml", "pre-commit.yaml")
+            # A pull request shares a group per ref, so a new push cancels the
+            # older run; every other run has a group of its own. pre-commit
+            # also runs on `dev`, which shares a group the same way.
+            pr = "github.event_name == 'pull_request'"
+            groups = (
+                "test.yaml" => pr,
+                "ad.yaml" => pr,
+                "pre-commit.yaml" => "($pr || github.ref == 'refs/heads/dev')",
+            )
+            for (wf, shared) in groups
                 txt = read(
                     joinpath(_templates_dir(), ".github", "workflows", wf),
                     String
                 )
                 @test occursin(
-                    "group: \${{ github.workflow }}-" *
-                        "\${{ (github.event_name == 'pull_request' || " *
-                        "github.ref == 'refs/heads/dev') && github.ref || " *
-                        "github.run_id }}",
+                    "group: \${{ github.workflow }}-\${{ $shared && " *
+                        "github.ref || github.run_id }}",
                     txt
                 )
             end
@@ -8953,9 +8958,16 @@ end
         )
         wf = joinpath(dir, ".github", "workflows")
         scaffold(dir)
-        for n in ("test", "ad", "pre-commit", "document", "registrability")
+        for n in ("pre-commit", "registrability")
             @test occursin(
                 "  push:\n    branches: [main, dev]\n",
+                read(joinpath(wf, n * ".yaml"), String)
+            )
+        end
+        # Test, AD and docs test `dev` through the pull request to `main`.
+        for n in ("test", "ad", "document")
+            @test occursin(
+                "  push:\n    branches: [main]\n",
                 read(joinpath(wf, n * ".yaml"), String)
             )
         end
@@ -9651,30 +9663,18 @@ end
                 "authors = [\"Ada Lovelace\"]\n"
         )
         scaffold(dir; ad = true)
-        # One group per workflow and ref for a pull request and for `dev`, so
-        # runs of the same ref queue behind each other. Any other run (`main`, a
-        # tag, a release, a merge queue) has a group of its own.
-        group = "group: \${{ github.workflow }}-\${{ " *
-            "(github.event_name == 'pull_request' || " *
-            "github.ref == 'refs/heads/dev') && github.ref || github.run_id }}"
+        # One group per workflow and ref for a pull request, and for
+        # pre-commit on `dev` too, so a new push cancels the older run. Any
+        # other run (`main`, a tag, a release, a merge queue) has a group of
+        # its own and is never cancelled.
         for name in ("test.yaml", "ad.yaml", "pre-commit.yaml")
             wf = read(joinpath(dir, ".github", "workflows", name), String)
-            @test occursin(group, wf)
+            @test occursin("group: \${{ github.workflow }}-\${{ ", wf)
+            @test occursin("github.ref || github.run_id }}", wf)
+            @test occursin("cancel-in-progress: true", wf)
         end
-        # Test and AD cancel only a superseded pull request run, so a run on
-        # `dev` finishes. pre-commit is quick and cancels on `dev` too.
-        only_prs = "cancel-in-progress: " *
-            "\${{ github.event_name == 'pull_request' }}"
-        for name in ("test.yaml", "ad.yaml")
-            wf = read(joinpath(dir, ".github", "workflows", name), String)
-            @test occursin(only_prs, wf)
-        end
-        precommit = read(
-            joinpath(dir, ".github", "workflows", "pre-commit.yaml"), String
-        )
-        @test occursin("cancel-in-progress: true", precommit)
         # The docs workflow cancels only a superseded pull request build, so a
-        # push to `dev` or `main` is not cancelled by the next merge.
+        # push to `main` is not cancelled by the next merge.
         docs = read(
             joinpath(dir, ".github", "workflows", "document.yaml"), String
         )

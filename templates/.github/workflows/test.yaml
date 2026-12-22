@@ -3,19 +3,16 @@ name: Test
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
 
 concurrency:
-  # A new push cancels the older run on the same pull request. On `dev` the
-  # run in progress finishes and only the newest push waits behind it, so
-  # `dev` still gets results when merges arrive faster than a run takes.
-  # Every other run (each merge to `main`, a tag, a release) gets its own
-  # group and completes.
-  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/dev') && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A new push cancels the older run on the same pull request. Every other run
+  # (each merge to `main`, a tag, a release) gets its own group and completes.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   test:
