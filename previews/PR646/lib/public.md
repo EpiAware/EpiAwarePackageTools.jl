@@ -60,12 +60,12 @@ The AD harness + AD CI are opt-in: `scaffold`/`scaffold_generate`/`update` take 
 tooling/non-numerical package passes `ad = false` to scaffold none of the AD
 infrastructure. The kit manages its own repo with `ad = false`.
 
-A [`Benchmarks`](@ref EpiAwarePackageTools.Benchmarks) submodule supplies the
-generic benchmark-reporting harness: turning AirspeedVelocity or BenchmarkTools
-result data into a legible Markdown PR comment. A package keeps its own
+A `Benchmarks` submodule supplies the
+generic benchmark-reporting harness: turning BenchmarkTools results into a
+legible Markdown PR comment. A package keeps its own
 benchmark definitions and calls into this module to run and report them.
 
-A [`DocsBuild`](@ref EpiAwarePackageTools.DocsBuild) submodule supplies the
+A `DocsBuild` submodule supplies the
 generic documentation-build machinery: [`build_docs`](@ref) runs the standard
 Documenter + DocumenterVitepress build (README→index, release notes, benchmark
 page, API split, Literate tutorials) for a package module, so the managed
@@ -141,7 +141,7 @@ passes also fails, so a fixed gap cannot stay on the list.
   - `gradient_tolerance(reg)` (optional) returning the `(; rtol, atol)` a
     gradient must meet against its reference, either one for every backend
     or a `Dict` from backend name to one. A missing backend or field takes
-    [`DEFAULT_GRADIENT_RTOL`](@ref) and [`DEFAULT_GRADIENT_ATOL`](@ref).
+    `DEFAULT_GRADIENT_RTOL` and `DEFAULT_GRADIENT_ATOL`.
     Loosen it only for a backend that needs it, with a comment saying why.
 
 A package may implement these as plain functions taking the registry, or (the
@@ -421,7 +421,7 @@ the package-owned config. Generates the home page, release notes, benchmark
 page and API pages, processes the Literate tutorials, then renders with
 `DocumenterVitepress` and (when `deploy`) deploys. The release-notes page is
 fetched from `repo`'s GitHub releases at build time and degrades to a link
-when they cannot be read (see [`build_release_notes`](@ref)).
+when they cannot be read (see `build_release_notes`).
 
 Tutorials may sit in sub-folders of `tutorials_subdir`. Every
 tutorial list names a tutorial by its path relative to that folder (e.g.
@@ -467,11 +467,11 @@ rather than measuring every (backend, scenario) pair again during the build. It
 is a results file or a directory of them; a relative path resolves against
 `docs/`, and the `AD_BENCHMARK_RESULTS` environment variable overrides it so CI
 can name a checkout without the package editing its config. See
-[`ad_benchmark_results_path`](@ref) and [`load_ad_benchmarks`](@ref).
+`ad_benchmark_results_path` and `load_ad_benchmarks`.
 
 It defaults to `nothing`, which falls back to the results the package's
 benchmark run deploys to its `benchmarks` branch (see
-[`published_ad_benchmark_results`](@ref)), and leaves the page measuring live
+`published_ad_benchmark_results`), and leaves the page measuring live
 only where that branch carries no gradient numbers. `ad_benchmark_tier` names
 the benchmark tier read from that branch, such as an extra tier the history
 workflow times on its schedule. It defaults to the tier every push times.
@@ -484,7 +484,7 @@ Documenter without the final npm pass; both are used by tests and fast local
 builds. On the benchmark page, `history_suites` (when non-empty) restricts the
 summary and detail to the named headline suites, `history_commits` caps both
 to that many most-recent revisions, and `history_regression_threshold` sets
-the regression-flag cutoff (see [`_embed_benchmark_history`](@ref)).
+the regression-flag cutoff (see `_embed_benchmark_history`).
 
 Each extension's trigger packages (the `[extensions]` weakdeps) that the
 docs environment can load are loaded before the build, and the extension
@@ -499,14 +499,14 @@ reach. Documenter drives its missing-docstring completeness check off the same
 list, with no way to scope one without the other, so widening the resolution
 set disables the check — a package is never held responsible for a
 dependency's docstring hygiene, and `mod`'s own completeness is guaranteed by
-[`build_api_pages`](@ref) rendering every docstring it owns.
+`build_api_pages` rendering every docstring it owns.
 
 Each owning module also needs a source remote, which Documenter cannot derive
-for a dependency installed from a git URL. [`api_remotes`](@ref)
+for a dependency installed from a git URL. `api_remotes`
 derives one from the recorded git source URL; `extra_remotes` supplies the
 rest, e.g. `Dict(SomeDep => "EpiAware/SomeDep.jl")`.
 
-When `llms_txt=true` (the default), [`build_llms_txt`](@ref) writes a
+When `llms_txt=true` (the default), `build_llms_txt` writes a
 progressive-disclosure `llms.txt` index and cleaned per-page `.md` files into
 each built output directory (each versioned base in `docs/build/bases.txt`, or
 `docs/build/` when `build_vitepress=false`) without modifying `docs/src/`.
@@ -561,7 +561,7 @@ answer. Any object with `versions(name, uuid)` and
 
 The manifest must exist, so instantiate the project first.
 
-Returns a [`CompatAudit`](@ref). It prints as a readable report, and
+Returns a `CompatAudit`. It prints as a readable report, and
 `isempty` on it is `true` when there is nothing to report.
 
 # Example
@@ -616,7 +616,7 @@ Read the AD gradient measurements published by the package's benchmark run.
 of them, in which case a `latest.json` wins and otherwise the most recently
 written file does. `group` is the benchmark group the gradient benchmarks live
 under, the same convention
-[`EpiAwarePackageTools.Benchmarks.compare_comment`](@ref) folds into its AD
+`EpiAwarePackageTools.Benchmarks.compare_comment` folds into its AD
 matrix, so one suite definition feeds both the pull request comment and this
 page.
 
@@ -1007,7 +1007,8 @@ into a template:
     `name`. The package UUID (`{{UUID}}`) is read from `Project.toml` `uuid`.
   - `authors` — `{{AUTHORS}}`; default the joined `Project.toml` `authors`.
   - `holder` — copyright holder (`{{HOLDER}}`); default `authors`.
-  - `org` — GitHub org (`{{ORG}}`); default `
+  - `org` — GitHub org (`{{ORG}}`); default the one in the committed
+    `template-sync.yaml`, else `
 "EpiAware"
 `. Names the
     package's own repo: badges, docs links and the repo slug. Docs are served
@@ -1385,7 +1386,7 @@ files, such as the generated index and release notes, are skipped.
 # Keyword Arguments
   - `dirs`: directories under `root` to scan.
   - `banned`: the words and phrases to reject; default
-    [`BANNED_README_WORDS`](@ref).
+    `BANNED_README_WORDS`.
   - `max_sentence_words`: the longest sentence accepted, in words.
   - `ignore`: file paths, relative to `root`, to skip.
 
@@ -1745,13 +1746,15 @@ Assert the README at `path` carries no unfilled scaffold placeholder text.
 
 `path` is a README file or the directory containing a `README.md`. A freshly
 scaffolded README is a skeleton with the package-specific wording left as
-italic placeholders (`_One-line description of MyPkg._` and friends); shipping
+placeholders: an opening sentence and italic spans such as
+`_List the package's key features here._`. Shipping
 one unfilled publishes the template rather than the package, which is what
 this check catches.
 
 The patterns are derived from the seeded skeleton itself rather than listed
-here, so adding a placeholder to the scaffold extends the check with it. A
-placeholder must therefore be written as an italic `_..._` span to be tracked.
+here, so adding a placeholder to the scaffold extends the check with it. Apart
+from the opening sentence, a placeholder must be written as an italic `_..._`
+span to be tracked.
 
 # Keyword Arguments
   - `patterns`: the placeholder regexes to search for; default the ones
@@ -1785,7 +1788,7 @@ A line holding more than one sentence also fails: write one sentence per line.
 
 # Keyword Arguments
   - `banned`: the words and phrases to reject; default
-    [`BANNED_README_WORDS`](@ref). Each is matched case-insensitively at a word
+    `BANNED_README_WORDS`. Each is matched case-insensitively at a word
     boundary with any suffix allowed.
   - `max_sentence_words`: the longest sentence accepted, in words.
 
@@ -1988,7 +1991,7 @@ skip set, then runs the broken scenarios through [`check_broken`] so they record
 as `@test_broken`.
 
 `rtol` and `atol` default to the registry's `gradient_tolerance()`, then to
-[`DEFAULT_GRADIENT_RTOL`](@ref) and [`DEFAULT_GRADIENT_ATOL`](@ref) (see
+`DEFAULT_GRADIENT_RTOL` and `DEFAULT_GRADIENT_ATOL` (see
 [`ADRegistry`](@ref)). The comparison is `isapprox` on the whole gradient
 vector, so the tolerance bounds the error relative to the gradient's norm,
 not each coordinate. Keep it tight: one large coordinate can hide a wrong

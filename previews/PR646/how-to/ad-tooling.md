@@ -72,7 +72,7 @@ Every backend is compared to the ForwardDiff reference, so an error specific to 
 
 ### Gradient tolerance
 
-By default a gradient must match its reference to `rtol = 1e-6` and `atol = 1e-6` ([`DEFAULT_GRADIENT_RTOL`](@ref), [`DEFAULT_GRADIENT_ATOL`](@ref)). To change this, define the optional `gradient_tolerance()` accessor. It returns `(; rtol, atol)` for every backend, or a `Dict` from backend name to one.
+By default a gradient must match its reference to `rtol = 1e-6` and `atol = 1e-6` (`DEFAULT_GRADIENT_RTOL`, `DEFAULT_GRADIENT_ATOL`). To change this, define the optional `gradient_tolerance()` accessor. It returns `(; rtol, atol)` for every backend, or a `Dict` from backend name to one.
 
 ```julia
 gradient_tolerance() = Dict("Enzyme reverse" => (; rtol = 1e-4, atol = 1e-6))
@@ -82,7 +82,7 @@ Loosen it only for the backend that needs it, with a comment saying why. The mat
 
 ## Checking that package extensions load
 
-The managed `test/ad/setup.jl` carries an "AD extensions load" test item, which runs once, in the first backend's job. It checks that each package extension whose trigger packages are all in the `test/ad` environment loads. Julia only logs a warning when an extension fails to load, and the package then falls back to its generic path, which the gradient tests can pass. A failure names the extension and the error from loading it. An extension whose triggers are not in that environment is not checked, and no test, skipped or otherwise, is recorded for it. [`test_extensions_load`](@ref) is the function behind it.
+The managed `test/ad/setup.jl` carries an "AD extensions load" test item, which runs once, in the first backend's job. It checks that each package extension whose trigger packages are all in the `test/ad` environment loads. Julia only logs a warning when an extension fails to load, and the package then falls back to its generic path, which the gradient tests can pass. A failure names the extension and the error from loading it. An extension whose triggers are not in that environment is not checked, and no test, skipped or otherwise, is recorded for it. `test_extensions_load` is the function behind it.
 
 ## Running AD tests locally
 - `task test-ad` runs every backend in the AD environment.

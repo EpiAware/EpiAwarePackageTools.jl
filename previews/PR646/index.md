@@ -1,5 +1,7 @@
 # EpiAwarePackageTools.jl
 
+Set up and check a Julia package's tests, documentation and CI in one call.
+
 ## Why EpiAwarePackageTools?
 - Adopt the standard CI, documentation build, quality checks, and AD checks into a package in one call, instead of copying and maintaining them by hand.
 

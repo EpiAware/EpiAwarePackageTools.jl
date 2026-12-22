@@ -1,6 +1,6 @@
 # EpiAwarePackageTools.jl
 
-> Package-specific content — the actual distributions, models, or fixtures — stays in each adopting package; the kit only supplies the reusable machinery.
+> Set up and check a Julia package's tests, documentation and CI in one call.
 
 Base URL: https://epiawarepackagetools.epiaware.org/previews/PR646/
 
@@ -14,7 +14,7 @@ Public symbols (59): `ADRegistry`, `BANNED_README_WORDS`, `CompatAudit`, `DEFAUL
 
 ## Overview
 
-- [Home](index.md): Package-specific content — the actual distributions, models, or fixtures — stays in each adopting package; the kit only supplies the reusable machinery.
+- [Home](index.md): Set up and check a Julia package's tests, documentation and CI in one call.
 - [Release notes](release-notes.md): Every release of the kit is published as a GitHub release.
 
 ## Tutorials

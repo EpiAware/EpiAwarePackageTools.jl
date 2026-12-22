@@ -39,4 +39,4 @@ A holder that is a docs-only or test-only dependency is often the easiest fix. I
 
 For a raised floor, either lower the member's floor to the package's, or raise the package's floor to match, so the downgrade-compat job tests what users install.
 
-The result is a [`CompatAudit`](@ref), so a script can act on its `held_back` and `raised_floors` fields. `isempty` on it is `true` when there is nothing to report.
+The result is a `CompatAudit`, so a script can act on its `held_back` and `raised_floors` fields. `isempty` on it is `true` when there is nothing to report.
