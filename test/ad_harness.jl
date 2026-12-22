@@ -443,7 +443,12 @@
 
         @testset "prepares at zero(x), then evaluates at x (#568)" begin
             seen = Vector{Vector{Float64}}()
-            f_rec = θ -> (push!(seen, copy(ReverseDiff.value(θ))); sum(abs2, θ))
+            # Records the plain points, leaving ForwardDiff's duals through.
+            function f_rec(θ)
+                v = ReverseDiff.value(θ)
+                v isa Vector{Float64} && push!(seen, copy(v))
+                return sum(abs2, θ)
+            end
             θ = [1.0, 2.0]
             s_rec = DIT.Scenario{:gradient, :out}(
                 f_rec, θ; name = "recorded", res1 = 2 .* θ
@@ -881,6 +886,24 @@ end
     @test isempty(
         _replay_failures(same_side, scens, compiled, 1.0e-6, 1.0e-10)
     )
+
+    # A wrong value with a right gradient is a failure too.
+    offset(θ, c) = θ[1] + (θ[1] > 1 ? c : 0)
+    failed = _replay_failures(
+        reg, [scen("offset", offset)], compiled, 1.0e-6, 1.0e-10
+    )
+    @test first.(failed) == ["offset"]
+
+    # A scalar point is replayed, and a function that evaluates nowhere else
+    # is reported rather than passed.
+    scalar = merge(scen("scalar", (θ, c) -> θ > 1 ? c * θ : θ), (; x = 0.5))
+    failed = _replay_failures(reg, [scalar], compiled, 1.0e-6, 1.0e-10)
+    @test first.(failed) == ["scalar"]
+    narrow(θ, c) = θ[1] == 0.5 ? c * θ[1] : error("outside")
+    failed = _replay_failures(
+        reg, [scen("narrow", narrow)], compiled, 1.0e-6, 1.0e-10
+    )
+    @test occursin("nothing was replayed", last(only(failed)))
 
     registry = (;
         scenarios = (; with_reference = true) -> [

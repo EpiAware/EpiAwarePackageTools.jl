@@ -62,7 +62,9 @@ as "none". Define them only when a package actually has such scenarios.
   - `replay_points(reg)` (optional) returning a `Dict` from scenario name to
     a vector of points at which a compiled ReverseDiff tape is replayed, such
     as one on each side of a switch in the function. Default: the scenario's
-    `x` scaled and shifted.
+    `x` scaled and shifted, together and one element at a time. Points where
+    the function or its gradient cannot be evaluated are dropped, and a
+    scenario with none left fails.
 
 A broken or skipped entry is an open failure, and it carries its cause. A plain
 collection of names is still read, but an entry with no reason fails
@@ -452,50 +454,84 @@ end
 
 # Points to replay at when the registry gives none. A point the function is not
 # defined at is dropped, since ForwardDiff has no gradient there to compare.
+# The parameters are moved together and one at a time, far enough that a branch
+# on them is likely to change. A point outside the function's support is
+# dropped where it fails to evaluate.
 function _default_replay_points(x)
-    return [x .* 0.1, x .* 0.5, x .* 2, x .* 10, x .+ 0.5, x .- 0.5]
+    base = float.(x)
+    points = [base .+ d for d in (0.4, -0.4, 1.2, -1.2, 2.5, -2.5)]
+    append!(points, [base .* m for m in (0.1, 0.3, 3, 10)])
+    for i in Iterators.take(eachindex(base), 6), d in (1.5, -1.5, 0.3, -0.3)
+        y = copy(base)
+        y[i] += d
+        push!(points, y)
+    end
+    return points
 end
 
-function _replay_points(reg, scen)
+function _replay_points(reg, x, name::AbstractString)
     given = _has_accessor(reg, :replay_points) ? reg.replay_points() : Dict()
-    name = String(scen.name)
     haskey(given, name) && return given[name]
-    return _default_replay_points(scen.x)
+    return _default_replay_points(x)
 end
 
-# A description of the first replay of `scen`'s compiled tape that disagrees
-# with ForwardDiff, or `nothing`. A tape is recorded at `scen.x` and at the
-# last other usable point, and each is replayed at every usable point.
+_evaluated(f) =
+try
+    f()
+catch
+    nothing
+end
+
+# A description of the first replay of `scen`'s compiled tape that is wrong, or
+# `nothing`. A tape is recorded at the first, a middle and the last usable
+# point, and replayed at all of them. A replay counts as wrong only where a
+# tape recorded at that point agrees with ForwardDiff, so an ordinary gradient
+# error is left to the gradient test.
 function _replay_failure(reg, scen, rtol, atol)
-    scen.x isa AbstractArray || return nothing
     DI = _require_pkg(
         "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63", "DifferentiationInterface"
     )
     RD = _require_pkg("37e2e3b7-166d-5795-8a7a-e32c996b4267", "ReverseDiff")
-    ADTypes = _require_pkg("47edcb42-4c32-4615-8424-f2b9edc5f35b", "ADTypes")
-    unwrapped = map(DI.unwrap, scen.contexts)
-    f = y -> scen.f(y, unwrapped...)
+    FD = _require_pkg("f6369f11-7733-5829-9624-2563aa707210", "ForwardDiff")
+    contexts = map(DI.unwrap, scen.contexts)
+    scalar = scen.x isa Number
+    x = scalar ? [float(scen.x)] : scen.x
+    x isa AbstractArray || return "the replay check needs a number or an array"
+    f = y -> scen.f(scalar ? only(y) : y, contexts...)
     function reference(y)
-        g = try
-            DI.gradient(scen.f, ADTypes.AutoForwardDiff(), y, scen.contexts...)
-        catch
-            return nothing
-        end
-        return all(isfinite, g) ? g : nothing
+        value = _evaluated(() -> f(y))
+        value isa Real && isfinite(value) || return nothing
+        g = _evaluated(() -> FD.gradient(f, y))
+        return g !== nothing && all(isfinite, g) ? (y, value, g) : nothing
     end
-    usable = Tuple{Any, Any}[]
-    for y in Any[scen.x, _replay_points(reg, scen)...]
-        g = reference(y)
-        g === nothing || push!(usable, (y, g))
+    others = _replay_points(reg, x, String(scen.name))
+    others = [reference(y) for y in others]
+    others = filter(!isnothing, others)
+    isempty(others) && return "no other point could be evaluated, so nothing " *
+        "was replayed; give `replay_points` for this scenario"
+    own = reference(x)
+    usable = own === nothing ? others : [own; others]
+    matches(got, want) = isapprox(got, want; rtol, atol)
+    # Whether a tape of its own gets the point right.
+    function fresh_is_right((y, _, g))
+        fresh = _evaluated(() -> RD.gradient(f, y))
+        return fresh !== nothing && matches(fresh, g)
     end
-    isempty(usable) && return nothing
-    for recorded in unique([first(first(usable)), first(last(usable))])
+    n = length(usable)
+    for i in unique([1, cld(n, 2), n])
+        recorded = first(usable[i])
         tape = RD.compile(RD.GradientTape(f, recorded))
-        for (y, expected) in usable
-            got = RD.gradient!(similar(y, eltype(expected)), tape, y)
-            isapprox(got, expected; rtol, atol) && continue
-            return "recorded at $recorded and replayed at $y gives $got, " *
-                "ForwardDiff gives $expected"
+        for point in usable
+            y, value, g = point
+            result = RD.DiffResults.GradientResult(float.(y))
+            RD.gradient!(result, tape, y)
+            got_value = RD.DiffResults.value(result)
+            got = RD.DiffResults.gradient(result)
+            matches(got, g) && matches(got_value, value) && continue
+            fresh_is_right(point) || continue
+            return "recorded at $recorded and replayed at $y gives value " *
+                "$got_value and gradient $got, the right ones are $value " *
+                "and $g"
         end
     end
     return nothing
