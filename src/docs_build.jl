@@ -2556,8 +2556,52 @@ function _render_tutorials(
     return nothing
 end
 
+# The section headings (level two and below) of the Literate source `source`,
+# as they appear in its page. Literate renders the page without running it,
+# so headings written as comments and in `md` strings are both found.
+function _section_headings(source::AbstractString)
+    Literate = _literate()
+    text = mktempdir() do dir
+        page = Base.invokelatest(
+            Literate.markdown, source, dir;
+            execute = false, mdstrings = true, credit = false
+        )
+        read(page, String)
+    end
+    headings = String[]
+    fence = ""
+    for line in split(text, '\n')
+        m = match(r"^\s{0,3}(`{3,}|~{3,})", line)
+        if m !== nothing
+            marker = String(something(m.captures[1]))
+            if isempty(fence)
+                fence = marker
+            elseif startswith(marker, fence)
+                fence = ""
+            end
+        elseif isempty(fence) && occursin(r"^#{2,6}\s", line)
+            push!(headings, String(rstrip(line)))
+        end
+    end
+    return headings
+end
+
+# The source's headings that the stub heading does not already carry, either
+# as the same line or under the same `@id`, which Documenter allows only once.
+function _stub_headings(source::AbstractString, heading::AbstractString)
+    isfile(source) || return String[]
+    present = Set(rstrip.(split(heading, '\n')))
+    ids = Set(m.captures[1] for m in eachmatch(r"\(@id\s+([^)]+)\)", heading))
+    return filter(_section_headings(source)) do line
+        line in present && return false
+        m = match(r"\(@id\s+([^)]+)\)", line)
+        return m === nothing || !(m.captures[1] in ids)
+    end
+end
+
 # Fast-build stubs: a lightweight `.md` for each tutorial so the nav resolves
-# and cross-references still anchor without running the heavy pipeline.
+# and cross-references still anchor without running the heavy pipeline. The
+# source's section headings follow the notice, so links to them resolve.
 # The default notice is the maintainer-facing fast-build note. Force-stubbed
 # pages are published, so they pass a reader-facing `notice` instead.
 function _write_tutorial_stubs(
@@ -2575,6 +2619,11 @@ function _write_tutorial_stubs(
             println(io, heading)
             println(io)
             println(io, notice)
+            source = string(splitext(path)[1], ".jl")
+            for line in _stub_headings(source, heading)
+                println(io)
+                println(io, line)
+            end
         end
     end
     println("Wrote fast-build tutorial stubs")
