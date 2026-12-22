@@ -59,6 +59,11 @@ as "none". Define them only when a package actually has such scenarios.
     differentiation, so that `f` itself is not what the gradient is of. Say why
     in a comment beside the entry. Default: none.
 
+  - `replay_points(reg)` (optional) returning a `Dict` from scenario name to
+    a vector of points at which a compiled ReverseDiff tape is replayed, such
+    as one on each side of a switch in the function. Default: the scenario's
+    `x` scaled and shifted.
+
 A broken or skipped entry is an open failure, and it carries its cause. A plain
 collection of names is still read, but an entry with no reason fails
 [`test_ad_broken_reasons`](@ref), which [`test_working_backend`](@ref) runs, so
@@ -432,6 +437,104 @@ function _split_shard_scenarios(reg, name::AbstractString, all_scenarios)
     return filter(!is_broken, runnable), filter(is_broken, runnable)
 end
 
+# --- compiled ReverseDiff tapes ----------------------------------------------
+
+# A compiled tape fixes the branches taken where it was recorded, so a function
+# that picks a formula by value gives a wrong gradient elsewhere, with no
+# error. `DifferentiationInterface` does not compile a tape for a scenario with
+# contexts, and replays one only at the scenario's own point, so the tape is
+# compiled and replayed here.
+
+function _compiled_reversediff(backend)
+    T = typeof(backend)
+    return nameof(T) === :AutoReverseDiff && first(T.parameters) === true
+end
+
+# Points to replay at when the registry gives none. A point the function is not
+# defined at is dropped, since ForwardDiff has no gradient there to compare.
+function _default_replay_points(x)
+    return [x .* 0.1, x .* 0.5, x .* 2, x .* 10, x .+ 0.5, x .- 0.5]
+end
+
+function _replay_points(reg, scen)
+    given = _has_accessor(reg, :replay_points) ? reg.replay_points() : Dict()
+    name = String(scen.name)
+    haskey(given, name) && return given[name]
+    return _default_replay_points(scen.x)
+end
+
+# A description of the first replay of `scen`'s compiled tape that disagrees
+# with ForwardDiff, or `nothing`. A tape is recorded at `scen.x` and at the
+# last other usable point, and each is replayed at every usable point.
+function _replay_failure(reg, scen, rtol, atol)
+    scen.x isa AbstractArray || return nothing
+    DI = _require_pkg(
+        "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63", "DifferentiationInterface"
+    )
+    RD = _require_pkg("37e2e3b7-166d-5795-8a7a-e32c996b4267", "ReverseDiff")
+    ADTypes = _require_pkg("47edcb42-4c32-4615-8424-f2b9edc5f35b", "ADTypes")
+    unwrapped = map(DI.unwrap, scen.contexts)
+    f = y -> scen.f(y, unwrapped...)
+    function reference(y)
+        g = try
+            DI.gradient(scen.f, ADTypes.AutoForwardDiff(), y, scen.contexts...)
+        catch
+            return nothing
+        end
+        return all(isfinite, g) ? g : nothing
+    end
+    usable = Tuple{Any, Any}[]
+    for y in Any[scen.x, _replay_points(reg, scen)...]
+        g = reference(y)
+        g === nothing || push!(usable, (y, g))
+    end
+    isempty(usable) && return nothing
+    for recorded in unique([first(first(usable)), first(last(usable))])
+        tape = RD.compile(RD.GradientTape(f, recorded))
+        for (y, expected) in usable
+            got = RD.gradient!(similar(y, eltype(expected)), tape, y)
+            isapprox(got, expected; rtol, atol) && continue
+            return "recorded at $recorded and replayed at $y gives $got, " *
+                "ForwardDiff gives $expected"
+        end
+    end
+    return nothing
+end
+
+# The scenarios of a compiled ReverseDiff backend whose tape fails a replay, as
+# `name => description`. A scenario with no trusted ForwardDiff reference is
+# left out.
+function _replay_failures(reg, scenarios, backend, rtol, atol)
+    failures = Pair{String, String}[]
+    _compiled_reversediff(backend) || return failures
+    unchecked = _entry_names(_reference_skip(reg))
+    for scen in scenarios
+        String(scen.name) in unchecked && continue
+        failure = try
+            Base.invokelatest(_replay_failure, reg, scen, rtol, atol)
+        catch e
+            "the compiled tape errored: " * first(sprint(showerror, e), 200)
+        end
+        failure === nothing || push!(failures, String(scen.name) => failure)
+    end
+    return failures
+end
+
+function _check_replay(
+        reg, name::AbstractString, backend, scenarios, rtol, atol
+    )
+    failures = _replay_failures(reg, scenarios, backend, rtol, atol)
+    for (scenario, failure) in failures
+        @error(
+            "A compiled ReverseDiff tape gives a wrong gradient: the " *
+                "function takes another branch away from the recorded point",
+            backend = name, scenario, failure
+        )
+    end
+    _compiled_reversediff(backend) && @test isempty(first.(failures))
+    return nothing
+end
+
 # --- objective return types --------------------------------------------------
 
 @doc raw"""
@@ -540,6 +643,7 @@ function test_working_backend(
     first_shard && test_ad_broken_reasons(reg; check_names = false)
     ok, broken_scens = _split_shard_scenarios(reg, name, all_scenarios)
     _check_return_types(name, backend, ok)
+    _check_replay(reg, name, backend, ok, rtol, atol)
     isempty(ok) || Base.invokelatest(
         DIT.test_differentiation,
         [backend], ok;
@@ -1011,8 +1115,15 @@ function run_selected(
                 b_rtol, b_atol = _gradient_tolerance(reg, b.name, rtol, atol)
                 ok = g isa AbstractVector && finite && ref !== nothing &&
                     isapprox(g, ref; rtol = b_rtol, atol = b_atol)
-                ok ? (:pass, "PASS") :
+                replay = ok ?
+                    _replay_failures(reg, [s], b.backend, b_rtol, b_atol) : []
+                if !ok
                     (:mismatch, "MISMATCH (finite=$finite)")
+                elseif !isempty(replay)
+                    (:mismatch, "MISMATCH (compiled tape replay)")
+                else
+                    (:pass, "PASS")
+                end
             catch e
                 msg = replace(sprint(showerror, e), '\n' => ' ')
                 (:error, "ERROR: " * first(msg, 90))

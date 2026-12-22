@@ -848,3 +848,45 @@ end
         @test occursin("done: 0 PASS", log)
     end
 end
+
+@testitem "a compiled ReverseDiff tape is replayed away from its record" begin
+    using ADTypes: AutoForwardDiff, AutoReverseDiff
+    import DifferentiationInterface as DI
+    using ReverseDiff, ForwardDiff
+    using EpiAwarePackageTools: run_selected, _replay_failures
+
+    # A formula chosen by value: right at the record point, wrong past it.
+    switch(θ, c) = θ[1] > 1 ? c * θ[1]^2 : c * θ[1]
+    smooth(θ, c) = c * θ[1]^2
+    scen(name, f) = (;
+        name, f, x = [0.5], contexts = (DI.Constant(3.0),), res1 = nothing,
+        prep_args = (; x = [0.0], contexts = (DI.Constant(3.0),)),
+    )
+    compiled = AutoReverseDiff(; compile = true)
+    scens = [scen("switch", switch), scen("smooth", smooth)]
+    reg = (; backends = () -> [(name = "compiled", backend = compiled)])
+
+    failed = _replay_failures(reg, scens, compiled, 1.0e-6, 1.0e-10)
+    @test first.(failed) == ["switch"]
+    @test isempty(
+        _replay_failures(
+            reg, scens, AutoReverseDiff(; compile = false), 1.0e-6, 1.0e-10
+        )
+    )
+    # Points from the registry replace the defaults.
+    same_side = (;
+        replay_points = () -> Dict("switch" => [[0.2], [0.9]]),
+    )
+    @test isempty(
+        _replay_failures(same_side, scens, compiled, 1.0e-6, 1.0e-10)
+    )
+
+    registry = (;
+        scenarios = (; with_reference = true) -> [
+            merge(s, (; res1 = [s.f === switch ? 3.0 : 3.0])) for s in scens
+        ],
+        backends = reg.backends,
+    )
+    results = run_selected(registry; verbose = false)
+    @test [r.status for r in results] == [:mismatch, :pass]
+end
