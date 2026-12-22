@@ -1909,7 +1909,7 @@
                 # The summary table is emitted through the wrapper, never as
                 # a bare DataFrame. Neither of the frames behind it is
                 # ever the emitted value of a cell either.
-                @test occursin("markdown_table(summarise(", txt)
+                @test occursin("markdown_table(with_crashes(summarise(", txt)
                 @test !occursin(r"(?m)^rel$", txt)
                 @test !occursin(r"(?m)^bench_long$", txt)
 
