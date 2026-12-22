@@ -893,9 +893,11 @@ function _seed_readme_placeholders()
         "EpiAware/" * _README_SENTINEL * ".jl",
         _README_SENTINEL, nothing
     )
+    placeholders = [m.match for m in eachmatch(r"_[^_\n]+_", body)]
+    push!(placeholders, _readme_opening(_README_SENTINEL))
     patterns = Regex[]
-    for m in eachmatch(r"_[^_\n]+_", body)
-        parts = split(m.match, _README_SENTINEL)
+    for placeholder in placeholders
+        parts = split(placeholder, _README_SENTINEL)
         push!(patterns, Regex(join(map(_regex_escape, parts), ".+")))
     end
     return unique(patterns)
@@ -908,13 +910,15 @@ Assert the README at `path` carries no unfilled scaffold placeholder text.
 
 `path` is a README file or the directory containing a `README.md`. A freshly
 scaffolded README is a skeleton with the package-specific wording left as
-italic placeholders (`_One-line description of MyPkg._` and friends); shipping
+placeholders: an opening sentence and italic spans such as
+`_List the package's key features here._`. Shipping
 one unfilled publishes the template rather than the package, which is what
 this check catches.
 
 The patterns are derived from the seeded skeleton itself rather than listed
-here, so adding a placeholder to the scaffold extends the check with it. A
-placeholder must therefore be written as an italic `_..._` span to be tracked.
+here, so adding a placeholder to the scaffold extends the check with it. Apart
+from the opening sentence, a placeholder must be written as an italic `_..._`
+span to be tracked.
 
 # Keyword Arguments
   - `patterns`: the placeholder regexes to search for; default the ones
