@@ -4605,7 +4605,7 @@
                 mkpath(stale)
                 write(
                     joinpath(stale, "Project.toml"), "name = " *
-                        "\"asv_comment\"\n"
+                        "\"benchmark_comment\"\n"
                 )
                 res = update(dir; benchmarks = true)
                 @test !ispath(stale)
@@ -5323,7 +5323,7 @@
                     )
                     @test isfile(joinpath(dir, f))
                 end
-                # The unwired asv_comment env is not scaffolded (#126): the PR
+                # No `benchmark/comment` env is scaffolded: the PR
                 # comment comes from the BenchmarkTools `benchmark/compare.jl`
                 # path, and the history workflow renders via benchpkg directly.
                 @test !ispath(_dest(dir, "benchmark/comment"))
