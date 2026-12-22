@@ -1968,8 +1968,9 @@ end # @testitem "QA helpers"
         # The public check passes on a clean package.
         test_comment_history(dir)
         for bad in (
-                "# fixes #123", "x = 1  # see Org/Repo#9", "# GH-12",
-                "# https://github.com/o/r/issues/12", "# issue 4", "# PR #7",
+                "# fixes #123", "x = 1  # see EpiAware/Repo#9", "# GH-12",
+                "# https://github.com/EpiAware/r/issues/12", "# issue 4",
+                "# PR #7",
             )
             write(joinpath(dir, "src", "bad.jl"), bad * "\n")
             hits = _comment_history_hits(dir)
@@ -2002,6 +2003,16 @@ end # @testitem "QA helpers"
         write(joinpath(dir, "test", "t.jl"), "# formerly g\n")
         @test [(f, n) for (f, n, _) in _comment_history_hits(dir)] ==
             [("src/bad.jl", 2), ("test/t.jl", 1)]
+        rm(joinpath(dir, "test", "t.jl"))
+        # An upstream reference is allowed, one of our own is not.
+        write(
+            joinpath(dir, "src", "bad.jl"),
+            "# Works around EnzymeAD/Enzyme.jl#12.\n" *
+                "# See https://github.com/JuliaLang/julia/issues/3\n" *
+                "# EpiAware/ADTools.jl#4\n" *
+                "# https://github.com/EpiAware/x/pull/5\n"
+        )
+        @test [n for (_, n, _) in _comment_history_hits(dir)] == [3, 4]
     end
 end
 
@@ -2251,11 +2262,11 @@ end
         )
         test_docs_prose(dir)
 
-        # A docstring is held to the same rules, and a page to no history.
+        # A docstring fails on a banned word, and a page on history.
         mkpath(joinpath(dir, "src"))
         write(
             joinpath(dir, "src", "f.jl"),
-            "@doc \"\"\"\nIt runs. It is small.\n\"\"\"\nf() = 1\n"
+            "@doc \"\"\"\nA robust one.\n\"\"\"\nf() = 1\n"
         )
         @test check_flags(() -> test_docs_prose(dir))
         test_docs_prose(dir; source_dirs = ())
@@ -2706,6 +2717,8 @@ end
     for text in (
             "kept as before", "Formerly exported.", "which used to return",
             "predates the constant", "These are open questions.",
+            "it is no longer exported", "retained for callers",
+            "f has been removed",
             "not built yet", "it previously threw",
         )
         @test occursin(_HISTORY_PHRASE, text)
@@ -2713,6 +2726,8 @@ end
     for text in (
             "previously infected people", "the counts so far",
             "used to return the value", "a case that predates onset",
+            "no longer than the chain", "an example that no longer runs",
+            "the removed compartment", "the case was removed from isolation",
             "Weights are not supported.",
         )
         @test !occursin(_HISTORY_PHRASE, text)

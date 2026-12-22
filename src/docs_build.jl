@@ -2443,8 +2443,8 @@ end
 #
 # A heavy tutorial named in `envs` resolves against the environment it names
 # instead of the shared `docs/` one, for a dependency that cannot co-resolve
-# with the rest of the docs environment. Every other tutorial is built against
-# `docs_dir`.
+# with the rest of the docs environment. Every other tutorial is built
+# against `docs_dir`.
 #
 # `workers` runs that subprocess step up to N tutorials at a time (default 1,
 # strictly one after another); see `_execute_heavy_tutorials`.

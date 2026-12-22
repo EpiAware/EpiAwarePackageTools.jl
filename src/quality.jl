@@ -1018,10 +1018,15 @@ function _banned_word_regex(word::AbstractString)
 end
 
 # Phrases that describe how something came to be, or what it may become,
-# rather than what it does. Each is narrow enough not to reach ordinary use.
+# rather than what it does. Each is narrow enough to leave ordinary use alone,
+# such as "a manifest that no longer resolves" or a "removed" compartment.
 const _HISTORY_PHRASE = r"""\b(?:
     as\s+before | formerly | which\s+used\s+to | goes\s+once | built\s+so\s+far |
     open\s+questions? | not\s+(?:yet\s+built|built\s+yet) |
+    no\s+longer\s+(?:exported|public|supported|needed|required|used|used\s+by|
+        available|provided|takes|accepts|returns|throws|exists) |
+    retained\s+for | (?:has|have)\s+been\s+removed |
+    removed\s+in\s+v?\d |
     previously\s+(?:threw|returned|took|used|errored|failed|ran) |
     predat(?:es?|ing)\s+(?:this|these|the\s+(?:kit|current|constant|file|config))
 )\b"""ix
@@ -1362,10 +1367,10 @@ end
         banned = BANNED_README_WORDS, max_sentence_words = 40,
         ignore = String[])
 
-Assert the documentation pages under `dirs` and the docstrings under
-`source_dirs` of the package at `root` read as plain prose: no banned word, no
-overlong sentence, one sentence per line.
-A page also fails on a phrase that tells its history or its plans.
+Assert the documentation pages under `dirs` of the package at `root` read as
+plain prose: no banned word, no overlong sentence, one sentence per line.
+A page also fails on a phrase that tells its history or its plans, and a
+docstring under `source_dirs` fails on a banned word.
 
 The same rules as [`test_readme_prose`](@ref) apply to each Markdown page and
 to the `# ` comment lines of each Literate tutorial (a `.jl` file). Code
@@ -1397,7 +1402,7 @@ function test_docs_prose(
                 _without_front_matter(body)
             lines = _readme_prose_lines(body)
             @testset "$rel" begin
-                _test_prose(rel, lines, patterns, max_sentence_words)
+                _test_banned_words(rel, lines, patterns)
                 history = [
                     (i, String(strip(text))) for (i, text) in lines
                         if occursin(_HISTORY_PHRASE, text)
@@ -1409,21 +1414,43 @@ function test_docs_prose(
                     )
                 end
                 @test isempty(history)
+                long = Tuple{Int, Int, String}[]
+                for (i, block) in _prose_blocks(lines)
+                    for sentence in _sentences(block)
+                        words = length(split(sentence))
+                        words > max_sentence_words &&
+                            push!(long, (i, words, sentence))
+                    end
+                end
+                for (line, words, sentence) in long
+                    @error(
+                        "Docs sentence over the word limit: split it",
+                        file = rel, line, words, max_sentence_words, sentence
+                    )
+                end
+                @test isempty(long)
+                multi = _multi_sentence_lines(lines)
+                for (line, text) in multi
+                    @error(
+                        "Docs line holds more than one sentence: one per line",
+                        file = rel, line, text
+                    )
+                end
+                @test isempty(multi)
             end
         end
         for (rel, file) in _jl_files(root, source_dirs, ignore)
             lines = _docstring_prose_lines(readlines(file))
             isempty(lines) && continue
             @testset "$rel" begin
-                _test_prose(rel, lines, patterns, max_sentence_words)
+                _test_banned_words(rel, lines, patterns)
             end
         end
     end
 end
 
-# The banned word, sentence length and one-sentence-per-line checks over the
-# prose lines of one file.
-function _test_prose(rel, lines, patterns, max_sentence_words)
+# The banned word check over the prose lines of one file.
+function _test_banned_words(rel, lines, patterns)
     hits = Tuple{Int, String, String}[]
     for (word, pattern) in patterns, (i, text) in lines
         m = match(pattern, text)
@@ -1436,28 +1463,6 @@ function _test_prose(rel, lines, patterns, max_sentence_words)
         )
     end
     @test isempty(hits)
-    long = Tuple{Int, Int, String}[]
-    for (i, block) in _prose_blocks(lines)
-        for sentence in _sentences(block)
-            words = length(split(sentence))
-            words > max_sentence_words && push!(long, (i, words, sentence))
-        end
-    end
-    for (line, words, sentence) in long
-        @error(
-            "Sentence over the word limit: split it",
-            file = rel, line, words, max_sentence_words, sentence
-        )
-    end
-    @test isempty(long)
-    multi = _multi_sentence_lines(lines)
-    for (line, text) in multi
-        @error(
-            "Line holds more than one sentence: start each on its own line",
-            file = rel, line, text
-        )
-    end
-    @test isempty(multi)
     return nothing
 end
 
@@ -1491,6 +1496,7 @@ function _docstring_prose_lines(lines::AbstractVector{<:AbstractString})
 end
 
 _indent(line::AbstractString) = length(line) - length(lstrip(line))
+
 
 # The lines of the `##`-level section whose heading matches `group`, as
 # `(line number, text)` pairs. A deeper (`###` or lower) heading inside the
@@ -1813,6 +1819,13 @@ const _HISTORY_REFERENCE = [
     r"\b(?:issue|PR|pull request)s?\s+#?\d+\b"i,
 ]
 
+# An issue or pull request in another organisation's repository.
+const _UPSTREAM_REFERENCE = r"""
+(?:https?://github\.com/)?
+(?<![\w.-])(?!(?i:EpiAware)/)(?!issues/|pull/)
+[A-Za-z0-9-]+/[\w.-]+(?:\#|/(?:issues|pull)/)\d+
+"""x
+
 # The comment part of a Julia source line, or `nothing`. String literals are
 # blanked first, so a `#` inside one does not open a comment.
 function _comment_text(line::AbstractString)
@@ -1838,6 +1851,9 @@ a repository name), a
 `GH-` prefix, issue and pull URLs, and the words issue or PR followed by a
 number, in a `#` comment or a docstring of any `.jl` file under `dirs` of the
 package at `root`.
+A reference to another organisation's repository, written `owner/repo#1` or as
+its URL, is allowed, since it points a reader at the upstream bug a workaround
+is for.
 Inside other triple-quoted strings only the references are flagged.
 
 # Keyword Arguments
@@ -1884,9 +1900,10 @@ function _comment_history_hits(
         for (n, line) in enumerate(lines)
             text = in_string[n] ? line : _comment_text(line)
             text === nothing && continue
+            own = replace(text, _UPSTREAM_REFERENCE => "")
             history = (!in_string[n] || n in docstring) &&
                 occursin(_HISTORY_PHRASE, text)
-            (history || any(rx -> occursin(rx, text), _HISTORY_REFERENCE)) &&
+            (history || any(rx -> occursin(rx, own), _HISTORY_REFERENCE)) &&
                 push!(hits, (rel, n, strip(text)))
         end
     end

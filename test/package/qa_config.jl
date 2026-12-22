@@ -52,14 +52,14 @@ const QA_CONFIG = (
     readme = (; path = joinpath(@__DIR__, "..", "..")),
 
     # Documentation prose check (`test_docs_prose`). The AD docs use "harness"
-    # as the name of the shared test harness, so it is allowed here. The two
-    # ignored pages describe how an adopter's older files behave, and the
-    # kit's own docstrings are not held to the prose rules.
+    # as the name of the shared test harness, so it is allowed here. The three
+    # ignored pages describe how an adopter's older files behave.
     docs = (;
         banned = filter(
             !=("harness"), EpiAwarePackageTools.BANNED_README_WORDS
         ),
         ignore = [
+            "docs/src/how-to/ad-tooling.md",
             "docs/src/how-to/benchmarking.md",
             "docs/src/explanation/infrastructure.md",
         ],
