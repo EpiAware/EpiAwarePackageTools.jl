@@ -307,7 +307,7 @@ function measure_backends()
             time_us = time * 1.0e6
             bytes_kb = bytes / 1024
             (isfinite(time_us) && isfinite(bytes_kb)) || continue
-            push!(rows, (entry.name, scenario, time_us, bytes_kb))
+            push!(rows, (; backend = entry.name, scenario, time_us, bytes_kb))
         end
     end
     isempty(live_failures) || error(
