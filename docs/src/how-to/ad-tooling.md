@@ -96,7 +96,7 @@ Pass `check_reference = false` to `test_working_backend` to turn the check off.
 
 ### Gradient tolerance
 
-By default a gradient must match its reference to `rtol = 1e-6` and `atol = 1e-6` ([`DEFAULT_GRADIENT_RTOL`](@ref), [`DEFAULT_GRADIENT_ATOL`](@ref)).
+By default a gradient must match its reference to `rtol = 1e-6` and `atol = 1e-6` (`DEFAULT_GRADIENT_RTOL`, `DEFAULT_GRADIENT_ATOL`).
 To change this, define the optional `gradient_tolerance()` accessor.
 It returns `(; rtol, atol)` for every backend, or a `Dict` from backend name to one.
 
@@ -114,7 +114,7 @@ It checks that each package extension whose trigger packages are all in the `tes
 Julia only logs a warning when an extension fails to load, and the package then falls back to its generic path, which the gradient tests can pass.
 A failure names the extension and the error from loading it.
 An extension whose triggers are not in that environment is not checked, and no test, skipped or otherwise, is recorded for it.
-[`test_extensions_load`](@ref) is the function behind it.
+`test_extensions_load` is the function behind it.
 
 ## Running AD tests locally
 

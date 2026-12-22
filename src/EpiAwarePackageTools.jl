@@ -59,12 +59,12 @@ The AD harness + AD CI are opt-in: `scaffold`/`scaffold_generate`/`update` take 
 tooling/non-numerical package passes `ad = false` to scaffold none of the AD
 infrastructure. The kit manages its own repo with `ad = false`.
 
-A [`Benchmarks`](@ref EpiAwarePackageTools.Benchmarks) submodule supplies the
+A `Benchmarks` submodule supplies the
 generic benchmark-reporting harness: turning AirspeedVelocity or BenchmarkTools
 result data into a legible Markdown PR comment. A package keeps its own
 benchmark definitions and calls into this module to run and report them.
 
-A [`DocsBuild`](@ref EpiAwarePackageTools.DocsBuild) submodule supplies the
+A `DocsBuild` submodule supplies the
 generic documentation-build machinery: [`build_docs`](@ref) runs the standard
 Documenter + DocumenterVitepress build (README→index, release notes, benchmark
 page, API split, Literate tutorials) for a package module, so the managed

@@ -16,9 +16,9 @@ Generic documentation-build machinery shared across EpiAware packages.
 [`build_docs`](@ref) runs the whole standard build for a package module; the
 managed `docs/make.jl` is a thin caller that forwards the package-owned
 `pages.jl` + `docs_config.jl` values. The individual steps
-([`build_index`](@ref), [`build_release_notes`](@ref),
-[`build_benchmark_page`](@ref), [`build_api_pages`](@ref),
-[`build_llms_txt`](@ref)) are public so they
+([`build_index`](@ref), `build_release_notes`,
+[`build_benchmark_page`](@ref), `build_api_pages`,
+`build_llms_txt`) are public so they
 can be unit-tested and reused in isolation.
 """
 module DocsBuild
@@ -1286,7 +1286,7 @@ function _label_empty_leading_header(
 end
 
 # Reshape the raw `table.md` into grouped, capped, date-labelled per-suite
-# tables (see [`_embed_benchmark_history`](@ref)). Falls back to splicing the
+# tables (see `_embed_benchmark_history`). Falls back to splicing the
 # table verbatim if it cannot be parsed, so a format change never blanks the
 # page — sanitising the header first so the fallback cannot emit an empty
 # anchor.
@@ -1667,7 +1667,7 @@ Generate `dest` (the performance-over-time docs page).
 
 The page is a presentation of results, not a how-to: a one-line managed
 intro, then the timeline published to the repo's `benchmarks` branch (see
-[`_embed_benchmark_history`](@ref)) as a `## Summary` across the package
+`_embed_benchmark_history`) as a `## Summary` across the package
 followed by one `##` section per benchmark suite. The package-owned
 `prose_file` is spliced verbatim (minus any leading HTML comment, which is
 stripped so the seed's authoring guidance never renders) at the *foot* of the
@@ -3553,7 +3553,7 @@ the package-owned config. Generates the home page, release notes, benchmark
 page and API pages, processes the Literate tutorials, then renders with
 `DocumenterVitepress` and (when `deploy`) deploys. The release-notes page is
 fetched from `repo`'s GitHub releases at build time and degrades to a link
-when they cannot be read (see [`build_release_notes`](@ref)).
+when they cannot be read (see `build_release_notes`).
 
 Tutorials may sit in sub-folders of `tutorials_subdir`. Every
 tutorial list names a tutorial by its path relative to that folder (e.g.
@@ -3599,11 +3599,11 @@ rather than measuring every (backend, scenario) pair again during the build. It
 is a results file or a directory of them; a relative path resolves against
 `docs/`, and the `AD_BENCHMARK_RESULTS` environment variable overrides it so CI
 can name a checkout without the package editing its config. See
-[`ad_benchmark_results_path`](@ref) and [`load_ad_benchmarks`](@ref).
+`ad_benchmark_results_path` and `load_ad_benchmarks`.
 
 It defaults to `nothing`, which falls back to the results the package's
 benchmark run deploys to its `benchmarks` branch (see
-[`published_ad_benchmark_results`](@ref)), and leaves the page measuring live
+`published_ad_benchmark_results`), and leaves the page measuring live
 only where that branch carries no gradient numbers. `ad_benchmark_tier` names
 the benchmark tier read from that branch, such as an extra tier the history
 workflow times on its schedule. It defaults to the tier every push times.
@@ -3616,7 +3616,7 @@ Documenter without the final npm pass; both are used by tests and fast local
 builds. On the benchmark page, `history_suites` (when non-empty) restricts the
 summary and detail to the named headline suites, `history_commits` caps both
 to that many most-recent revisions, and `history_regression_threshold` sets
-the regression-flag cutoff (see [`_embed_benchmark_history`](@ref)).
+the regression-flag cutoff (see `_embed_benchmark_history`).
 
 Each extension's trigger packages (the `[extensions]` weakdeps) that the
 docs environment can load are loaded before the build, and the extension
@@ -3631,14 +3631,14 @@ reach. Documenter drives its missing-docstring completeness check off the same
 list, with no way to scope one without the other, so widening the resolution
 set disables the check — a package is never held responsible for a
 dependency's docstring hygiene, and `mod`'s own completeness is guaranteed by
-[`build_api_pages`](@ref) rendering every docstring it owns.
+`build_api_pages` rendering every docstring it owns.
 
 Each owning module also needs a source remote, which Documenter cannot derive
-for a dependency installed from a git URL. [`api_remotes`](@ref)
+for a dependency installed from a git URL. `api_remotes`
 derives one from the recorded git source URL; `extra_remotes` supplies the
 rest, e.g. `Dict(SomeDep => "EpiAware/SomeDep.jl")`.
 
-When `llms_txt=true` (the default), [`build_llms_txt`](@ref) writes a
+When `llms_txt=true` (the default), `build_llms_txt` writes a
 progressive-disclosure `llms.txt` index and cleaned per-page `.md` files into
 each built output directory (each versioned base in `docs/build/bases.txt`, or
 `docs/build/` when `build_vitepress=false`) without modifying `docs/src/`.

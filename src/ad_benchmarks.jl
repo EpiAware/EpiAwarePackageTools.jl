@@ -25,7 +25,7 @@ const ADBenchmarkRow = @NamedTuple{
 AD gradient measurements read from a published benchmark results file, plus
 what was not in it.
 
-Built by [`load_ad_benchmarks`](@ref); described for the reader by
+Built by `load_ad_benchmarks`; described for the reader by
 [`ad_benchmark_note`](@ref).
 
 # Fields
@@ -125,7 +125,7 @@ Read the AD gradient measurements published by the package's benchmark run.
 of them, in which case a `latest.json` wins and otherwise the most recently
 written file does. `group` is the benchmark group the gradient benchmarks live
 under, the same convention
-[`EpiAwarePackageTools.Benchmarks.compare_comment`](@ref) folds into its AD
+`EpiAwarePackageTools.Benchmarks.compare_comment` folds into its AD
 matrix, so one suite definition feeds both the pull request comment and this
 page.
 
@@ -406,8 +406,8 @@ picks an extra tier's file (see [`history_results_path`](@ref)). Nothing here
 is required to succeed: no branch, no network and no such file all give
 `nothing`.
 
-The file is the AirspeedVelocity format [`load_ad_benchmarks`](@ref) reads.
-Unlike [`published_ad_benchmark_results`](@ref), it is returned whatever it
+The file is the AirspeedVelocity format `load_ad_benchmarks` reads.
+Unlike `published_ad_benchmark_results`, it is returned whatever it
 measured, gradients or not.
 
 # Examples

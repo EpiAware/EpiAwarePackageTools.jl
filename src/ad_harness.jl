@@ -67,7 +67,7 @@ passes also fails, so a fixed gap cannot stay on the list.
   - `gradient_tolerance(reg)` (optional) returning the `(; rtol, atol)` a
     gradient must meet against its reference, either one for every backend
     or a `Dict` from backend name to one. A missing backend or field takes
-    [`DEFAULT_GRADIENT_RTOL`](@ref) and [`DEFAULT_GRADIENT_ATOL`](@ref).
+    `DEFAULT_GRADIENT_RTOL` and `DEFAULT_GRADIENT_ATOL`.
     Loosen it only for a backend that needs it, with a comment saying why.
 
 A package may implement these as plain functions taking the registry, or (the
@@ -503,7 +503,7 @@ skip set, then runs the broken scenarios through [`check_broken`] so they record
 as `@test_broken`.
 
 `rtol` and `atol` default to the registry's `gradient_tolerance()`, then to
-[`DEFAULT_GRADIENT_RTOL`](@ref) and [`DEFAULT_GRADIENT_ATOL`](@ref) (see
+`DEFAULT_GRADIENT_RTOL` and `DEFAULT_GRADIENT_ATOL` (see
 [`ADRegistry`](@ref)). The comparison is `isapprox` on the whole gradient
 vector, so the tolerance bounds the error relative to the gradient's norm,
 not each coordinate. Keep it tight: one large coordinate can hide a wrong
