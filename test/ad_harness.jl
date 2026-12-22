@@ -831,6 +831,7 @@ end
 
         code, log = run_script("right")
         @test code == 0
+        @test occursin("test items in test/ad not run", log)
         @test occursin("done: 1 PASS, 0 MISMATCH, 0 ERROR, 0 SKIPPED", log)
         for (name, count) in (
                 "wrong" => "1 MISMATCH, 0 ERROR",

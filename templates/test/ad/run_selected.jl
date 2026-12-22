@@ -9,6 +9,8 @@
 #       --scenario AR
 #
 # Exits with code 1 when a pair is a mismatch or an error, or when none ran.
+# It runs the registry's scenarios only, not the other test items in
+# `test/ad`: use `runtests.jl` for everything.
 #
 # `--backend` and `--scenario` are repeatable case-insensitive substring
 # filters; omit one to select everything.
@@ -39,6 +41,7 @@ function main()
     results = EpiAwarePackageTools.run_selected(
         ADFixtures; backends = backend_filters, scenarios = scenario_filters
     )
+    println("test items in test/ad not run; use runtests.jl for everything")
     failed = any(r -> r.status in (:mismatch, :error), results)
     # A run of nothing, such as an empty shard, is not a pass.
     ran_none = all(r -> r.status == :skipped, results)
