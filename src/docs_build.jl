@@ -256,6 +256,11 @@ function _is_fence_delimiter(line::AbstractString)
         startswith(line, "~~~")
 end
 
+# Whether `line` opens a fence that can hold pasted output.
+function _is_output_fence(line::AbstractString)
+    return occursin(r"^(```+|~~~+)\s*(text|output)?\s*$", line)
+end
+
 # Whether `line` is an indented (4-space) CommonMark code block line. A
 # per-line property, not a toggled span, so callers need no carried state.
 function _is_indented_code_line(line::AbstractString)
@@ -385,6 +390,10 @@ entry for the package. A ```` ```julia-repl ```` fence is never run. Each `from 
 listed in `strip_sections` is dropped together with its body, up to the next
 heading of the same or a higher level; the managed build hardcodes no such
 section.
+
+An untagged, `text` or `output` fence with only blank lines between it and a
+block that runs is that block's pasted output, so it is dropped: the page shows
+the real output.
 """
 function build_index(;
         readme::AbstractString, dest::AbstractString,
@@ -402,6 +411,11 @@ function build_index(;
     strip_level = 0
     in_fence = false
     in_comment = false
+    # Whether the open fence runs, whether only blank lines have followed one
+    # that did, and whether its pasted output is being dropped.
+    running = false
+    after_run = false
+    dropping = false
     text = _without_logo_picture(read(readme, String))
     lines = collect(eachline(IOBuffer(text)))
     env_fences = execute ? _environment_fences(lines) : Set{Int}()
@@ -414,6 +428,17 @@ function build_index(;
             continue
         end
         in_badges && continue
+        if dropping
+            dropping = !_is_fence_delimiter(line)
+            continue
+        end
+        if after_run && !isempty(strip(line))
+            after_run = false
+            if _is_output_fence(line)
+                dropping = true
+                continue
+            end
+        end
         if in_comment
             # Comment state wins over fence state: a fence delimiter falling
             # inside a still-open comment does not toggle `in_fence`.
@@ -441,7 +466,12 @@ function build_index(;
         was_in_fence = in_fence
         _is_fence_delimiter(line) && (in_fence = !in_fence)
         in_indented_code = !was_in_fence && _is_indented_code_line(line)
-        if execute && _is_julia_fence(line) && !(number in env_fences)
+        if was_in_fence && !in_fence
+            after_run, running = running, false
+        end
+        if execute && !was_in_fence && _is_julia_fence(line) &&
+                !(number in env_fences)
+            running = true
             println(buf, "```@example readme")
         elseif occursin("docs/src/assets/logo.svg", line)
             println(

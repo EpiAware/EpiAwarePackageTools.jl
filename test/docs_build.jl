@@ -79,6 +79,58 @@
         @test occursin("| 1 | 2 |", out)
     end
 
+    @testset "build_index: pasted output after a run block is dropped" begin
+        mktempdir() do dir
+            readme = joinpath(dir, "README.md")
+            dest = joinpath(dir, "index.md")
+            write(
+                readme, """
+                ```julia
+                1 + 1
+                ```
+
+                ```
+                pasted untagged
+                ```
+
+                ```julia
+                2 + 2
+                ```
+                ```text
+                pasted text
+                ```
+
+                ```julia
+                using Pkg
+                Pkg.add("Example")
+                ```
+
+                ```
+                kept after code that did not run
+                ```
+
+                The layout:
+
+                ```
+                kept listing
+                ```
+                """
+            )
+            DB.build_index(; readme = readme, dest = dest, repo = "Org/Pkg.jl")
+            page = read(dest, String)
+            @test !occursin("pasted", page)
+            @test occursin("kept after code that did not run", page)
+            @test occursin("kept listing", page)
+            @test count("```@example readme", page) == 2
+
+            DB.build_index(;
+                readme = readme, dest = dest, repo = "Org/Pkg.jl",
+                execute = false
+            )
+            @test occursin("pasted untagged", read(dest, String))
+        end
+    end
+
     @testset "build_index: named-section stripping" begin
         dir = mktempdir()
         readme = joinpath(dir, "README.md")
