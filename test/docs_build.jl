@@ -1402,6 +1402,43 @@
         end
     end
 
+    @testset "_write_tutorial_stubs keeps the source's section headings" begin
+        mktempdir() do dir
+            tdir = mkpath(joinpath(dir, "tutorials"))
+            write(
+                joinpath(tdir, "a.jl"),
+                """
+                # # [A](@id a)
+
+                ## a code comment, not a heading
+                x = 1
+
+                # ## Fitting the model
+
+                md\"\"\"
+                ### [Choosing](@id choosing)
+
+                ```
+                ## inside a fence
+                ```
+                \"\"\"
+
+                # ## [Retitled below](@id kept)
+                """
+            )
+            stub = "# [A](@id a)\n\n## [Kept](@id kept)"
+            DB._write_tutorial_stubs(tdir, ["a.md" => stub])
+            out = read(joinpath(tdir, "a.md"), String)
+            @test occursin("\n## Fitting the model\n", out)
+            @test occursin("\n### [Choosing](@id choosing)\n", out)
+            @test count("(@id a)", out) == 1
+            @test count("(@id kept)", out) == 1
+            @test !occursin("code comment", out)
+            @test !occursin("inside a fence", out)
+            @test !occursin("x = 1", out)
+        end
+    end
+
     @testset "_render_tutorials: skip_notebooks stubs only heavy" begin
         # Calls the exact `build_docs` tutorial step (`_render_tutorials`)
         # directly, rather than the full makedocs pipeline: under
