@@ -1991,6 +1991,17 @@ end # @testitem "QA helpers"
         @test failures(
             () -> test_comment_history(dir; ignore = ["src/bad.jl"])
         ) == 0
+        # A history phrase counts in a comment and a docstring, and in a test
+        # file, but not in another string.
+        write(
+            joinpath(dir, "src", "bad.jl"),
+            "@doc \"\"\"\nKept as before.\n\"\"\"\nf() = 1\n" *
+                "s = \"\"\"\nas before\n\"\"\"\n"
+        )
+        mkpath(joinpath(dir, "test"))
+        write(joinpath(dir, "test", "t.jl"), "# formerly g\n")
+        @test [(f, n) for (f, n, _) in _comment_history_hits(dir)] ==
+            [("src/bad.jl", 2), ("test/t.jl", 1)]
     end
 end
 
@@ -2239,6 +2250,19 @@ end
             "# A short tutorial.\n\nx = 1 # a robust value. Yes.\n"
         )
         test_docs_prose(dir)
+
+        # A docstring is held to the same rules, and a page to no history.
+        mkpath(joinpath(dir, "src"))
+        write(
+            joinpath(dir, "src", "f.jl"),
+            "@doc \"\"\"\nIt runs. It is small.\n\"\"\"\nf() = 1\n"
+        )
+        @test check_flags(() -> test_docs_prose(dir))
+        test_docs_prose(dir; source_dirs = ())
+        test_docs_prose(dir; ignore = ["src/f.jl"])
+        rm(joinpath(dir, "src", "f.jl"))
+        write(joinpath(src, "bad.md"), "# Page\n\nIt runs as before.\n")
+        @test check_flags(() -> test_docs_prose(dir))
 
         # A banned word or a second sentence on a line in a page fails.
         write(joinpath(src, "bad.md"), "# Page\n\nWelcome to the page.\n")
@@ -2648,5 +2672,49 @@ end
                 "what a reader needs to load to get it.\n"
         )
         @test check_flags(() -> test_docs_prose(dir))
+    end
+end
+
+@testitem "test_docs_prose reads docstrings" begin
+    using EpiAwarePackageTools
+    K = EpiAwarePackageTools
+
+    lines = split(
+        """
+        @doc raw\"\"\"
+            f(x)
+
+        One sentence. Two sentences.
+        \"\"\"
+        f(x) = x
+        text = \"\"\"
+        Not a docstring. Never read.
+        \"\"\"
+          @doc \"\"\"
+          Indented, so dedented.
+          \"\"\"
+        """, '\n'
+    )
+    prose = K._docstring_prose_lines(lines)
+    @test [(i, t) for (i, t) in prose if !isempty(strip(t))] ==
+        [(4, "One sentence. Two sentences."), (11, "Indented, so dedented.")]
+end
+
+@testitem "history phrases are flagged and ordinary words are not" begin
+    using EpiAwarePackageTools: _HISTORY_PHRASE
+
+    for text in (
+            "kept as before", "Formerly exported.", "which used to return",
+            "predates the constant", "These are open questions.",
+            "not built yet", "it previously threw",
+        )
+        @test occursin(_HISTORY_PHRASE, text)
+    end
+    for text in (
+            "previously infected people", "the counts so far",
+            "used to return the value", "a case that predates onset",
+            "Weights are not supported.",
+        )
+        @test !occursin(_HISTORY_PHRASE, text)
     end
 end

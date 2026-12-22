@@ -2443,11 +2443,11 @@ end
 #
 # A heavy tutorial named in `envs` resolves against the environment it names
 # instead of the shared `docs/` one, for a dependency that cannot co-resolve
-# with the rest of the docs environment. Every other tutorial is built exactly
-# as before, against `docs_dir`.
+# with the rest of the docs environment. Every other tutorial is built against
+# `docs_dir`.
 #
 # `workers` runs that subprocess step up to N tutorials at a time (default 1,
-# strictly one after another as before); see `_execute_heavy_tutorials`.
+# strictly one after another); see `_execute_heavy_tutorials`.
 function _process_tutorials(
         docs_dir, tutorials_dir, light, heavy;
         envs = Pair{String, String}[], workers::Integer = 1
@@ -3411,7 +3411,7 @@ end
 # Remove any `... => "extensions/<page>.md"` leaf whose source page is absent
 # under `src_dir`, and any nav group left empty by that removal. The extension
 # nav group and its pages are both package-owned, so a package that drops an
-# extension (or predates the kit seeding these pages) would otherwise build a
+# extension (or has no page for one) would otherwise build a
 # nav with a dangling link. Judged on the page rather than on the current
 # `[extensions]` table, so an authored page that outlives its extension is
 # kept: what the package committed wins.
@@ -3625,7 +3625,7 @@ absolute, is package-owned (the kit never writes it, as it never writes
 dependencies. It is instantiated before the tutorial runs; a missing,
 Literate-less or unresolvable environment fails the build rather than
 quietly stubbing the page. Every tutorial not named here is built against
-`docs/` exactly as before.
+`docs/`.
 
 `heavy_tutorial_workers` runs that many heavy tutorials concurrently, each
 still in its own subprocess. It defaults to `1`, one after another as

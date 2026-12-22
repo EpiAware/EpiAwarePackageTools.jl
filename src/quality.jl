@@ -976,12 +976,13 @@ term drops it from its own `banned` list rather than dropping the check.
 const BANNED_README_WORDS = [
     "comprehensive", "cornerstone", "crucial",
     "current approaches", "describe what this extension adds", "effortless",
-    "facilitate", "foster", "framework",
-    "full walkthrough", "harness", "in one place", "in various fields",
+    "facilitate", "first-class", "foster", "framework",
+    "full walkthrough", "genuinely", "harness", "in one place",
+    "in various fields",
     "landscape", "leverage", "multifaceted", "novel", "nuanced", "overarching",
     "pivotal", "plays a role", "practitioner", "ready to", "robust",
-    "seamless", "simply", "straight into", "streamline", "synergy",
-    "through one", "utilise", "utilize", "welcome to",
+    "seamless", "simply", "straight into", "streamline", "surest", "synergy",
+    "through one", "under the hood", "utilise", "utilize", "welcome to",
 ]
 
 # Entries the stem rule below gets wrong, as the body of their own regex.
@@ -994,6 +995,7 @@ const _BANNED_WORD_PATTERNS = Dict(
     "plays a role" => "play(?:s|ed|ing)?\\s+a\\s+role",
     "ready to" => "ready\\s+to",
     "straight into" => "straight\\s+into",
+    "under the hood" => "under\\s+the\\s+hood",
     "through one" => "through\\s+one",
     "welcome to" => "welcome\\s+to",
     "synergy" => "synerg(?:y|ies|i[sz]e[sd]?|i[sz]ing|istic(?:ally)?)",
@@ -1014,6 +1016,15 @@ function _banned_word_regex(word::AbstractString)
     end
     return Regex("\\b" * body * "\\b", "i")
 end
+
+# Phrases that describe how something came to be, or what it may become,
+# rather than what it does. Each is narrow enough not to reach ordinary use.
+const _HISTORY_PHRASE = r"""\b(?:
+    as\s+before | formerly | which\s+used\s+to | goes\s+once | built\s+so\s+far |
+    open\s+questions? | not\s+(?:yet\s+built|built\s+yet) |
+    previously\s+(?:threw|returned|took|used|errored|failed|ran) |
+    predat(?:es?|ing)\s+(?:this|these|the\s+(?:kit|current|constant|file|config))
+)\b"""ix
 
 # Markup scrubbed from one prose line: inline code spans, images, link targets
 # (the link text stays, the URL goes), inline HTML tags, and bare URLs. Each is
@@ -1347,11 +1358,14 @@ function test_docs_logo(root::AbstractString)
 end
 
 @doc raw"""
-    test_docs_prose(root; dirs = ("docs/src",), banned = BANNED_README_WORDS,
-        max_sentence_words = 40, ignore = String[])
+    test_docs_prose(root; dirs = ("docs/src",), source_dirs = ("src", "ext"),
+        banned = BANNED_README_WORDS, max_sentence_words = 40,
+        ignore = String[])
 
-Assert the documentation pages under `dirs` of the package at `root` read as
-plain prose: no banned word, no overlong sentence, one sentence per line.
+Assert the documentation pages under `dirs` and the docstrings under
+`source_dirs` of the package at `root` read as plain prose: no banned word, no
+overlong sentence, one sentence per line.
+A page also fails on a phrase that tells its history or its plans.
 
 The same rules as [`test_readme_prose`](@ref) apply to each Markdown page and
 to the `# ` comment lines of each Literate tutorial (a `.jl` file). Code
@@ -1359,7 +1373,8 @@ fences, tables, inline code, link URLs and bare URLs are not prose. Git-ignored
 files, such as the generated index and release notes, are skipped.
 
 # Keyword Arguments
-  - `dirs`: directories under `root` to scan.
+  - `dirs`: directories under `root` to scan for pages.
+  - `source_dirs`: directories under `root` whose `@doc` docstrings are read.
   - `banned`: the words and phrases to reject; default
     `BANNED_README_WORDS`.
   - `max_sentence_words`: the longest sentence accepted, in words.
@@ -1371,8 +1386,8 @@ test_docs_prose(pkgdir(MyPackage))
 """
 function test_docs_prose(
         root::AbstractString; dirs = ("docs/src",),
-        banned = BANNED_README_WORDS, max_sentence_words::Integer = 40,
-        ignore::AbstractVector = String[]
+        source_dirs = ("src", "ext"), banned = BANNED_README_WORDS,
+        max_sentence_words::Integer = 40, ignore::AbstractVector = String[]
     )
     return @testset "Docs prose: $(basename(abspath(root)))" begin
         patterns = [(word, _banned_word_regex(word)) for word in banned]
@@ -1382,45 +1397,100 @@ function test_docs_prose(
                 _without_front_matter(body)
             lines = _readme_prose_lines(body)
             @testset "$rel" begin
-                hits = Tuple{Int, String, String}[]
-                for (word, pattern) in patterns, (i, text) in lines
-                    m = match(pattern, text)
-                    m === nothing || push!(hits, (i, word, String(m.match)))
-                end
-                for (line, word, found) in hits
+                _test_prose(rel, lines, patterns, max_sentence_words)
+                history = [
+                    (i, String(strip(text))) for (i, text) in lines
+                        if occursin(_HISTORY_PHRASE, text)
+                ]
+                for (line, text) in history
                     @error(
-                        "Banned word in docs prose",
-                        file = rel, line, word, found
-                    )
-                end
-                @test isempty(hits)
-                long = Tuple{Int, Int, String}[]
-                for (i, block) in _prose_blocks(lines)
-                    for sentence in _sentences(block)
-                        words = length(split(sentence))
-                        words > max_sentence_words &&
-                            push!(long, (i, words, sentence))
-                    end
-                end
-                for (line, words, sentence) in long
-                    @error(
-                        "Docs sentence over the word limit",
-                        file = rel, line, words, max_sentence_words, sentence
-                    )
-                end
-                @test isempty(long)
-                multi = _multi_sentence_lines(lines)
-                for (line, text) in multi
-                    @error(
-                        "Docs line holds more than one sentence",
+                        "History in docs: say what the package does now",
                         file = rel, line, text
                     )
                 end
-                @test isempty(multi)
+                @test isempty(history)
+            end
+        end
+        for (rel, file) in _jl_files(root, source_dirs, ignore)
+            lines = _docstring_prose_lines(readlines(file))
+            isempty(lines) && continue
+            @testset "$rel" begin
+                _test_prose(rel, lines, patterns, max_sentence_words)
             end
         end
     end
 end
+
+# The banned word, sentence length and one-sentence-per-line checks over the
+# prose lines of one file.
+function _test_prose(rel, lines, patterns, max_sentence_words)
+    hits = Tuple{Int, String, String}[]
+    for (word, pattern) in patterns, (i, text) in lines
+        m = match(pattern, text)
+        m === nothing || push!(hits, (i, word, String(m.match)))
+    end
+    for (line, word, found) in hits
+        @error(
+            "Banned word in prose: say it plainly or cut it",
+            file = rel, line, word, found
+        )
+    end
+    @test isempty(hits)
+    long = Tuple{Int, Int, String}[]
+    for (i, block) in _prose_blocks(lines)
+        for sentence in _sentences(block)
+            words = length(split(sentence))
+            words > max_sentence_words && push!(long, (i, words, sentence))
+        end
+    end
+    for (line, words, sentence) in long
+        @error(
+            "Sentence over the word limit: split it",
+            file = rel, line, words, max_sentence_words, sentence
+        )
+    end
+    @test isempty(long)
+    multi = _multi_sentence_lines(lines)
+    for (line, text) in multi
+        @error(
+            "Line holds more than one sentence: start each on its own line",
+            file = rel, line, text
+        )
+    end
+    @test isempty(multi)
+    return nothing
+end
+
+# The prose lines of every `@doc` docstring in the lines of one `.jl` file, as
+# `(line number, text)` pairs. Each docstring is read as Markdown, dedented by
+# the indentation of its opening line.
+function _docstring_prose_lines(lines::AbstractVector{<:AbstractString})
+    prose = Tuple{Int, String}[]
+    n = 1
+    while n <= length(lines)
+        opener = match(r"^([ \t]*)@doc\b[^\"]*\"\"\"[ \t]*$", lines[n])
+        n += 1
+        opener === nothing && continue
+        indent = length(something(opener.captures[1], ""))
+        first_line = n
+        while n <= length(lines) && !occursin("\"\"\"", lines[n])
+            n += 1
+        end
+        body = join(
+            (
+                chop(l; head = min(indent, _indent(l)), tail = 0)
+                    for l in view(lines, first_line:(n - 1))
+            ), '\n'
+        )
+        for (i, text) in _readme_prose_lines(body)
+            push!(prose, (first_line + i - 1, text))
+        end
+        n += 1
+    end
+    return prose
+end
+
+_indent(line::AbstractString) = length(line) - length(lstrip(line))
 
 # The lines of the `##`-level section whose heading matches `group`, as
 # `(line number, text)` pairs. A deeper (`###` or lower) heading inside the
@@ -1754,16 +1824,21 @@ function _comment_text(line::AbstractString)
 end
 
 @doc raw"""
-    test_comment_history(root; dirs = ("src", "ext"), ignore = String[])
+    test_comment_history(root;
+        dirs = ("src", "ext", "test", "benchmark", "docs"), ignore = String[])
 
-Assert no source comment names an issue or pull request.
+Assert no source comment names an issue or pull request, or tells the history
+of the code.
 
 A comment says what is true now. The discussion that led to it is in the
 commit and the pull request, and a second copy in the source is the one that
-goes stale. This flags a hash and digits (bare or after a repository name), a
+goes stale.
+This flags phrases about history or plans, a hash and digits (bare or after
+a repository name), a
 `GH-` prefix, issue and pull URLs, and the words issue or PR followed by a
 number, in a `#` comment or a docstring of any `.jl` file under `dirs` of the
 package at `root`.
+Inside other triple-quoted strings only the references are flagged.
 
 # Keyword Arguments
   - `dirs`: directories under `root` to scan.
@@ -1774,33 +1849,44 @@ test_comment_history(pkgdir(MyPackage))
 ```
 """
 function test_comment_history(
-        root::AbstractString; dirs = ("src", "ext"),
+        root::AbstractString;
+        dirs = ("src", "ext", "test", "benchmark", "docs"),
         ignore::AbstractVector = String[]
     )
     return @testset "Comment history: $(basename(abspath(root)))" begin
         hits = _comment_history_hits(root; dirs, ignore)
         for (file, line, text) in hits
-            @error "Issue or pull request reference in a comment" file line text
+            @error(
+                "History in a comment or docstring: say what the code does " *
+                    "now, and leave the reference to the commit",
+                file, line, text
+            )
         end
         @test isempty(hits)
     end
 end
 
 # The `(file, line, text)` of every comment or docstring line under `dirs` that
-# names an issue or pull request. A line inside a triple-quoted string is read
-# whole, since a docstring is as much prose as a comment.
+# names an issue or pull request, or uses a history phrase. A line inside a
+# triple-quoted string is read whole, since a docstring is as much prose as a
+# comment, but only its references are flagged: a fixture or generated file
+# held in a string is not the package talking about itself.
 function _comment_history_hits(
-        root::AbstractString; dirs = ("src", "ext"),
+        root::AbstractString;
+        dirs = ("src", "ext", "test", "benchmark", "docs"),
         ignore::AbstractVector = String[]
     )
     hits = Tuple{String, Int, String}[]
     for (rel, file) in _jl_files(root, dirs, ignore)
         lines = readlines(file)
         in_string, _ = _triple_string_lines(lines)
+        docstring = Set(first.(_docstring_prose_lines(lines)))
         for (n, line) in enumerate(lines)
             text = in_string[n] ? line : _comment_text(line)
             text === nothing && continue
-            any(rx -> occursin(rx, text), _HISTORY_REFERENCE) &&
+            history = (!in_string[n] || n in docstring) &&
+                occursin(_HISTORY_PHRASE, text)
+            (history || any(rx -> occursin(rx, text), _HISTORY_REFERENCE)) &&
                 push!(hits, (rel, n, strip(text)))
         end
     end

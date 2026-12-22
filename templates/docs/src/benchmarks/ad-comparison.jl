@@ -541,7 +541,7 @@ Turing's [AD guidance](https://turinglang.org/docs/usage/automatic-differentiati
 ForwardDiff is the simplest fast default below that and needs no configuration.
 Above it, switch to a reverse-mode backend through the sampler's `adtype`.
 For example, use `sample(model, NUTS(; adtype = AutoMooncake()), 1000)`.
-The surest choice is to benchmark the backends on your own model.
+To choose with confidence, benchmark the backends on your own model.
 
 Where the registry enables Enzyme, the standard rows use plain `Enzyme.Forward` and `Enzyme.Reverse`, with no runtime activity.
 Runtime activity defers per-value activity decisions to runtime, which hides activity bugs that users on plain `AutoEnzyme` then hit.
@@ -564,7 +564,7 @@ It fails with ordinary Julia `MethodError`s that point at the offending call, wh
 julia --project=test/ad test/ad/run_selected.jl --backend enzyme --scenario AR
 ```
 
-A combination that is genuinely broken is declared in the `ADFixtures` registry.
+A broken combination is declared in the `ADFixtures` registry.
 Use `backend_broken_scenarios`, or `backend_skip_scenarios` when it cannot run at all.
 That excludes it here and marks it `@test_broken` in the gradient tests rather than leaving the suite red.
 

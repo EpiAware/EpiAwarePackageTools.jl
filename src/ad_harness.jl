@@ -252,7 +252,7 @@ and spreads a long registry item over every shard rather than putting it on
 one. An item the kit cannot read from the files is kept on every shard, so no
 item is dropped.
 
-Unset or `1/1` keeps every item, as before sharding.
+Unset or `1/1` keeps every item.
 
 The predicate takes TestItemRunner's `(; filename, name, tags)` item.
 """

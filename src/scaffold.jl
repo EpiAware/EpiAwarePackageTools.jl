@@ -4299,7 +4299,7 @@ function _prefix_nav(value, dir::AbstractString)
 end
 
 # A list-valued `docs_config.jl` constant as a `Vector{Any}`, empty when the
-# file is absent or predates the constant.
+# file is absent or does not define the constant.
 _docs_cfg_list(cfg, sym::Symbol) = collect(Any, _docs_cfg(cfg, sym, Any[]))
 
 # Whether a tutorial sub-group is the getting-started one, which the kit
@@ -6370,7 +6370,7 @@ driver, which assumes the package's `ADFixtures` registry satisfies the current
 whose `ADFixtures` predates that contract would `MethodError` on `category=`,
 so it must keep its own driver while it migrates. A comment containing
 `$(_AD_SETUP_OWNED_MARKER)` in the committed file tells `update()` to preserve
-it. An unmarked file is managed as before.
+it. An unmarked file is managed.
 """
 function _detect_ad_setup_owned(target_dir::AbstractString)
     f = _dest_path(target_dir, _AD_SETUP_DEST)
