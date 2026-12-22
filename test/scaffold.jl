@@ -10157,6 +10157,8 @@ end
         end
         @test err isa ErrorException
         @test occursin("Erroring (exit code 1)", err.msg)
+        # The worker's exception and scenario are in the error itself.
+        @test occursin("Erroring, on s2:\nERROR: a bug", err.msg)
         @test isempty(recorded(bug))
         @test Base.invokelatest(bug.crash_note) == ""
     end
@@ -10168,4 +10170,23 @@ end
     )
     @test occursin("ENV[\"EPIAWARE_ANNOTATIONS\"]", runner)
     @test occursin("print(read(annotations, String))", runner)
+
+    # A page that fails still has its annotations printed.
+    dir = mktempdir()
+    input = joinpath(dir, "page.jl")
+    write(
+        input, """
+        open(io -> println(io, "::warning::noted"),
+            ENV["EPIAWARE_ANNOTATIONS"], "a")
+        error("the page fails")
+        """
+    )
+    script = joinpath(root, "templates", "docs", "run_literate_tutorial.jl")
+    out, errs = IOBuffer(), IOBuffer()
+    cmd = `$(Base.julia_cmd()) --project=$(Base.active_project()) $script
+        $input $dir`
+    proc = run(pipeline(ignorestatus(cmd); stdout = out, stderr = errs))
+    @test !success(proc)
+    @test occursin("::warning::noted", String(take!(out)))
+    @test occursin("the page fails", String(take!(errs)))
 end
