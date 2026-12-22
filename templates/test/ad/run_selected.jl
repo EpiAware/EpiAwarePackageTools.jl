@@ -8,6 +8,8 @@
 #   julia --project=test/ad test/ad/run_selected.jl --backend enzyme \
 #       --scenario AR
 #
+# Exits with code 1 when a pair is a mismatch or an error, or when none ran.
+#
 # `--backend` and `--scenario` are repeatable case-insensitive substring
 # filters; omit one to select everything.
 
@@ -34,10 +36,13 @@ function main()
         i += 1
     end
 
-    EpiAwarePackageTools.run_selected(
+    results = EpiAwarePackageTools.run_selected(
         ADFixtures; backends = backend_filters, scenarios = scenario_filters
     )
-    return nothing
+    failed = any(r -> r.status in (:mismatch, :error), results)
+    # A run of nothing, such as an empty shard, is not a pass.
+    ran_none = all(r -> r.status == :skipped, results)
+    return failed || ran_none ? 1 : 0
 end
 
-main()
+exit(main())

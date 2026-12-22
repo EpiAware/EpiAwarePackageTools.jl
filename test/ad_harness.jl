@@ -773,3 +773,78 @@ end
         @test failures(() -> check("Enzyme reverse", reverse_mode, [bad])) == 0
     end
 end
+
+@testitem "the run_selected script fails on a bad or empty run" begin
+    template = joinpath(
+        dirname(@__DIR__), "templates", "test", "ad", "run_selected.jl"
+    )
+    mktempdir() do dir
+        script = joinpath(dir, "run_selected.jl")
+        write(
+            script,
+            replace(
+                read(template, String),
+                "{{AD_BACKEND_PACKAGES}}" => "ForwardDiff"
+            )
+        )
+        mkpath(joinpath(dir, "ADFixtures", "src"))
+        write(
+            joinpath(dir, "ADFixtures", "Project.toml"),
+            "name = \"ADFixtures\"\n" *
+                "uuid = \"9d1b0a52-6f0e-4f39-9c5e-2f6b1a1f0c11\"\n"
+        )
+        write(
+            joinpath(dir, "ADFixtures", "src", "ADFixtures.jl"),
+            """
+            module ADFixtures
+            f_ok(θ) = sum(abs2, θ)
+            f_throws(θ) = sum(abs2, Float64.(θ))
+            scen(name, f, res1) = (;
+                name, f, x = [1.0, 2.0], contexts = (), res1,
+                prep_args = (; x = [0.0, 0.0], contexts = ()),
+            )
+            scenarios(; with_reference = true) = [
+                scen("right", f_ok, [2.0, 4.0]),
+                scen("wrong", f_ok, [0.0, 0.0]),
+                scen("throwing", f_throws, [2.0, 4.0]),
+                scen("skipped", f_ok, [2.0, 4.0]),
+            ]
+            backends() = [
+                (name = "ForwardDiff", backend = Main.AutoForwardDiff()),
+            ]
+            backend_skip_scenarios() =
+                Dict("ForwardDiff" => Set(["skipped"]))
+            end
+            """
+        )
+        sep = Sys.iswindows() ? ';' : ':'
+        path = join([Base.load_path(); dir], sep)
+        function run_script(scenario; shard = "1/1")
+            out = IOBuffer()
+            cmd = addenv(
+                `$(Base.julia_cmd()) --color=no $script --scenario $scenario`,
+                "JULIA_LOAD_PATH" => path, "AD_SHARD" => shard
+            )
+            proc = run(pipeline(ignorestatus(cmd); stdout = out, stderr = out))
+            return proc.exitcode, String(take!(out))
+        end
+
+        code, log = run_script("right")
+        @test code == 0
+        @test occursin("done: 1 PASS, 0 MISMATCH, 0 ERROR, 0 SKIPPED", log)
+        for (name, count) in (
+                "wrong" => "1 MISMATCH, 0 ERROR",
+                "throwing" => "0 MISMATCH, 1 ERROR",
+            )
+            code, log = run_script(name)
+            @test code == 1
+            summary = last(split(log, "done: "))
+            @test occursin(count, summary)
+            @test occursin(name, summary)
+        end
+        @test first(run_script("skipped")) == 1
+        code, log = run_script("right"; shard = "2/2")
+        @test code == 1
+        @test occursin("done: 0 PASS", log)
+    end
+end
