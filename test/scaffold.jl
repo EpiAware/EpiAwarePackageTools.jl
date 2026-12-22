@@ -10104,8 +10104,11 @@ end
         println(io, "row\ts1\t1.0e-6\t1024.0")
         println(io, "running\ts2")
         flush(io)
-        name == "Killed" && ccall(:raise, Cint, (Cint,), 9)
-        name == "Aborted" && ccall(:abort, Cvoid, ())
+        # Windows has no such signals, so it exits with the shell's codes.
+        name == "Killed" &&
+            (Sys.iswindows() ? exit(137) : ccall(:raise, Cint, (Cint,), 9))
+        name == "Aborted" &&
+            (Sys.iswindows() ? exit(134) : ccall(:abort, Cvoid, ()))
         name == "Erroring" && error("a bug")
         println(io, "row\ts2\t2.0e-6\t2048.0")
     end
