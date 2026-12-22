@@ -415,6 +415,26 @@
         @test occursin("<!-- not a comment -->", out)
     end
 
+    @testset "build_release_notes: an @ref in release text is not a link" begin
+        dir = mktempdir()
+        header = joinpath(dir, "header.jl")
+        write(header, _plain_header)
+        dest = joinpath(dir, "release-notes.md")
+        body = "- Fix [](@ref) links (#1)\n- [`f`](@ref Pkg.f) too\n" *
+            "- quoted `[](@ref)` stays\n\n```\n[](@ref)\n```\n"
+        DB.build_release_notes(;
+            repo = "Org/Pkg.jl", header_file = header, dest = dest,
+            releases = Any[
+                Dict{String, Any}("tag_name" => "v2.0.0", "body" => body),
+            ]
+        )
+        out = read(dest, String)
+        @test occursin("Fix [] (@ref) links", out)
+        @test occursin("[`f`] (@ref Pkg.f) too", out)
+        @test occursin("quoted `[](@ref)` stays", out)
+        @test occursin("```\n[](@ref)\n```", out)
+    end
+
     @testset "build_release_notes: an open fence cannot swallow the page" begin
         dir = mktempdir()
         header = joinpath(dir, "header.jl")
@@ -2465,6 +2485,32 @@ end
     @test !occursin("Pkg290.mean\r\n", pub)
 end
 
+@testitem "build_api_pages: a UnionAll signature stays qualified" begin
+    using Test
+    using EpiAwarePackageTools
+    using Statistics: Statistics, mean
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    # `AbstractVector{>:Missing}` printed and evaluated again gives a type
+    # that is equal to the recorded signature but not identical to it.
+    module PkgUnionAll
+    using Statistics: Statistics, mean
+    struct OwnType end
+    "PkgUnionAll's own docstring."
+    Statistics.mean(::OwnType, ::AbstractVector{>:Missing}) = 0.0
+    export OwnType, mean
+    end
+
+    lib = joinpath(mktempdir(), "lib")
+    @test_logs match_mode = :any min_level = Base.CoreLogging.Warn begin
+        DB.build_api_pages(PkgUnionAll, lib)
+    end
+    pub = read(joinpath(lib, "public.md"), String)
+    @test occursin("PkgUnionAll.mean(::", pub)
+    @test occursin(">:Missing", pub)
+    @test !occursin("PkgUnionAll.mean\n", pub)
+end
+
 @testitem "build_api_pages: an optional-arg method falls back, not crashes" begin
     using Test
     using EpiAwarePackageTools
@@ -2721,6 +2767,18 @@ end
         @test occursin("text: 'Benchmarks'", nav)
         @test occursin("link: '/benchmarks/ad-comparison'", nav)
         @test !occursin("over-time", nav)
+
+        # An unresolved `@ref` fails the build.
+        broken = "# [Guide](@id guide)\n\n[gone](@ref nowhere)"
+        @test_throws "cross_references" Base.invokelatest(
+            EpiAwarePackageTools.build_docs, mod;
+            repo = "Org/NavProbe.jl", authors = "Nobody",
+            pages = ["Guide" => "tutorials/guide.md"],
+            skip_notebooks = true, tutorials_subdir = "tutorials",
+            heavy_tutorials = ["guide.jl"],
+            tutorial_stubs = ["guide.md" => broken],
+            benchmark_page = false, build_vitepress = false, deploy = false
+        )
     finally
         filter!(!=(root), LOAD_PATH)
     end

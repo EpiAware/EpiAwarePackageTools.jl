@@ -553,6 +553,23 @@ function _release_date(release)
     return length(stamp) >= 10 ? String(first(stamp, 10)) : ""
 end
 
+# A `](@ref` in prose is a Documenter cross-reference, which release text
+# quoted from an issue title cannot resolve. A space after `]` leaves it as
+# text, both for Documenter and for VitePress. Code spans are left as written.
+const _REF_LINK = r"\]\((?=\s*@ref)"
+
+function _escape_refs(line::AbstractString)
+    out = IOBuffer()
+    pos = firstindex(line)
+    for m in eachmatch(_INLINE_CODE_SPAN, line)
+        before = line[pos:prevind(line, m.offset)]
+        print(out, replace(before, _REF_LINK => "] ("), m.match)
+        pos = m.offset + ncodeunits(m.match)
+    end
+    print(out, replace(line[pos:end], _REF_LINK => "] ("))
+    return String(take!(out))
+end
+
 # Rewrite a release body for inclusion under a `##` release heading. Headings
 # shift down two levels so nothing competes with the page title; a leading
 # heading matching TagBot's `## <Package> vX.Y.Z` title is dropped so it
@@ -577,7 +594,7 @@ function _normalise_release_body(body::AbstractString, tag::AbstractString)
     for line in split(text, '\n')
         if in_comment
             rest, in_comment = _strip_line_comments(line, true)
-            println(out, rest)
+            println(out, _escape_refs(rest))
             continue
         end
         m = match(r"^\s{0,3}(`{3,}|~{3,})", line)
@@ -602,6 +619,7 @@ function _normalise_release_body(body::AbstractString, tag::AbstractString)
             line,
             in_comment
         )
+        line = _escape_refs(line)
         h = match(r"^(#{1,6})\s+(.*?)\s*$", line)
         if h !== nothing
             level = length(something(h.captures[1]))
@@ -1846,9 +1864,11 @@ end
 # Documenter evaluates the signature expression in.
 #
 # The constructed string is round-tripped through `Meta.parse` +
-# `Base.Docs.signature` + `eval` in `mod` and checked for exact type equality
+# `Base.Docs.signature` + `eval` in `mod` and checked for type equality
 # before it is trusted: some signatures (a `where` clause, a `Vararg`, a
-# closed-over `TypeVar`) do not stringify back to the identical type. Building
+# closed-over `TypeVar`) do not stringify back to the same type. The check is
+# `==`, since a `UnionAll` such as `AbstractVector{>:Missing}` evaluates to an
+# equal but not identical type. Building
 # the string is inside the `try` too, because a method with an optional
 # positional argument is recorded as a `Union` of `Tuple`s, which has no
 # `.parameters` field. Returns `nothing` on any mismatch or error so the
@@ -1863,7 +1883,7 @@ function _qualified_docs_entry(mod::Module, name::Symbol, sig::Type)
             string(mod, ".", name, "(", args, ")")
         end
         sig_expr = Base.Docs.signature(Meta.parse(entry))
-        Core.eval(mod, sig_expr) === sig || return nothing
+        Core.eval(mod, sig_expr) == sig || return nothing
         return entry
     catch
         return nothing
@@ -3744,7 +3764,7 @@ function build_docs(
         linkcheck = !skip_notebooks,
         linkcheck_ignore = vcat(linkcheck_ignore, benchmark_linkcheck),
         warnonly = [
-            :docs_block, :missing_docs, :autodocs_block, :cross_references,
+            :docs_block, :missing_docs, :autodocs_block,
         ],
         checkdocs = checkdocs, remotes = remotes,
         modules = doc_modules, pages = pages, format = format,
