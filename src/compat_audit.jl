@@ -235,7 +235,7 @@ answer. Any object with `versions(name, uuid)` and
 
 The manifest must exist, so instantiate the project first.
 
-Returns a [`CompatAudit`](@ref). It prints as a readable report, and
+Returns a `CompatAudit`. It prints as a readable report, and
 `isempty` on it is `true` when there is nothing to report.
 
 # Example

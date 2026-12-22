@@ -1207,7 +1207,7 @@ A line holding more than one sentence also fails: write one sentence per line.
 
 # Keyword Arguments
   - `banned`: the words and phrases to reject; default
-    [`BANNED_README_WORDS`](@ref). Each is matched case-insensitively at a word
+    `BANNED_README_WORDS`. Each is matched case-insensitively at a word
     boundary with any suffix allowed.
   - `max_sentence_words`: the longest sentence accepted, in words.
 
@@ -1361,7 +1361,7 @@ files, such as the generated index and release notes, are skipped.
 # Keyword Arguments
   - `dirs`: directories under `root` to scan.
   - `banned`: the words and phrases to reject; default
-    [`BANNED_README_WORDS`](@ref).
+    `BANNED_README_WORDS`.
   - `max_sentence_words`: the longest sentence accepted, in words.
   - `ignore`: file paths, relative to `root`, to skip.
 

@@ -16,9 +16,9 @@ Generic documentation-build machinery shared across EpiAware packages.
 [`build_docs`](@ref) runs the whole standard build for a package module; the
 managed `docs/make.jl` is a thin caller that forwards the package-owned
 `pages.jl` + `docs_config.jl` values. The individual steps
-([`build_index`](@ref), [`build_release_notes`](@ref),
-[`build_benchmark_page`](@ref), [`build_api_pages`](@ref),
-[`build_llms_txt`](@ref)) are public so they
+([`build_index`](@ref), `build_release_notes`,
+[`build_benchmark_page`](@ref), `build_api_pages`,
+`build_llms_txt`) are public so they
 can be unit-tested and reused in isolation.
 """
 module DocsBuild
@@ -553,6 +553,23 @@ function _release_date(release)
     return length(stamp) >= 10 ? String(first(stamp, 10)) : ""
 end
 
+# A `](@ref` in prose is a Documenter cross-reference, which release text
+# quoted from an issue title cannot resolve. A space after `]` leaves it as
+# text, both for Documenter and for VitePress. Code spans are left as written.
+const _REF_LINK = r"\]\((?=\s*@ref)"
+
+function _escape_refs(line::AbstractString)
+    out = IOBuffer()
+    pos = firstindex(line)
+    for m in eachmatch(_INLINE_CODE_SPAN, line)
+        before = line[pos:prevind(line, m.offset)]
+        print(out, replace(before, _REF_LINK => "] ("), m.match)
+        pos = m.offset + ncodeunits(m.match)
+    end
+    print(out, replace(line[pos:end], _REF_LINK => "] ("))
+    return String(take!(out))
+end
+
 # Rewrite a release body for inclusion under a `##` release heading. Headings
 # shift down two levels so nothing competes with the page title; a leading
 # heading matching TagBot's `## <Package> vX.Y.Z` title is dropped so it
@@ -577,7 +594,7 @@ function _normalise_release_body(body::AbstractString, tag::AbstractString)
     for line in split(text, '\n')
         if in_comment
             rest, in_comment = _strip_line_comments(line, true)
-            println(out, rest)
+            println(out, _escape_refs(rest))
             continue
         end
         m = match(r"^\s{0,3}(`{3,}|~{3,})", line)
@@ -602,6 +619,7 @@ function _normalise_release_body(body::AbstractString, tag::AbstractString)
             line,
             in_comment
         )
+        line = _escape_refs(line)
         h = match(r"^(#{1,6})\s+(.*?)\s*$", line)
         if h !== nothing
             level = length(something(h.captures[1]))
@@ -1268,7 +1286,7 @@ function _label_empty_leading_header(
 end
 
 # Reshape the raw `table.md` into grouped, capped, date-labelled per-suite
-# tables (see [`_embed_benchmark_history`](@ref)). Falls back to splicing the
+# tables (see `_embed_benchmark_history`). Falls back to splicing the
 # table verbatim if it cannot be parsed, so a format change never blanks the
 # page — sanitising the header first so the fallback cannot emit an empty
 # anchor.
@@ -1649,7 +1667,7 @@ Generate `dest` (the performance-over-time docs page).
 
 The page is a presentation of results, not a how-to: a one-line managed
 intro, then the timeline published to the repo's `benchmarks` branch (see
-[`_embed_benchmark_history`](@ref)) as a `## Summary` across the package
+`_embed_benchmark_history`) as a `## Summary` across the package
 followed by one `##` section per benchmark suite. The package-owned
 `prose_file` is spliced verbatim (minus any leading HTML comment, which is
 stripped so the seed's authoring guidance never renders) at the *foot* of the
@@ -1846,9 +1864,11 @@ end
 # Documenter evaluates the signature expression in.
 #
 # The constructed string is round-tripped through `Meta.parse` +
-# `Base.Docs.signature` + `eval` in `mod` and checked for exact type equality
+# `Base.Docs.signature` + `eval` in `mod` and checked for type equality
 # before it is trusted: some signatures (a `where` clause, a `Vararg`, a
-# closed-over `TypeVar`) do not stringify back to the identical type. Building
+# closed-over `TypeVar`) do not stringify back to the same type. The check is
+# `==`, since a `UnionAll` such as `AbstractVector{>:Missing}` evaluates to an
+# equal but not identical type. Building
 # the string is inside the `try` too, because a method with an optional
 # positional argument is recorded as a `Union` of `Tuple`s, which has no
 # `.parameters` field. Returns `nothing` on any mismatch or error so the
@@ -1863,7 +1883,7 @@ function _qualified_docs_entry(mod::Module, name::Symbol, sig::Type)
             string(mod, ".", name, "(", args, ")")
         end
         sig_expr = Base.Docs.signature(Meta.parse(entry))
-        Core.eval(mod, sig_expr) === sig || return nothing
+        Core.eval(mod, sig_expr) == sig || return nothing
         return entry
     catch
         return nothing
@@ -3533,7 +3553,7 @@ the package-owned config. Generates the home page, release notes, benchmark
 page and API pages, processes the Literate tutorials, then renders with
 `DocumenterVitepress` and (when `deploy`) deploys. The release-notes page is
 fetched from `repo`'s GitHub releases at build time and degrades to a link
-when they cannot be read (see [`build_release_notes`](@ref)).
+when they cannot be read (see `build_release_notes`).
 
 Tutorials may sit in sub-folders of `tutorials_subdir`. Every
 tutorial list names a tutorial by its path relative to that folder (e.g.
@@ -3579,11 +3599,11 @@ rather than measuring every (backend, scenario) pair again during the build. It
 is a results file or a directory of them; a relative path resolves against
 `docs/`, and the `AD_BENCHMARK_RESULTS` environment variable overrides it so CI
 can name a checkout without the package editing its config. See
-[`ad_benchmark_results_path`](@ref) and [`load_ad_benchmarks`](@ref).
+`ad_benchmark_results_path` and `load_ad_benchmarks`.
 
 It defaults to `nothing`, which falls back to the results the package's
 benchmark run deploys to its `benchmarks` branch (see
-[`published_ad_benchmark_results`](@ref)), and leaves the page measuring live
+`published_ad_benchmark_results`), and leaves the page measuring live
 only where that branch carries no gradient numbers. `ad_benchmark_tier` names
 the benchmark tier read from that branch, such as an extra tier the history
 workflow times on its schedule. It defaults to the tier every push times.
@@ -3596,7 +3616,7 @@ Documenter without the final npm pass; both are used by tests and fast local
 builds. On the benchmark page, `history_suites` (when non-empty) restricts the
 summary and detail to the named headline suites, `history_commits` caps both
 to that many most-recent revisions, and `history_regression_threshold` sets
-the regression-flag cutoff (see [`_embed_benchmark_history`](@ref)).
+the regression-flag cutoff (see `_embed_benchmark_history`).
 
 Each extension's trigger packages (the `[extensions]` weakdeps) that the
 docs environment can load are loaded before the build, and the extension
@@ -3611,14 +3631,14 @@ reach. Documenter drives its missing-docstring completeness check off the same
 list, with no way to scope one without the other, so widening the resolution
 set disables the check — a package is never held responsible for a
 dependency's docstring hygiene, and `mod`'s own completeness is guaranteed by
-[`build_api_pages`](@ref) rendering every docstring it owns.
+`build_api_pages` rendering every docstring it owns.
 
 Each owning module also needs a source remote, which Documenter cannot derive
-for a dependency installed from a git URL. [`api_remotes`](@ref)
+for a dependency installed from a git URL. `api_remotes`
 derives one from the recorded git source URL; `extra_remotes` supplies the
 rest, e.g. `Dict(SomeDep => "EpiAware/SomeDep.jl")`.
 
-When `llms_txt=true` (the default), [`build_llms_txt`](@ref) writes a
+When `llms_txt=true` (the default), `build_llms_txt` writes a
 progressive-disclosure `llms.txt` index and cleaned per-page `.md` files into
 each built output directory (each versioned base in `docs/build/bases.txt`, or
 `docs/build/` when `build_vitepress=false`) without modifying `docs/src/`.
@@ -3744,7 +3764,7 @@ function build_docs(
         linkcheck = !skip_notebooks,
         linkcheck_ignore = vcat(linkcheck_ignore, benchmark_linkcheck),
         warnonly = [
-            :docs_block, :missing_docs, :autodocs_block, :cross_references,
+            :docs_block, :missing_docs, :autodocs_block,
         ],
         checkdocs = checkdocs, remotes = remotes,
         modules = doc_modules, pages = pages, format = format,
