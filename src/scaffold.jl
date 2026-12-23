@@ -4108,6 +4108,27 @@ function _read_docs_config(target_dir::AbstractString)
     return mod
 end
 
+# `_read_docs_config` reads a config that fails to load as absent, so a sync
+# would write its docs navigation without the pages the config registers.
+function _check_docs_config(target_dir::AbstractString)
+    cfg = _dest_path(target_dir, "docs/docs_config.jl")
+    isfile(cfg) || return nothing
+    try
+        mod = Module(:_EpiAwareDocsConfig)
+        Base.include_string(mod, read(cfg, String), cfg)
+    catch err
+        throw(
+            ArgumentError(
+                "docs/docs_config.jl failed to load, so nothing was " *
+                    "written. It is loaded on its own, without the package's " *
+                    "dependencies: remove any `using` or `import` of them. " *
+                    "The error was: " * sprint(showerror, err)
+            )
+        )
+    end
+    return nothing
+end
+
 # A module built by `include_string` inside the very call that reads it back
 # (as `_read_docs_config`/`_pages_group_labels` do) defines its bindings in a
 # world newer than the calling frame's, and Julia 1.12 world-age-guards a
@@ -6961,8 +6982,9 @@ function _apply(
         freshen_reusable_refs::Bool = false, ref_source = nothing
     )
     isdir(target_dir) || error("target_dir $target_dir does not exist")
-    # Read before anything is written, so a malformed opt-out file fails the
-    # run cleanly rather than after a partial sync.
+    # Read before anything is written, so a malformed opt-out or docs config
+    # fails the run cleanly rather than after a partial sync.
+    _check_docs_config(target_dir)
     ignore = _read_sync_warnings_ignore(target_dir)
     # The org-branding opt-in, read once so every branding surface (README
     # section, docs footer, logo asset) agrees. It must be the value the config
