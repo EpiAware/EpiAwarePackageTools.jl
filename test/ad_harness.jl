@@ -849,3 +849,66 @@ end
         @test occursin("done: 0 PASS", log)
     end
 end
+
+@testitem "AD harness flags a gradient that changes a constant input" begin
+    using Test
+    using EpiAwarePackageTools
+    using ADTypes: AutoForwardDiff
+    using DifferentiationInterface: DifferentiationInterface, Constant, Cache
+    import DifferentiationInterfaceTest as DIT
+    import ForwardDiff
+
+    # An objective that writes to its context, as a backend can.
+    writes(θ, c) = (c[2] += 1; sum(abs2, θ) * c[1])
+    keeps(θ, c) = sum(abs2, θ) * c[1]
+    θ = [1.0, 2.0]
+    scen(f, name, ctx) = DIT.Scenario{:gradient, :out}(
+        f, θ, ctx; res1 = 2 .* θ, name = name
+    )
+    reg = (
+        scenarios = (; with_reference = true) -> [
+            scen(keeps, "keeps", Constant([1.0, 0.0])),
+            scen(writes, "writes", Constant([1.0, 0.0])),
+            scen(writes, "writes a cache", Cache([1.0, 0.0])),
+        ],
+        backends = () -> [(name = "ForwardDiff", backend = AutoForwardDiff())],
+        backend_skip_scenarios = () -> Dict{String, Vector{String}}(),
+    )
+
+    results = run_selected(reg; verbose = false)
+    details = Dict(r.scenario => r.detail for r in results)
+    @test details["writes"] == "MISMATCH (changed an input)"
+    @test details["keeps"] == "PASS"
+    @test details["writes a cache"] != "MISMATCH (changed an input)"
+
+    intact(s) = last(
+        EpiAwarePackageTools._gradient(
+            DifferentiationInterface, s, AutoForwardDiff()
+        )
+    )
+    @test intact(scen(keeps, "keeps", Constant([1.0, 0.0])))
+    @test !intact(scen(writes, "writes", Constant([1.0, 0.0])))
+    @test intact(scen(writes, "cache", Cache([1.0, 0.0])))
+    # `NaN` in a constant compares by bytes.
+    @test intact(scen(keeps, "NaN", Constant([1.0, NaN])))
+    # The check records a failure, which is collected here rather than raised.
+    mutable struct Collect <: Test.AbstractTestSet
+        description::String
+        fails::Int
+    end
+    Collect(desc::String; kwargs...) = Collect(desc, 0)
+    Test.record(ts::Collect, res::Test.Fail) = (ts.fails += 1; res)
+    Test.record(ts::Collect, res) = res
+    Test.finish(ts::Collect) = ts
+    check(f) = EpiAwarePackageTools._check_inputs_intact(
+        "ForwardDiff", AutoForwardDiff(), [scen(f, "s", Constant([1.0, 0.0]))]
+    )
+    logged = (:error, r"changed the point or a constant")
+    @test_logs logged match_mode = :any begin
+        ts = @testset Collect "collect" begin
+            check(writes)
+        end
+        @test ts.fails == 1
+    end
+    @test_logs check(keeps)
+end

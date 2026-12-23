@@ -86,6 +86,7 @@ using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS, TYPEDEF,
     TYPEDFIELDS, TYPEDSIGNATURES
 import Dates
 import Random
+import Serialization
 import UUIDs
 # `Pkg.TOML` parses a target's Project.toml where a line scan will not do —
 # the `[extensions]` table's values are strings or arrays of strings (see

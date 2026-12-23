@@ -432,6 +432,54 @@ function _split_shard_scenarios(reg, name::AbstractString, all_scenarios)
     return filter(!is_broken, runnable), filter(is_broken, runnable)
 end
 
+# --- inputs left as they were ------------------------------------------------
+
+# The bytes of the point and the constant contexts, to compare after a gradient.
+# Caches are left out, as a backend is meant to write to them. Bytes rather than
+# `==`, which `missing` and structs holding arrays do not answer.
+function _input_bytes(x, contexts)
+    constants = [c.data for c in contexts if nameof(typeof(c)) === :Constant]
+    io = IOBuffer()
+    Serialization.serialize(io, (x, constants))
+    return take!(io)
+end
+
+# The gradient of scenario `s`, prepared as `DIT.test_differentiation` prepares
+# it, and whether it left the point and the constants as they were. It works on
+# copies, so a backend that writes to them does not spoil the next one.
+function _gradient(DI, s, backend)
+    prep_x, prep_ctx = _prep_args(s)
+    prep = Base.invokelatest(
+        DI.prepare_gradient, s.f, backend, prep_x, prep_ctx...
+    )
+    x, contexts = deepcopy((s.x, s.contexts))
+    before = _input_bytes(x, contexts)
+    g = Base.invokelatest(DI.gradient, s.f, prep, backend, x, contexts...)
+    return g, _input_bytes(x, contexts) == before
+end
+
+# A backend can write into a constant array, which `DIT` does not see as it
+# differentiates a copy of the scenario.
+function _check_inputs_intact(name::AbstractString, backend, scenarios)
+    DI = _require_pkg(
+        "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63",
+        "DifferentiationInterface"
+    )
+    changed = String[]
+    for s in scenarios
+        _, intact = _gradient(DI, s, backend)
+        intact || push!(changed, String(s.name))
+    end
+    isempty(changed) && return nothing
+    @error(
+        "A gradient changed the point or a constant context of these " *
+            "scenarios. Pass a buffer the backend may write to as a `Cache`.",
+        backend = name, scenarios = changed
+    )
+    @test isempty(changed)
+    return nothing
+end
+
 # --- objective return types --------------------------------------------------
 
 @doc raw"""
@@ -501,6 +549,8 @@ Looks up the backend named `name` in `reg`, runs
 scenarios not listed as globally or per-backend broken and not in the backend's
 skip set, then runs the broken scenarios through [`check_broken`] so they record
 as `@test_broken`.
+It then takes each working scenario's gradient once more and fails if the point
+or a constant context has changed.
 
 `rtol` and `atol` default to the registry's `gradient_tolerance()`, then to
 `DEFAULT_GRADIENT_RTOL` and `DEFAULT_GRADIENT_ATOL` (see
@@ -550,6 +600,7 @@ function test_working_backend(
         rtol = rtol,
         atol = atol
     )
+    _check_inputs_intact(name, backend, ok)
     check_broken(
         broken_scens, backend; rtol = rtol, atol = atol, strict = true,
         label = name
@@ -933,8 +984,8 @@ contexts; `zero(scen.x)` when it has none) and calls
 function is undefined at the zero vector fails here as it does in the package's
 own checks (see [`ADRegistry`](@ref)). The result is classified
 result `:pass` when the gradient is a finite vector matching `scen.res1`
-within tolerance, `:mismatch` when it is not, and `:error` on an
-exception.
+within tolerance, `:mismatch` when it is not or when the gradient changed the
+point or a constant context, and `:error` on an exception.
 
 Returns a `Vector{<:NamedTuple}` of `(scenario, backend, status, detail)`
 so a caller can assert on results directly; the padded PASS/MISMATCH/
@@ -994,24 +1045,14 @@ function run_selected(
                 continue
             end
             status, detail = try
-                # As `DIT.test_differentiation` does: prepare with the
-                # scenario's own `prep_args` (`x` and `contexts`) when it has
-                # them, which a DIT scenario defaults to `zero(x)` with zeroed
-                # contexts. A scenario without `prep_args` prepares at
-                # `zero(x)` with its contexts as given.
-                prep_x, prep_ctx = _prep_args(s)
-                prep = Base.invokelatest(
-                    DI.prepare_gradient, s.f, b.backend, prep_x, prep_ctx...
-                )
-                g = Base.invokelatest(
-                    DI.gradient, s.f, prep, b.backend, s.x, s.contexts...
-                )
+                g, intact = _gradient(DI, s, b.backend)
                 ref = s.res1
                 finite = all(isfinite, g)
                 b_rtol, b_atol = _gradient_tolerance(reg, b.name, rtol, atol)
                 ok = g isa AbstractVector && finite && ref !== nothing &&
                     isapprox(g, ref; rtol = b_rtol, atol = b_atol)
-                ok ? (:pass, "PASS") :
+                !intact ? (:mismatch, "MISMATCH (changed an input)") :
+                    ok ? (:pass, "PASS") :
                     (:mismatch, "MISMATCH (finite=$finite)")
             catch e
                 msg = replace(sprint(showerror, e), '\n' => ' ')
