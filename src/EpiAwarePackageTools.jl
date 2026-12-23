@@ -22,8 +22,7 @@ Two groups are provided.
     [`test_readme_bullets`](@ref) for the wording. The scaffolded quality
     testset runs all three by default, and a package switches one off with
     `placeholders = false`, `prose = false` or `bullets = false` in the
-    `readme` field of its `qa_config.jl`. [`test_docs_layout`](@ref) for the
-    documentation skeleton remains opt-in. [`test_docs_pages_in_sync`](@ref)
+    `readme` field of its `qa_config.jl`. [`test_docs_pages_in_sync`](@ref)
     checks the managed `docs/pages.jl` is current with `docs/docs_config.jl`
     and runs by default.
   - An AD-gradient harness ([`check_broken`](@ref),
@@ -126,7 +125,7 @@ export test_docstring_format, test_ext_ambiguities, test_doctest,
 export test_readme_sections
 export test_readme_placeholders, test_readme_prose, test_readme_bullets,
     test_docs_prose, test_docs_logo
-export test_docs_layout, test_docs_pages_in_sync
+export test_docs_pages_in_sync
 export test_comment_history, test_no_news_file
 export test_option_validation
 export scaffold, scaffold_generate, setup_checklist

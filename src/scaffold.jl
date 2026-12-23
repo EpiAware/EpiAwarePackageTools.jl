@@ -4742,7 +4742,7 @@ end
 # The value a `pages.jl` source binds `pages` to, evaluated in a throwaway
 # module, or `nothing` when it fails to evaluate or `pages` is not a vector.
 # `file` names the source in any error it raises. Shared by
-# `_pages_group_labels` and `test_docs_layout`.
+# `_pages_group_labels`.
 function _eval_pages(text::AbstractString, file::AbstractString = "pages.jl")
     mod = Module(:_EpiAwarePages)
     try
