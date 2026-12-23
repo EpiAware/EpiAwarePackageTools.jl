@@ -507,8 +507,8 @@ const RETIRED_PATHS = String[
 # so it names the file and the term instead, the same way the write-once docs
 # gaps above are reported.
 #
-# Two sources feed the scan. `RETIRED_PATHS` is free: a path the kit no longer
-# ships should not still be documented, so every future retirement gets a
+# Two sources feed the scan. `RETIRED_PATHS` is free: a path the kit does not
+# ship should not still be documented, so every future retirement gets a
 # prose check without anything being added here. `RETIRED_PROSE` covers what
 # retiring a path cannot express, namely a tool or concept the standard has
 # moved away from that was never a file in the package.
@@ -1470,7 +1470,7 @@ into a template:
     benchmark keeps in the results `benchmark-history.yaml` publishes, for
     every tier. A benchmark with more keeps that many order statistics, evenly
     spaced from its fastest sample to its slowest, so its minimum is exact and
-    its quartiles close, and the file size no longer grows with the samples
+    its quartiles close, and the file size does not grow with the samples
     taken. Default `0` (keep every sample), or the committed value.
   - `benchmark_regression_threshold` — an opt-in gate on the pull request
     comparison: a ratio above 1 (`1.2` means 20% slower) at or above which a
@@ -3384,7 +3384,7 @@ end
 # `docs/src/extensions/`. The nav block is rendered into `docs/pages.jl` on
 # every `scaffold`/`update` (`_apply_pages`), and
 # `DocsBuild._strip_extensions_nav` keeps the built site honest when a page
-# named there no longer exists.
+# named there does not exist.
 #
 # Detected from the target's Project.toml, not gated by a kwarg: an extension
 # is a fact about the package, unlike the benchmark and AD opt-ins.
@@ -4018,7 +4018,7 @@ end
 # `benchmarks/ad-comparison.md` at all, and ANY `benchmarks = true` adopter
 # (regardless of `ad`) who synced before the AD-comparison split still has the
 # flat `"Benchmarks" => "benchmarks.md"` entry, which now points at a path the
-# build no longer writes (the performance-history page moved to
+# build does not write (the performance-history page moved to
 # `benchmarks/over-time.md`). Either gap leaves a page that still builds but
 # does not appear in the docs sidebar, so `update` warns.
 function _benchmarks_nav_gap(
@@ -4331,7 +4331,7 @@ function _prefix_nav(value, dir::AbstractString)
 end
 
 # A list-valued `docs_config.jl` constant as a `Vector{Any}`, empty when the
-# file is absent or predates the constant.
+# file is absent or does not define it.
 _docs_cfg_list(cfg, sym::Symbol) = collect(Any, _docs_cfg(cfg, sym, Any[]))
 
 # Whether a tutorial sub-group is the getting-started one, which the kit
@@ -6408,7 +6408,7 @@ driver, which assumes the package's `ADFixtures` registry satisfies the current
 whose `ADFixtures` predates that contract would `MethodError` on `category=`,
 so it must keep its own driver while it migrates. A comment containing
 `$(_AD_SETUP_OWNED_MARKER)` in the committed file tells `update()` to preserve
-it. An unmarked file is managed as before.
+it. An unmarked file is managed.
 """
 function _detect_ad_setup_owned(target_dir::AbstractString)
     f = _dest_path(target_dir, _AD_SETUP_DEST)
@@ -7891,7 +7891,7 @@ package-owned parts of those files being touched.
 Every managed file written from a template has a package-owned opt-out:
 `$(_MANAGED_OVERRIDE_MARKER)` in a comment tells `update()` to preserve it
 (reporting it in `preserved`) instead of resyncing. Remove the marker to hand
-management back. Use it sparingly — an overridden file no longer tracks the
+management back. Use it sparingly — an overridden file does not track the
 standard, which is the point of the kit. Three deliberate limits:
 
   - It covers whole template-emitted files, not the marker-delimited regions

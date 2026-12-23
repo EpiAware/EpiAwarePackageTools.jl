@@ -44,10 +44,9 @@ EpiAwarePackageTools.test_source_pins(dirname(@__DIR__); envs = ("docs",))
 
 # `pages.jl` (nav tree, managed -- see EpiAwarePackageTools' `_apply_pages`)
 # and `docs_config.jl` (tutorial lists, link rewrites, linkcheck ignores,
-# package-owned) can both be absent, e.g. an adopter predating either. Guard
-# the include so a re-applied managed `make.jl` still loads and falls back to
-# defaults; `_cfg` then defaults any key a missing or older config
-# predates. The fallback warns because a silently-defaulted `pages` publishes
+# package-owned) can both be absent. Guard the include so the managed
+# `make.jl` still loads and falls back to defaults; `_cfg` then defaults any
+# key the config does not define. The fallback warns because a silently-defaulted `pages` publishes
 # a Home-only nav that a green docs run would hide.
 for _f in ("pages.jl", "docs_config.jl")
     if isfile(joinpath(@__DIR__, _f))
@@ -59,8 +58,8 @@ for _f in ("pages.jl", "docs_config.jl")
     end
 end
 
-# Read a package-owned config const, defaulting when a missing or older
-# `docs_config.jl`/`pages.jl` predates it.
+# Read a package-owned config const, with a default where
+# `docs_config.jl`/`pages.jl` does not define it.
 _cfg(sym, default) = isdefined(@__MODULE__, sym) ?
     getfield(@__MODULE__, sym) : default
 
@@ -82,21 +81,18 @@ build_docs(
     force_stub_tutorials = _cfg(:FORCE_STUB_TUTORIALS, String[]),
     # Heavy tutorials that resolve against their own environment rather than
     # the shared docs one, as `"file.jl" => "environment/dir"` pairs. Empty
-    # for a `docs_config.jl` predating the const, so every tutorial builds
-    # against `docs/` exactly as before.
+    # by default, so every tutorial builds against `docs/`.
     tutorial_environments = _cfg(
         :TUTORIAL_ENVIRONMENTS, Pair{String, String}[]
     ),
     # How many heavy tutorials execute at once, each still in its own
-    # subprocess, with the thread budget divided between them. Defaults to 1
-    # (one after another, as before) for a `docs_config.jl` predating the
-    # const, and for every package that has not opted in.
+    # subprocess, with the thread budget divided between them. Defaults to 1,
+    # one after another.
     heavy_tutorial_workers = _cfg(:HEAVY_TUTORIAL_WORKERS, 1),
     # The `docs/src/benchmarks/` pipeline (e.g. `ad-comparison.jl`), same
     # convention as the tutorials pipeline above but its own nav group.
-    # `_cfg` defaults both to empty for a `docs_config.jl` that
-    # predates this pipeline, so a package that has not yet added the two
-    # consts still builds -- just without that page rendered.
+    # Both default to empty, and a package without the two consts builds
+    # without that page.
     heavy_benchmarks = _cfg(:HEAVY_BENCHMARKS, String[]),
     benchmark_stubs = _cfg(:BENCHMARK_STUBS, Pair{String, String}[]),
     # Where the AD-comparison page's published gradient numbers are. Left
@@ -111,8 +107,7 @@ build_docs(
     index_strip_sections = _cfg(:INDEX_STRIP_SECTIONS, String[]),
     benchmark_page = _cfg(:BENCHMARK_PAGE, false),
     # Performance-history rendering: headline suites + cap on the
-    # summary/detail to the most-recent revisions. Both default to the whole
-    # timeline when a package predates these config keys.
+    # summary/detail to the most-recent revisions.
     history_suites = _cfg(:HISTORY_SUITES, String[]),
     history_commits = _cfg(:HISTORY_COMMITS, 5),
     # Regression cutoff: ratio (against the oldest shown revision) at or

@@ -8,8 +8,8 @@
 # `test/ad/scenarios.jl` and `test/ADFixtures`; only this wiring is standard.
 #
 # Force-managed: `update()` overwrites it on every sync. A package whose
-# `ADFixtures` registry predates the current `ADRegistry` contract can keep a
-# package-owned driver while it migrates via the opt-out marker described in
+# `ADFixtures` registry does not meet the `ADRegistry` contract can keep a
+# package-owned driver via the opt-out marker described in
 # `EpiAwarePackageTools.update`'s docstring.
 
 @testsnippet ADHelpers begin

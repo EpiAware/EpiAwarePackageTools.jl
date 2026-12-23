@@ -57,6 +57,11 @@ const QA_CONFIG = (
     # or `docs = (; enabled = false)` to switch it off, with a comment saying
     # why.
 
+    # Comments and docstrings must not name an issue or pull request
+    # (`test_comment_history`), in src, ext, test, benchmark and docs. Optional
+    # field, e.g.
+    #   history = (; dirs = ("src", "ext"), ignore = ["test/fixtures.jl"])
+
     # Whether to check the managed docs/pages.jl is current with
     # docs/docs_config.jl (`test_docs_pages_in_sync`). On by default; set
     # `false`, with a comment saying why, to switch it off.
