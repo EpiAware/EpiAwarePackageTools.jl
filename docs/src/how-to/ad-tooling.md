@@ -75,6 +75,7 @@ backend_broken_scenarios() = Dict(
 
 A broken or skipped scenario is an open failure, so it states its cause.
 `test_working_backend` fails an entry with no reason, and one that names a scenario or backend that no longer exists ([`test_ad_broken_reasons`](@ref)).
+It also fails when a gradient changes the point or a `Constant` context of a working scenario, so a buffer the backend writes to belongs in a `Cache`.
 It also fails an entry that now passes, naming the backend and scenario, so a fixed gap cannot stay on the list.
 Each backend's open failures are printed with their causes, and added to the GitHub Actions job summary, so the count is visible in the run.
 [`ad_backend_support_table`](@ref) shows the open-failure count and each cause.
