@@ -469,7 +469,8 @@ end
 # Points to replay at when the registry gives none: `x` shifted and scaled,
 # the whole of it and then each of the first six elements alone, which bounds
 # the replays for a long `x`. The steps are large, so that a branch on a
-# parameter is likely to change.
+# parameter is likely to change. A point where a shift takes an element to zero
+# is left out, as a zero scale or rate has no gradient to compare with.
 function _default_replay_points(x)
     base = float.(x)
     points = [base .+ d for d in (0.4, -0.4, 1.2, -1.2, 2.5, -2.5)]
@@ -479,7 +480,9 @@ function _default_replay_points(x)
         y[i] += d
         push!(points, y)
     end
-    return points
+    atol = 100 * eps(float(real(eltype(x))))
+    made_zero(a, b) = abs(a) <= atol && !iszero(b)
+    return filter(p -> !any(splat(made_zero), zip(p, base)), points)
 end
 
 function _replay_points(reg, x, name::AbstractString)
