@@ -716,18 +716,6 @@ const _JULIA_FLOOR = v"1.12"
 # Project.toml, so this cannot rewrite an adopter's own compat.
 const _JULIA_COMPAT = "1.12"
 
-# The `julia_versions` matrix for the `tests.yml` caller: the floor (so it is
-# tested), the current release and the pre-release. No `lts` leg, since lts
-# (1.10) is below the floor.
-#
-# Seeded rather than managed (`_WITH_SEED_DEFAULT_KEYS`): which versions to
-# test is the package's call, so an adopter naming its own matrix
-# keeps it across a resync.
-_julia_matrix(floor::VersionNumber) = string(
-    "'[\"", floor.major, ".", floor.minor, "\", \"1\", \"pre\"]'"
-)
-const _JULIA_TEST_VERSIONS = _julia_matrix(_JULIA_FLOOR)
-
 # The lowest Julia a target's root `[compat] julia` admits, or `nothing` when
 # it declares none (a package yet to be generated holds the floor).
 function _target_julia_compat_lowest(target_dir::AbstractString)
@@ -736,13 +724,6 @@ function _target_julia_compat_lowest(target_dir::AbstractString)
     m = match(r"(?m)^julia\s*=\s*\"([^\"]*)\"", read(proj, String))
     m === nothing && return nothing
     return _compat_lowest(String(something(m.captures[1])))
-end
-
-# The seeded matrix for a target: its floor is the lowest Julia its own compat
-# admits, or the ecosystem floor when that is lower.
-function _julia_test_versions(target_dir::AbstractString)
-    lowest = _target_julia_compat_lowest(target_dir)
-    return _julia_matrix(max(something(lowest, _JULIA_FLOOR), _JULIA_FLOOR))
 end
 
 # The `julia_version` for the `downgrade.yml` caller, overriding its own
@@ -1642,10 +1623,6 @@ function scaffold_inputs(
         KIT_SPEC = _kit_spec(_kit_pin()),
         RUNIC_VERSION = _RUNIC_VERSION,
         RUNIC_PRE_COMMIT_REV = _RUNIC_PRE_COMMIT_REV,
-        # The `tests.yml` caller's Julia matrix, the reusable's own default.
-        # `_apply` narrows it for an `unregistered_sources` target, which this
-        # function does not know about.
-        JULIA_TEST_VERSIONS = _JULIA_TEST_VERSIONS,
         LOGO_INITIAL = _logo_initial(pkg),
         BENCHMARK_THREADS = string(bench_opts.threads),
         BENCHMARK_LAYOUT = bench_opts.layout,
@@ -2174,8 +2151,8 @@ end
 # Inputs the template *seeds* rather than manages: the kit supplies a default
 # and a destination naming the key keeps its own value. Every other
 # template-rendered key is managed and wins on merge. The Julia matrix
-# differs in kind: which versions to test is a package's call, so the kit seeds
-# `_julia_test_versions` and keeps whatever matrix the package names.
+# differs in kind: which versions to test is a package's call, so the kit keeps
+# whatever matrix the package names.
 #
 # Scoped to the reusable that renders the key, not global by name: another
 # caller rendering a same-named key stays fully managed, since a bare-name
@@ -2376,11 +2353,11 @@ function _preserve_caller_with_inputs(
         suffix = String(something(m.captures[5]))
         job = _caller_job_name(content, m)
         kept = get(existing, (workflow, job), "")
-        if isempty(kept)
-            # A job new to the committed file (the pinned Enzyme job, for an
-            # adopter synced before it existed) inherits the package's inputs
-            # from the first committed job calling the same reusable, less the
-            # Julia versions, which the pin owns.
+        if isempty(kept) && workflow == "ad.yml"
+            # An AD job new to the committed file (the pinned Enzyme job, for
+            # an adopter synced before it existed) inherits the package's
+            # inputs from the first committed AD job, less the Julia versions,
+            # which the pin owns.
             kept = _without_julia_versions(get(first_block, workflow, ""))
         end
         replacement = isempty(kept) ? seed :
@@ -5934,7 +5911,8 @@ _minor_text(v::VersionNumber) = string(v.major, ".", v.minor)
 
 # The value of a `julia_versions` matrix (`["1.12", "1"]`) or a single
 # `julia_version` (`1.12`) with each `X.Y` below `lowest` raised to it. A matrix
-# also drops `lts` once lts (1.10) is out of range and any repeat. Every other
+# instead drops each `X.Y` up to `lowest`, which the `minimum` job tests, `lts`
+# once lts (1.10) is out of range, and any repeat. Every other
 # entry, such as `"1"` or `"pre"`, is the package's own and stays.
 function _raised_value(value::AbstractString, lowest::VersionNumber)
     matrix = startswith(value, "[")
@@ -5943,10 +5921,11 @@ function _raised_value(value::AbstractString, lowest::VersionNumber)
     for entry in entries
         matrix && entry == "lts" && lowest > v"1.10" && continue
         v = _minor_version(entry)
+        matrix && v !== nothing && v <= lowest && continue
         entry = v !== nothing && v < lowest ? _minor_text(lowest) : entry
         entry in raised || push!(raised, entry)
     end
-    isempty(raised) && push!(raised, _minor_text(lowest))
+    isempty(raised) && push!(raised, "1")
     raised == entries && return String(value)
     matrix || return only(raised)
     return string("[", join(("\"" * e * "\"" for e in raised), ", "), "]")
@@ -7227,7 +7206,6 @@ function _apply_inputs(
             UNREGISTERED_SOURCES = string(unregistered_sources),
             # `scaffold_inputs` seeds the floor matrix; only here is the
             # package's own compat known.
-            JULIA_TEST_VERSIONS = _julia_test_versions(target_dir),
             # The minimum-version resolve ignores `[sources]`, so it cannot
             # resolve a dependency only available at a pinned commit.
             DOWNGRADE_COMPAT_JOB = _downgrade_compat_job(

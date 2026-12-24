@@ -18,14 +18,10 @@ jobs:
   test:
     uses: EpiAware/.github/.github/workflows/tests.yml@51fe4831af6b9259b6e05789af1d012d29d0c0d5
     with:
-      # The matrix this package tests on. Seeded, not managed: name your own
-      # value here and a resync keeps it. The lts leg runs
-      # Pkg.test, which develops the package under test, so the [sources] pin
-      # in test/Project.toml being a Pkg 1.11 feature costs it nothing; the
-      # jet/ad/docs/benchmark environments that do need the pin are separate
-      # jobs on the current release. A package pinning an unregistered
-      # dependency by git [sources] is seeded without lts instead.
-      julia_versions: {{JULIA_TEST_VERSIONS}}
+      # The releases this package tests on every system. Seeded, not managed:
+      # name your own value here and a resync keeps it. The oldest supported
+      # Julia has its own job below.
+      julia_versions: '["1", "pre"]'
       # Collect coverage on the ubuntu leg that already runs the whole
       # suite and upload it, rather than running a second full suite just
       # for coverage. The reusable's `fail_ci_if_error` defaults to true,
@@ -34,4 +30,14 @@ jobs:
       # the default rather than restated here.
       upload_coverage: true
 {{TEST_OS_LINE}}{{TEST_OS_PULL_REQUEST_LINE}}{{TEST_TIMEOUT_LINE}}{{TEST_JULIA_THREADS_LINE}}    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+  # The oldest Julia that `[compat] julia` allows, read from Project.toml, on
+  # Linux only.
+  minimum:
+    uses: EpiAware/.github/.github/workflows/tests.yml@51fe4831af6b9259b6e05789af1d012d29d0c0d5
+    with:
+      julia_versions: '["min"]'
+      os: '["ubuntu-latest"]'
+      os_pull_request: ''
+{{TEST_TIMEOUT_LINE}}{{TEST_JULIA_THREADS_LINE}}    secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}{{DOWNGRADE_COMPAT_JOB}}
