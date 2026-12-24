@@ -921,6 +921,15 @@ end
     failed = _replay_failures(reg, [scen("spike", spike)], compiled, 1.0e-10)
     @test occursin("no finite gradient", last(only(failed)))
 
+    # A gradient that is zero everywhere fails unless the registry says so.
+    flat(θ, c) = c + zero(θ[1])
+    failed = _replay_failures(reg, [scen("flat", flat)], compiled, 1.0e-10)
+    @test occursin("zero at every point", last(only(failed)))
+    meant = (; zero_gradient_scenarios = () -> Dict("flat" => "a constant"))
+    @test isempty(
+        _replay_failures(meant, [scen("flat", flat)], compiled, 1.0e-10)
+    )
+
     # Both gradients are 3 at the scenarios' own point.
     registry = (;
         scenarios = (; with_reference = true) -> [

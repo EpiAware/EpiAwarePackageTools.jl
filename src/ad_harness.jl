@@ -59,6 +59,11 @@ as "none". Define them only when a package actually has such scenarios.
     differentiation, so that `f` itself is not what the gradient is of. Say why
     in a comment beside the entry. Default: none.
 
+  - `zero_gradient_scenarios(reg)` (optional) returning the names of the
+    scenarios whose gradient is meant to be zero, as a `Dict` from name to
+    reason. The compiled ReverseDiff replay fails any other scenario whose
+    gradient is zero at every point it evaluates.
+
   - `replay_points(reg)` (optional) returning a `Dict` from scenario name to
     a vector of points at which a compiled ReverseDiff tape is replayed, such
     as one on each side of a switch in the function. Default: the scenario's
@@ -499,6 +504,11 @@ end
 # with a finite value and no finite gradient fails the scenario. A replay
 # counts as wrong only where a tape recorded at that point agrees with
 # ForwardDiff, so an ordinary gradient error is left to the gradient test.
+function _zero_gradient_names(reg)
+    _has_accessor(reg, :zero_gradient_scenarios) || return Set{String}()
+    return _entry_names(reg.zero_gradient_scenarios())
+end
+
 function _replay_failure(reg, scen, atol)
     DI = _require_pkg(
         "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63", "DifferentiationInterface"
@@ -535,6 +545,12 @@ function _replay_failure(reg, scen, atol)
             "replayed; give `replay_points` for this scenario"
     )
     usable = own === nothing ? others : [own; others]
+    # Every backend agrees on zero, so such a scenario tests nothing.
+    if all(p -> all(iszero, last(p)), usable) &&
+            !(String(scen.name) in _zero_gradient_names(reg))
+        return "the gradient is zero at every point; move the scenario, or " *
+            "list it in `zero_gradient_scenarios` if that is what it checks"
+    end
     value_rtol, rtol = _replay_tolerances(x)
     matches(got, want) = isapprox(got, want; rtol, atol)
     # Whether a tape of its own gets the point right.
