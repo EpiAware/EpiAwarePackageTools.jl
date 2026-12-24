@@ -107,6 +107,11 @@ gradient_tolerance() = Dict("Enzyme reverse" => (; rtol = 1e-4, atol = 1e-6))
 Loosen it only for the backend that needs it, with a comment saying why.
 The match is on the whole gradient vector, so a loose `rtol` lets one large coordinate hide a wrong small one.
 
+## Boxed captures
+
+A captured variable that is assigned again is held in a `Core.Box`, and Enzyme can then give a zero gradient with no error.
+`test_working_backend` fails a scenario whose function captures one.
+
 ## Replaying a compiled tape
 
 A compiled ReverseDiff tape keeps the branches taken where it was recorded.

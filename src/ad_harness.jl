@@ -617,6 +617,24 @@ function _check_replay(reg, name::AbstractString, backend, scenarios, atol)
     return nothing
 end
 
+# --- boxed captures -----------------------------------------------------------
+
+# A captured variable that is assigned again is held in a `Core.Box`, and Enzyme
+# can then give a zero gradient with no error.
+_boxed_scenarios(scenarios) =
+    [String(s.name) for s in scenarios if Core.Box in fieldtypes(typeof(s.f))]
+
+function _check_boxed_captures(scenarios)
+    boxed = _boxed_scenarios(scenarios)
+    isempty(boxed) || @error(
+        "A scenario's function captures a boxed variable, which Enzyme can " *
+            "give a zero gradient for. Do not reassign a captured variable.",
+        scenarios = boxed
+    )
+    @test isempty(boxed)
+    return nothing
+end
+
 # --- objective return types --------------------------------------------------
 
 @doc raw"""
@@ -723,6 +741,7 @@ function test_working_backend(
     # shard runs them and each registry and backend reports once.
     first_shard = _ad_shard()[1] == 1
     first_shard && test_ad_broken_reasons(reg; check_names = false)
+    first_shard && _check_boxed_captures(all_scenarios)
     ok, broken_scens = _split_shard_scenarios(reg, name, all_scenarios)
     _check_return_types(name, backend, ok)
     _check_replay(reg, name, backend, ok, atol)

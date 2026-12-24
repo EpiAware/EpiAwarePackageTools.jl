@@ -940,3 +940,18 @@ end
     results = run_selected(registry; verbose = false)
     @test [r.status for r in results] == [:mismatch, :pass]
 end
+
+@testitem "a scenario that captures a boxed variable is named" begin
+    using EpiAwarePackageTools: _boxed_scenarios
+
+    function boxed()
+        scale = 1.0
+        scale = 2.0
+        return θ -> scale * θ[1]
+    end
+    plain = let scale = 2.0
+        θ -> scale * θ[1]
+    end
+    scenarios = [(; name = "boxed", f = boxed()), (; name = "plain", f = plain)]
+    @test _boxed_scenarios(scenarios) == ["boxed"]
+end
