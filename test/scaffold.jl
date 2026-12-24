@@ -2208,7 +2208,7 @@
                 # string here would make this fixture track the wording.
                 txt = replace(
                     txt,
-                    r"const BENCHMARK_STUBS = Pair\{String, String\}\[.*?\]"s =>
+                    r"const BENCHMARK_STUBS = Pair[^=]*?\n\]"s =>
                         "const BENCHMARK_STUBS = Pair{String, String}[]"
                 )
                 write(cfg, txt)

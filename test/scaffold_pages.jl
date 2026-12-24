@@ -1222,3 +1222,30 @@ end
         @test last(entries) == ("Works cited" => "reference/references.md")
     end
 end
+
+@testitem "update stops when docs_config.jl fails to load" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = false, benchmarks = false)
+        pages = joinpath(dir, "docs", "pages.jl")
+        before = read(pages, String)
+        cfg = joinpath(dir, "docs", "docs_config.jl")
+        write(cfg, "using NotAPackage\n" * read(cfg, String))
+        err = try
+            EpiAwarePackageTools.update(dir; ad = false, benchmarks = false)
+        catch e
+            sprint(showerror, e)
+        end
+        @test occursin("docs/docs_config.jl failed to load", err)
+        @test occursin("NotAPackage", err)
+        @test read(pages, String) == before
+    end
+end
