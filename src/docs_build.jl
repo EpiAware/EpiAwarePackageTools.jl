@@ -1965,6 +1965,12 @@ function _write_api_page(
             println(io, "# [$title](@id $anchor)")
         end
         println(io)
+        # The signatures in qualified entries name types as `mod` sees them,
+        # such as `Random.AbstractRNG`, which `Main` need not define.
+        println(io, "```@meta")
+        println(io, "CurrentModule = $mod")
+        println(io, "```")
+        println(io)
         println(io, intro)
         println(io)
         # `mod`'s own module docstring goes ahead of Contents/Index rather
@@ -2010,6 +2016,9 @@ documented bindings (see [`api_bindings`](@ref)). `mod`'s own module
 docstring, which that split excludes, is prepended to `public.md` as its own
 `@docs` block, so it is both readable on the built site and counted towards a
 `:all` `checkdocs` scan.
+
+Both pages are read with `mod` as their `CurrentModule`, so `Main` must bind
+`mod` when Documenter runs, as `using MyPackage` in `docs/make.jl` does.
 """
 function build_api_pages(mod::Module, lib_dir::AbstractString)
     public, private = api_bindings(mod)
