@@ -112,6 +112,7 @@ The match is on the whole gradient vector, so a loose `rtol` lets one large coor
 A compiled ReverseDiff tape keeps the branches taken where it was recorded.
 For a compiled ReverseDiff backend, `test_working_backend` compiles a tape for each scenario, with its contexts as constants, and replays it at other points.
 Values must match ForwardDiff to a relative `1e-6` and gradients to `1e-4`.
+A point where the value is finite and ForwardDiff's gradient is not fails too.
 
 The points are the scenario's `x`, shifted and scaled.
 Define the optional `replay_points()` accessor to choose them, such as one each side of a switch, or where the default points are outside the function's domain.

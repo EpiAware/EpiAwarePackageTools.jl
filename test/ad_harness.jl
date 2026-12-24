@@ -899,7 +899,8 @@ end
     scalar = merge(scen("scalar", (θ, c) -> θ > 1 ? c * θ : θ), (; x = 0.5))
     failed = _replay_failures(reg, [scalar], compiled, 1.0e-10)
     @test first.(failed) == ["scalar"]
-    narrow(θ, c) = θ[1] == 0.5 ? c * θ[1] : error("outside")
+    at(v) = v isa ForwardDiff.Dual ? ForwardDiff.value(v) : v
+    narrow(θ, c) = at(θ[1]) == 0.5 ? c * θ[1] : error("outside")
     failed = _replay_failures(
         reg, [scen("narrow", narrow)], compiled, 1.0e-10
     )
@@ -914,6 +915,11 @@ end
     dead(θ, c) = θ[1] > 1 ? c * θ[1] : θ[1] - Inf
     failed = _replay_failures(reg, [scen("dead", dead)], compiled, 1.0e-10)
     @test first.(failed) == ["dead"]
+
+    # A finite value with a `NaN` gradient fails rather than being skipped.
+    spike(θ, c) = c * θ[1] + (θ[1] > 1 ? sqrt(θ[1] - θ[1]) : zero(θ[1]))
+    failed = _replay_failures(reg, [scen("spike", spike)], compiled, 1.0e-10)
+    @test occursin("no finite gradient", last(only(failed)))
 
     # Both gradients are 3 at the scenarios' own point.
     registry = (;

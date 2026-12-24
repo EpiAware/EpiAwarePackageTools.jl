@@ -63,8 +63,9 @@ as "none". Define them only when a package actually has such scenarios.
     a vector of points at which a compiled ReverseDiff tape is replayed, such
     as one on each side of a switch in the function. Default: the scenario's
     `x` scaled and shifted, together and one element at a time. Points where
-    the function or its gradient cannot be evaluated are dropped, and a
-    scenario with none left fails. Values must match ForwardDiff to a relative
+    the function has no finite value are dropped, and a scenario with none
+    left fails, as does one with a finite value and no finite gradient.
+    Values must match ForwardDiff to a relative
     `1e-6` and gradients to `1e-4`.
 
 A broken or skipped entry is an open failure, and it carries its cause. A plain
@@ -494,7 +495,8 @@ end
 
 # A description of the first replay of `scen`'s compiled tape that is wrong, or
 # `nothing`. A tape is recorded at the first, a middle and the last usable
-# point, and at the scenario's own, and replayed at the usable ones. A replay
+# point, and at the scenario's own, and replayed at the usable ones. A point
+# with a finite value and no finite gradient fails the scenario. A replay
 # counts as wrong only where a tape recorded at that point agrees with
 # ForwardDiff, so an ordinary gradient error is left to the gradient test.
 function _replay_failure(reg, scen, atol)
@@ -508,18 +510,30 @@ function _replay_failure(reg, scen, atol)
     x = scalar ? [float(scen.x)] : scen.x
     x isa AbstractArray || return "the replay check needs a number or an array"
     f = y -> scen.f(scalar ? only(y) : y, contexts...)
+    # A finite value with no finite gradient is a fault in itself.
+    no_gradient = String[]
     function reference(y)
         value = _evaluated(() -> f(y))
         value isa Real && isfinite(value) || return nothing
         g = _evaluated(() -> FD.gradient(f, y))
-        return g !== nothing && all(isfinite, g) ? (y, value, g) : nothing
+        g !== nothing && all(isfinite, g) && return (y, value, g)
+        got = g === nothing ? "an error" : string(g)
+        push!(
+            no_gradient, "at $y the value is $value and ForwardDiff " *
+                "gives $got"
+        )
+        return nothing
     end
     others = _replay_points(reg, x, String(scen.name))
     others = [reference(y) for y in others]
     others = filter(!isnothing, others)
-    isempty(others) && return "no other point could be evaluated, so nothing " *
-        "was replayed; give `replay_points` for this scenario"
     own = reference(x)
+    broken = isempty(no_gradient) ? nothing :
+        "there is no finite gradient: " * first(no_gradient)
+    isempty(others) && return something(
+        broken, "no other point could be evaluated, so nothing was " *
+            "replayed; give `replay_points` for this scenario"
+    )
     usable = own === nothing ? others : [own; others]
     value_rtol, rtol = _replay_tolerances(x)
     matches(got, want) = isapprox(got, want; rtol, atol)
@@ -552,7 +566,7 @@ function _replay_failure(reg, scen, atol)
                 "and $g"
         end
     end
-    return nothing
+    return broken
 end
 
 # The scenarios of a compiled ReverseDiff backend whose tape fails a replay, as
