@@ -1546,12 +1546,14 @@
             # person/owner name. (The kit's own name `EpiAwarePackageTools` and
             # the `EpiAware` org appear only via the `{{ORG}}`/`using
             # EpiAwarePackageTools` references, which are checked separately.)
+            # `seabbs-bot` is the organisation's bot account, which the AI
+            # policy workflow exempts by login.
             forbidden = ("seabbs", "Sam Abbott")
             tdir = _templates_dir()
             for (root, _, files) in walkdir(tdir), f in files
 
                 path = joinpath(root, f)
-                content = read(path, String)
+                content = replace(read(path, String), "'seabbs-bot'" => "")
                 for bad in forbidden
                     @test !occursin(bad, content)
                 end
