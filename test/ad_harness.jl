@@ -910,6 +910,11 @@ end
     failed = _replay_failures(reg, [scen("hole", hole)], compiled, 1.0e-10)
     @test first.(failed) == ["hole"]
 
+    # A tape recorded where the score is `-Inf` must not stay there.
+    dead(θ, c) = θ[1] > 1 ? c * θ[1] : θ[1] - Inf
+    failed = _replay_failures(reg, [scen("dead", dead)], compiled, 1.0e-10)
+    @test first.(failed) == ["dead"]
+
     # Both gradients are 3 at the scenarios' own point.
     registry = (;
         scenarios = (; with_reference = true) -> [

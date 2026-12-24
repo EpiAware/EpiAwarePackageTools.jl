@@ -494,9 +494,9 @@ end
 
 # A description of the first replay of `scen`'s compiled tape that is wrong, or
 # `nothing`. A tape is recorded at the first, a middle and the last usable
-# point, and replayed at all of them. A replay counts as wrong only where a
-# tape recorded at that point agrees with ForwardDiff, so an ordinary gradient
-# error is left to the gradient test.
+# point, and at the scenario's own, and replayed at the usable ones. A replay
+# counts as wrong only where a tape recorded at that point agrees with
+# ForwardDiff, so an ordinary gradient error is left to the gradient test.
 function _replay_failure(reg, scen, atol)
     DI = _require_pkg(
         "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63", "DifferentiationInterface"
@@ -529,9 +529,15 @@ function _replay_failure(reg, scen, atol)
         return fresh !== nothing && matches(fresh, g)
     end
     n = length(usable)
-    for i in unique([1, cld(n, 2), n])
-        recorded = first(usable[i])
-        tape = RD.compile(RD.GradientTape(f, recorded))
+    records = [first(usable[i]) for i in unique([1, cld(n, 2), n])]
+    # A tape is recorded at the scenario's own point even where the score
+    # there is not finite, as it can keep the branch that gave it.
+    own === nothing && push!(records, x)
+    record(y) = RD.compile(RD.GradientTape(f, y))
+    for recorded in records
+        tape = recorded === x && own === nothing ?
+            _evaluated(() -> record(recorded)) : record(recorded)
+        tape === nothing && continue
         for point in usable
             y, value, g = point
             result = RD.DiffResults.GradientResult(float.(y))
