@@ -872,11 +872,11 @@ end
     scens = [scen("switch", switch), scen("smooth", smooth)]
     reg = (; backends = () -> [(name = "compiled", backend = compiled)])
 
-    failed = _replay_failures(reg, scens, compiled, 1.0e-6, 1.0e-10)
+    failed = _replay_failures(reg, scens, compiled, 1.0e-10)
     @test first.(failed) == ["switch"]
     @test isempty(
         _replay_failures(
-            reg, scens, AutoReverseDiff(; compile = false), 1.0e-6, 1.0e-10
+            reg, scens, AutoReverseDiff(; compile = false), 1.0e-10
         )
     )
     # Points from the registry replace the defaults.
@@ -884,30 +884,36 @@ end
         replay_points = () -> Dict("switch" => [[0.2], [0.9]]),
     )
     @test isempty(
-        _replay_failures(same_side, scens, compiled, 1.0e-6, 1.0e-10)
+        _replay_failures(same_side, scens, compiled, 1.0e-10)
     )
 
     # A wrong value with a right gradient is a failure too.
     offset(θ, c) = θ[1] + (θ[1] > 1 ? c : 0)
     failed = _replay_failures(
-        reg, [scen("offset", offset)], compiled, 1.0e-6, 1.0e-10
+        reg, [scen("offset", offset)], compiled, 1.0e-10
     )
     @test first.(failed) == ["offset"]
 
     # A scalar point is replayed, and a function that evaluates nowhere else
     # is reported rather than passed.
     scalar = merge(scen("scalar", (θ, c) -> θ > 1 ? c * θ : θ), (; x = 0.5))
-    failed = _replay_failures(reg, [scalar], compiled, 1.0e-6, 1.0e-10)
+    failed = _replay_failures(reg, [scalar], compiled, 1.0e-10)
     @test first.(failed) == ["scalar"]
     narrow(θ, c) = θ[1] == 0.5 ? c * θ[1] : error("outside")
     failed = _replay_failures(
-        reg, [scen("narrow", narrow)], compiled, 1.0e-6, 1.0e-10
+        reg, [scen("narrow", narrow)], compiled, 1.0e-10
     )
     @test occursin("nothing was replayed", last(only(failed)))
 
+    # A scenario whose own point does not evaluate is replayed at the others.
+    hole(θ, c) = θ[1] == 0.5 ? error("outside") : switch(θ, c)
+    failed = _replay_failures(reg, [scen("hole", hole)], compiled, 1.0e-10)
+    @test first.(failed) == ["hole"]
+
+    # Both gradients are 3 at the scenarios' own point.
     registry = (;
         scenarios = (; with_reference = true) -> [
-            merge(s, (; res1 = [s.f === switch ? 3.0 : 3.0])) for s in scens
+            merge(s, (; res1 = [3.0])) for s in scens
         ],
         backends = reg.backends,
     )

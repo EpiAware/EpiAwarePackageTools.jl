@@ -64,7 +64,8 @@ as "none". Define them only when a package actually has such scenarios.
     as one on each side of a switch in the function. Default: the scenario's
     `x` scaled and shifted, together and one element at a time. Points where
     the function or its gradient cannot be evaluated are dropped, and a
-    scenario with none left fails.
+    scenario with none left fails. Values must match ForwardDiff to a relative
+    `1e-6` and gradients to `1e-4`.
 
 A broken or skipped entry is an open failure, and it carries its cause. A plain
 collection of names is still read, but an entry with no reason fails
@@ -448,15 +449,21 @@ end
 # compiled and replayed here.
 
 function _compiled_reversediff(backend)
-    T = typeof(backend)
-    return nameof(T) === :AutoReverseDiff && first(T.parameters) === true
+    ADTypes = _require_pkg("47edcb42-4c32-4615-8424-f2b9edc5f35b", "ADTypes")
+    return backend isa ADTypes.AutoReverseDiff{true}
 end
 
-# Points to replay at when the registry gives none. A point the function is not
-# defined at is dropped, since ForwardDiff has no gradient there to compare.
-# The parameters are moved together and one at a time, far enough that a branch
-# on them is likely to change. A point outside the function's support is
-# dropped where it fails to evaluate.
+# How far a replay may be from ForwardDiff, relative to its size, in values and
+# in gradients. A lower precision than `Float64` cannot meet the first.
+function _replay_tolerances(x)
+    least = 100 * eps(float(real(eltype(x))))
+    return max(1.0e-6, least), max(1.0e-4, least)
+end
+
+# Points to replay at when the registry gives none: `x` shifted and scaled,
+# the whole of it and then each of the first six elements alone, which bounds
+# the replays for a long `x`. The steps are large, so that a branch on a
+# parameter is likely to change.
 function _default_replay_points(x)
     base = float.(x)
     points = [base .+ d for d in (0.4, -0.4, 1.2, -1.2, 2.5, -2.5)]
@@ -475,11 +482,14 @@ function _replay_points(reg, x, name::AbstractString)
     return _default_replay_points(x)
 end
 
-_evaluated(f) =
-try
-    f()
-catch
-    nothing
+# The result of `f`, or `nothing` where it cannot be evaluated.
+function _evaluated(f)
+    try
+        return f()
+    catch e
+        e isa InterruptException && rethrow()
+        return nothing
+    end
 end
 
 # A description of the first replay of `scen`'s compiled tape that is wrong, or
@@ -487,7 +497,7 @@ end
 # point, and replayed at all of them. A replay counts as wrong only where a
 # tape recorded at that point agrees with ForwardDiff, so an ordinary gradient
 # error is left to the gradient test.
-function _replay_failure(reg, scen, rtol, atol)
+function _replay_failure(reg, scen, atol)
     DI = _require_pkg(
         "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63", "DifferentiationInterface"
     )
@@ -511,6 +521,7 @@ function _replay_failure(reg, scen, rtol, atol)
         "was replayed; give `replay_points` for this scenario"
     own = reference(x)
     usable = own === nothing ? others : [own; others]
+    value_rtol, rtol = _replay_tolerances(x)
     matches(got, want) = isapprox(got, want; rtol, atol)
     # Whether a tape of its own gets the point right.
     function fresh_is_right((y, _, g))
@@ -527,7 +538,8 @@ function _replay_failure(reg, scen, rtol, atol)
             RD.gradient!(result, tape, y)
             got_value = RD.DiffResults.value(result)
             got = RD.DiffResults.gradient(result)
-            matches(got, g) && matches(got_value, value) && continue
+            matches(got, g) &&
+                isapprox(got_value, value; rtol = value_rtol, atol) && continue
             fresh_is_right(point) || continue
             return "recorded at $recorded and replayed at $y gives value " *
                 "$got_value and gradient $got, the right ones are $value " *
@@ -540,14 +552,14 @@ end
 # The scenarios of a compiled ReverseDiff backend whose tape fails a replay, as
 # `name => description`. A scenario with no trusted ForwardDiff reference is
 # left out.
-function _replay_failures(reg, scenarios, backend, rtol, atol)
+function _replay_failures(reg, scenarios, backend, atol)
     failures = Pair{String, String}[]
     _compiled_reversediff(backend) || return failures
     unchecked = _entry_names(_reference_skip(reg))
     for scen in scenarios
         String(scen.name) in unchecked && continue
         failure = try
-            Base.invokelatest(_replay_failure, reg, scen, rtol, atol)
+            Base.invokelatest(_replay_failure, reg, scen, atol)
         catch e
             "the compiled tape errored: " * first(sprint(showerror, e), 200)
         end
@@ -556,10 +568,8 @@ function _replay_failures(reg, scenarios, backend, rtol, atol)
     return failures
 end
 
-function _check_replay(
-        reg, name::AbstractString, backend, scenarios, rtol, atol
-    )
-    failures = _replay_failures(reg, scenarios, backend, rtol, atol)
+function _check_replay(reg, name::AbstractString, backend, scenarios, atol)
+    failures = _replay_failures(reg, scenarios, backend, atol)
     for (scenario, failure) in failures
         @error(
             "A compiled ReverseDiff tape gives a wrong gradient: the " *
@@ -567,7 +577,7 @@ function _check_replay(
             backend = name, scenario, failure
         )
     end
-    _compiled_reversediff(backend) && @test isempty(first.(failures))
+    _compiled_reversediff(backend) && @test isempty(failures)
     return nothing
 end
 
@@ -679,7 +689,7 @@ function test_working_backend(
     first_shard && test_ad_broken_reasons(reg; check_names = false)
     ok, broken_scens = _split_shard_scenarios(reg, name, all_scenarios)
     _check_return_types(name, backend, ok)
-    _check_replay(reg, name, backend, ok, rtol, atol)
+    _check_replay(reg, name, backend, ok, atol)
     isempty(ok) || Base.invokelatest(
         DIT.test_differentiation,
         [backend], ok;
@@ -1151,11 +1161,11 @@ function run_selected(
                 b_rtol, b_atol = _gradient_tolerance(reg, b.name, rtol, atol)
                 ok = g isa AbstractVector && finite && ref !== nothing &&
                     isapprox(g, ref; rtol = b_rtol, atol = b_atol)
-                replay = ok ?
-                    _replay_failures(reg, [s], b.backend, b_rtol, b_atol) : []
                 if !ok
                     (:mismatch, "MISMATCH (finite=$finite)")
-                elseif !isempty(replay)
+                elseif !isempty(
+                        _replay_failures(reg, [s], b.backend, b_atol)
+                    )
                     (:mismatch, "MISMATCH (compiled tape replay)")
                 else
                     (:pass, "PASS")

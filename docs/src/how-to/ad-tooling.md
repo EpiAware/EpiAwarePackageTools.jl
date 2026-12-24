@@ -107,6 +107,20 @@ gradient_tolerance() = Dict("Enzyme reverse" => (; rtol = 1e-4, atol = 1e-6))
 Loosen it only for the backend that needs it, with a comment saying why.
 The match is on the whole gradient vector, so a loose `rtol` lets one large coordinate hide a wrong small one.
 
+## Replaying a compiled tape
+
+A compiled ReverseDiff tape keeps the branches taken where it was recorded.
+For a compiled ReverseDiff backend, `test_working_backend` compiles a tape for each scenario, with its contexts as constants, and replays it at other points.
+Values must match ForwardDiff to a relative `1e-6` and gradients to `1e-4`.
+
+The points are the scenario's `x`, shifted and scaled.
+Define the optional `replay_points()` accessor to choose them, such as one each side of a switch, or where the default points are outside the function's domain.
+
+```julia
+# The formula changes at 1.
+replay_points() = Dict("my scenario" => [[0.2], [1.8]])
+```
+
 ## Checking that package extensions load
 
 The managed `test/ad/setup.jl` carries an "AD extensions load" test item, which runs once, in the first backend's job.
