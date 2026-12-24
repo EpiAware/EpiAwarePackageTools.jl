@@ -4574,3 +4574,40 @@ end
         read(joinpath(dir, "build", "lib", "public.html"), String)
     @test occursin("own docstring", html)
 end
+
+@testitem "build_api_pages: a type imported by name, not its module" begin
+    using Test
+    using Documenter: Documenter
+    using EpiAwarePackageTools
+    using Random
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    module PkgNamed
+    using Random: AbstractRNG
+    "A thing."
+    struct OwnType end
+    "PkgNamed's own docstring."
+    Base.rand(::AbstractRNG, ::OwnType) = 1
+    export OwnType
+    end
+
+    dir = mktempdir()
+    src = joinpath(dir, "src")
+    @test_logs match_mode = :any min_level = Base.CoreLogging.Warn begin
+        DB.build_api_pages(PkgNamed, joinpath(src, "lib"))
+    end
+    pages = read(joinpath(src, "lib", "internals.md"), String) *
+        read(joinpath(src, "lib", "public.md"), String)
+    @test occursin("PkgNamed.rand(::AbstractRNG", pages)
+
+    write(joinpath(src, "index.md"), "# Home\n\nHome.\n")
+    Documenter.makedocs(;
+        root = dir, sitename = "PkgNamed", modules = [PkgNamed],
+        pages = ["index.md", "lib/public.md", "lib/internals.md"],
+        remotes = nothing, doctest = false, warnonly = true,
+        format = Documenter.HTML(; prettyurls = false, edit_link = nothing)
+    )
+    html = read(joinpath(dir, "build", "lib", "internals.html"), String) *
+        read(joinpath(dir, "build", "lib", "public.html"), String)
+    @test occursin("own docstring", html)
+end

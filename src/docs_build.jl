@@ -1909,7 +1909,15 @@ function _qualified_docs_entry(mod::Module, name::Symbol, sig::Type)
         entry = if isempty(params)
             string(mod, ".", name, "()")
         else
-            args = join(("::" * string(p) for p in params), ", ")
+            # Types are named as `mod` sees them, so that a name it imports,
+            # such as `AbstractRNG` from `using Random: AbstractRNG`, is not
+            # written with a module it does not bind.
+            args = join(
+                (
+                    "::" * sprint(show, p; context = :module => mod)
+                        for p in params
+                ), ", "
+            )
             string(mod, ".", name, "(", args, ")")
         end
         sig_expr = Base.Docs.signature(Meta.parse(entry))
