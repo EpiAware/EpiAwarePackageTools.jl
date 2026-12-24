@@ -3744,7 +3744,11 @@
                 overridden = replace(
                     before,
                     r"(?m)^      julia_versions: .*$" => "      " *
-                        "julia_versions: '[\"1.11\", \"1\"]'",
+                        "julia_versions: '[\"1.11\", \"1\"]'";
+                    count = 1
+                )
+                overridden = replace(
+                    overridden,
                     r"(?m)^      julia_version: .*$" =>
                         "      julia_version: '1.12'"
                 )
@@ -3992,7 +3996,8 @@
                         SubstitutionString(
                         "\\1\\2" * pkg_comment *
                             "\\1coverage_directories: 'src,ext'\n"
-                    )
+                    );
+                    count = 1
                 )
                 @test cov_overridden != cov_before
                 write(cov_caller, cov_overridden)
@@ -4805,7 +4810,8 @@
                 overridden = replace(
                     overridden,
                     r"(?m)^      julia_versions: .*$" => "      " *
-                        "julia_versions: '[\"1.11\", \"1\", \"pre\"]'"
+                        "julia_versions: '[\"1.11\", \"1\", \"pre\"]'";
+                    count = 1
                 )
                 @test overridden != before
                 write(caller, overridden)
@@ -6021,8 +6027,7 @@ end
 @testitem "Julia floors in the managed standard (#246)" begin
     using Test
     using EpiAwarePackageTools
-    using EpiAwarePackageTools: _JULIA_FLOOR, _JULIA_COMPAT,
-        _JULIA_TEST_VERSIONS, _julia_test_versions, update
+    using EpiAwarePackageTools: _JULIA_FLOOR, _JULIA_COMPAT, update
 
     function _fake_pkg(dir; name = "Wombat", julia = nothing)
         compat = julia === nothing ? "" : "\n[compat]\njulia = \"$(julia)\"\n"
@@ -6040,53 +6045,68 @@ end
         # The ecosystem floor is 1.12, where `[workspace]` loading starts.
         @test _JULIA_FLOOR == v"1.12"
         @test _JULIA_COMPAT == "1.12"
-        # No lts leg, whatever the package declares.
-        @test _JULIA_TEST_VERSIONS == "'[\"1.12\", \"1\", \"pre\"]'"
-        mktempdir() do dir
-            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
-            _fake_pkg(dir; julia = "1.10, 1.11, 1.12")
-            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
-            _fake_pkg(dir; julia = "1.12")
-            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
-            # A package declaring more than the floor tests that version.
-            _fake_pkg(dir; julia = "1.13")
-            @test _julia_test_versions(dir) ==
-                "'[\"1.13\", \"1\", \"pre\"]'"
-        end
     end
 
-    @testset "the test caller is seeded at the floor, without lts" begin
-        function vline(dir)
-            wf = read(_p(dir, ".github/workflows/test.yaml"), String)
-            # Asserted against the `julia_versions:` line itself, not the whole
-            # file: the block's own comment mentions the lts leg.
-            @test !occursin("{{JULIA_TEST_VERSIONS}}", wf)
-            return only(
-                filter(l -> occursin("julia_versions:", l), split(wf, '\n'))
-            )
-        end
-        for julia in (nothing, "1.10, 1.11, 1.12")
+    # The `test.yaml` job called `name`, up to the next job or the end.
+    function job(wf, name)
+        m = match(Regex("(?ms)^  $name:\n.*?(?=^  [\\w-]+:\n|\\z)"), wf)
+        return m === nothing ? nothing : String(m.match)
+    end
+    workflow(dir) = read(_p(dir, ".github/workflows/test.yaml"), String)
+
+    @testset "the floor has its own Linux job, read from compat" begin
+        for julia in (nothing, "1.10, 1.11, 1.12", "1.13")
             mktempdir() do dir
                 _fake_pkg(dir; julia)
                 scaffold(dir)
-                @test occursin("[\"1.12\", \"1\", \"pre\"]", vline(dir))
-                @test !occursin("lts", vline(dir))
+                wf = workflow(dir)
+                main, minimum = job(wf, "test"), job(wf, "minimum")
+                @test occursin("julia_versions: '[\"1\", \"pre\"]'", main)
+                @test occursin("julia_versions: '[\"min\"]'", minimum)
+                @test occursin("os: '[\"ubuntu-latest\"]'", minimum)
+                # No version is typed for the floor.
+                @test !occursin("1.1", main * minimum)
             end
         end
     end
 
-    @testset "workflow versions below the compat floor are raised" begin
+    @testset "update adds the job without the test job's settings" begin
+        mktempdir() do dir
+            _fake_pkg(dir; julia = "1.12")
+            scaffold(dir)
+            caller = _p(dir, ".github/workflows/test.yaml")
+            wf = workflow(dir)
+            old = replace(
+                wf, job(wf, "minimum") => "",
+                "      upload_coverage: true\n" =>
+                    "      upload_coverage: true\n" *
+                    "      os_pull_request: '[\"macOS-latest\"]'\n"
+            )
+            write(caller, old)
+            update(dir)
+            after = workflow(dir)
+            minimum = job(after, "minimum")
+            @test occursin("os_pull_request: ''", minimum)
+            @test !occursin("macOS", minimum)
+            update(dir)
+            @test workflow(dir) == after
+        end
+    end
+
+    @testset "committed versions the floor job covers are dropped" begin
         using EpiAwarePackageTools: _raised_value
         low = v"1.13"
-        @test _raised_value("[\"1.12\", \"1\", \"pre\"]", low) ==
-            "[\"1.13\", \"1\", \"pre\"]"
-        # `lts` goes once 1.10 is out of range, and repeats collapse.
+        @test _raised_value("[\"1.13\", \"1\", \"pre\"]", low) ==
+            "[\"1\", \"pre\"]"
+        # `lts` goes once 1.10 is out of range, as does all below the floor.
         @test _raised_value("[\"1.11\", \"1.12\", \"lts\"]", low) ==
-            "[\"1.13\"]"
+            "[\"1\"]"
         @test _raised_value("1.12", low) == "1.13"
         # A single entry that is not `X.Y` is the package's own.
         @test _raised_value("1", low) == "1"
-        @test _raised_value("[\"1.13\", \"1\"]", low) == "[\"1.13\", \"1\"]"
+        @test _raised_value("[\"min\"]", low) == "[\"min\"]"
+        @test _raised_value("[\"1.14\", \"1\"]", low) ==
+            "[\"1.14\", \"1\"]"
     end
 
     @testset "the downgrade caller is pinned above the floor" begin
@@ -6180,7 +6200,8 @@ end
                     r"(?m)^      julia_versions: .*$" =>
                         "      # Pin the floor explicitly (Turing needs " *
                         "it).\n" *
-                        "      julia_versions: '[\"1.11\", \"1\", \"pre\"]'"
+                        "      julia_versions: '[\"1.11\", \"1\", \"pre\"]'";
+                    count = 1
                 )
             )
             res = update(dir)
@@ -8510,8 +8531,9 @@ end
         )
         path = _dest(dir, ".github/workflows/test.yaml")
         scaffold(dir)
-        # Omitting both keywords renders neither input.
-        @test !occursin(r"^\s*os(_pull_request)?:"m, read(path, String))
+        # Omitting both keywords renders neither input on the `test` job.
+        main(text) = first(split(text, "\n  minimum:\n"))
+        @test !occursin(r"^\s*os(_pull_request)?:"m, main(read(path, String)))
         scaffold(
             dir; force = true, test_timeout = 75,
             test_os = ["ubuntu-latest", "windows-latest", "macOS-latest"],
@@ -8533,8 +8555,13 @@ end
         @test occursin(
             "os_pull_request: '[\"ubuntu-latest\",\"windows-latest\"]'", t2
         )
-        @test count("os_pull_request:", t2) == 1
+        @test count("os_pull_request:", main(t2)) == 1
         @test occursin("\"macOS-latest\"]'", t2)
+        # The floor job stays on Linux, with the same time limit.
+        floor_job = split(t2, "\n  minimum:\n")[2]
+        @test occursin("os: '[\"ubuntu-latest\"]'", floor_job)
+        @test occursin("os_pull_request: ''", floor_job)
+        @test occursin("timeout_minutes: 75", floor_job)
         @test_throws ErrorException scaffold_inputs(dir; test_os = String[])
         @test_throws ErrorException scaffold_inputs(
             dir; test_os_pull_request = ["ubuntu latest"]
@@ -9046,30 +9073,27 @@ end
     mktempdir() do dir
         write(joinpath(dir, "Project.toml"), proj("1.13"))
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
-        # A fresh scaffold tests the declared floor.
         scaffold(dir)
-        @test occursin(
-            "julia_versions: '[\"1.13\", \"1\", \"pre\"]'", read(wf, String)
-        )
-        # A workflow written for an older floor is raised on the next sync, the
+        # A workflow that types an older floor loses it on the next sync, the
         # package's own entries (no `pre` here) staying, `lts` dropped.
         text = read(wf, String)
         text = replace(
-            text, "julia_versions: '[\"1.13\", \"1\", \"pre\"]'" =>
+            text, "julia_versions: '[\"1\", \"pre\"]'" =>
                 "julia_versions: '[\"1.12\", \"1\", \"lts\"]'"
         )
         text = replace(text, "julia_version: '1'" => "julia_version: '1.12'")
         write(wf, text)
         update(dir)
         synced = read(wf, String)
-        @test occursin("julia_versions: '[\"1.13\", \"1\"]'", synced)
+        @test occursin("julia_versions: '[\"1\"]'", synced)
+        @test occursin("julia_versions: '[\"min\"]'", synced)
         @test occursin("julia_version: '1.13'", synced)
         update(dir)
         @test read(wf, String) == synced
     end
 
     # A list that needs no change stays as written, whatever its spacing, and
-    # an emptied list falls back to the floor.
+    # an emptied list falls back to the current release.
     mktempdir() do dir
         write(joinpath(dir, "Project.toml"), proj("1.13"))
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
@@ -9077,19 +9101,19 @@ end
         seeded = read(wf, String)
         function with_versions(v)
             return replace(
-                seeded, "julia_versions: '[\"1.13\", \"1\", \"pre\"]'" =>
+                seeded, "julia_versions: '[\"1\", \"pre\"]'" =>
                     "julia_versions: '$v'"
             )
         end
         write(wf, with_versions("[1.12, \"1\"]"))
         update(dir)
-        @test occursin("julia_versions: '[\"1.13\", \"1\"]'", read(wf, String))
-        write(wf, with_versions("[\"1.13\",\"1\"]"))
+        @test occursin("julia_versions: '[\"1\"]'", read(wf, String))
+        write(wf, with_versions("[\"1.14\",\"1\"]"))
         update(dir)
-        @test occursin("julia_versions: '[\"1.13\",\"1\"]'", read(wf, String))
+        @test occursin("julia_versions: '[\"1.14\",\"1\"]'", read(wf, String))
         write(wf, with_versions("[\"lts\"]"))
         update(dir)
-        @test occursin("julia_versions: '[\"1.13\"]'", read(wf, String))
+        @test occursin("julia_versions: '[\"1\"]'", read(wf, String))
     end
 
     # A package still at the ecosystem floor is left alone.
@@ -9098,7 +9122,7 @@ end
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
         scaffold(dir)
         @test occursin(
-            "julia_versions: '[\"1.12\", \"1\", \"pre\"]'", read(wf, String)
+            "julia_versions: '[\"1\", \"pre\"]'", read(wf, String)
         )
         before = read(wf, String)
         update(dir)

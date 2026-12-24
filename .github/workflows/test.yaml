@@ -35,6 +35,16 @@ jobs:
       upload_coverage: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+  # The oldest Julia that `[compat] julia` allows, read from Project.toml, on
+  # Linux only.
+  minimum:
+    uses: EpiAware/.github/.github/workflows/tests.yml@b29a7aeab5f1b5f82202e21a9e26715b304ffffb
+    with:
+      julia_versions: '["min"]'
+      os: '["ubuntu-latest"]'
+      os_pull_request: ''
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   downgrade-compat:
     uses: EpiAware/.github/.github/workflows/downgrade.yml@b29a7aeab5f1b5f82202e21a9e26715b304ffffb
