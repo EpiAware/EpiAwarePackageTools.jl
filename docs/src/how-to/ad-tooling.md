@@ -84,8 +84,9 @@ Each backend's open failures are printed with their causes, and added to the Git
 
 Every backend is compared to the ForwardDiff reference, so an error specific to ForwardDiff would pass unseen.
 The ForwardDiff job therefore also checks each reference against finite differences ([`test_reference_gradients`](@ref)).
-It does this for scenarios with at most 20 inputs, at `rtol = 1e-4`.
-The check calls `DifferentiationInterface.gradient` with the `AutoFiniteDifferences` backend, a 5-point central method from FiniteDifferences.jl.
+It checks a scenario of at most 20 inputs entry by entry, and a longer one along 10 random directions, at `rtol = 1e-4`.
+An input at the end of its range, where the function has a finite value on one side only, is differenced to that side.
+The check uses the 5-point methods of FiniteDifferences.jl.
 It therefore needs `FiniteDifferences` in the `test/ad` environment.
 `scaffold` seeds it, and `update` adds it to an existing `test/ad/Project.toml`.
 Where they are meaningless (a non-smooth scenario), name it in `reference_skip_scenarios()` with the reason.

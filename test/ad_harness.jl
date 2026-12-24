@@ -265,8 +265,21 @@
             backends = reg.backends,
         )
         @test failures(() -> test_reference_gradients(bad)) == 1
-        # Opt out by the registry (with a reason), or by size.
-        test_reference_gradients(bad; max_dim = 1)
+        # A long input is checked along random directions instead.
+        @test failures(() -> test_reference_gradients(bad; max_dim = 1)) == 1
+        test_reference_gradients(reg; max_dim = 1)
+        # An entry at the end of its range is differenced to one side.
+        ends(x) = x[1] < 0 || x[2] > 1 ? -Inf : sum(abs2, x)
+        at_end = DIT.Scenario{:gradient, :out}(
+            ends, [0.0, 1.0]; name = "at_end", res1 = [0.0, 2.0]
+        )
+        ended = (
+            scenarios = (; with_reference = true) -> [at_end],
+            backends = reg.backends,
+        )
+        test_reference_gradients(ended)
+        test_reference_gradients(ended; max_dim = 1)
+        # Opt out by the registry, with a reason.
         test_reference_gradients(
             merge(
                 bad,
