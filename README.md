@@ -1,10 +1,12 @@
-# EpiAwarePackageTools.jl <img src="docs/src/assets/logo.svg" width="150" alt="EpiAwarePackageTools logo" align="right">
+# EpiAwarePackageTools.jl <picture><source media="(prefers-color-scheme: dark)" srcset="docs/src/assets/logo-dark.svg"><img src="docs/src/assets/logo.svg" width="150" alt="EpiAwarePackageTools logo" align="right"></picture>
 
 <!-- badges:start -->
 | **Documentation** | **Build Status** | **Code Quality** | **License & DOI** | **Downloads** |
 |:-----------------:|:----------------:|:----------------:|:-----------------:|:-------------:|
 | [![Stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://epiawarepackagetools.epiaware.org/stable/) [![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://epiawarepackagetools.epiaware.org/dev/) | [![Test](https://github.com/EpiAware/EpiAwarePackageTools.jl/actions/workflows/test.yaml/badge.svg?branch=main)](https://github.com/EpiAware/EpiAwarePackageTools.jl/actions/workflows/test.yaml) [![codecov](https://codecov.io/gh/EpiAware/EpiAwarePackageTools.jl/graph/badge.svg)](https://codecov.io/gh/EpiAware/EpiAwarePackageTools.jl) | [![code style: runic](https://img.shields.io/badge/code_style-%E1%9A%B1%E1%9A%A2%E1%9A%BE%E1%9B%81%E1%9A%B2-black)](https://github.com/fredrikekre/Runic.jl) [![Aqua QA](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl) [![JET](https://img.shields.io/badge/%E2%9C%88%EF%B8%8F%20tested%20with%20-%20JET.jl%20-%20red)](https://github.com/aviatesk/JET.jl) | [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT) | [![Downloads](https://img.shields.io/badge/dynamic/json?url=http%3A%2F%2Fjuliapkgstats.com%2Fapi%2Fv1%2Ftotal_downloads%2FEpiAwarePackageTools&query=total_requests&label=Downloads)](https://juliapkgstats.com/pkg/EpiAwarePackageTools) [![Downloads](https://img.shields.io/badge/dynamic/json?url=http%3A%2F%2Fjuliapkgstats.com%2Fapi%2Fv1%2Fmonthly_downloads%2FEpiAwarePackageTools&query=total_requests&suffix=%2Fmonth&label=Downloads)](https://juliapkgstats.com/pkg/EpiAwarePackageTools) |
 <!-- badges:end -->
+
+Set up and check a Julia package's tests, documentation and CI in one call.
 
 ## Why EpiAwarePackageTools?
 
@@ -32,7 +34,7 @@ EpiAwarePackageTools.update(pkgdir(MyPackage))
 
 ## Installation
 
-Once the package is registered in the General registry:
+Install it from the General registry:
 
 ```julia
 pkg> add EpiAwarePackageTools
@@ -68,19 +70,24 @@ Pkg.add("EpiAwarePackageTools")
 
 ## Part of the EpiAware ecosystem
 
-EpiAwarePackageTools is part of [EpiAware](https://epiaware.org), a set of composable tools for infectious disease modelling. See the [other packages](https://github.com/EpiAware) in the ecosystem.
+EpiAwarePackageTools is part of [EpiAware](https://epiaware.org), a set of composable tools for infectious disease modelling.
+See the [other packages](https://github.com/EpiAware) in the ecosystem.
 
 ## Contributing
 
-We welcome contributions and new contributors! Please open an issue or pull request on [GitHub](https://github.com/EpiAware/EpiAwarePackageTools.jl). This package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
+We welcome contributions and new contributors!
+Please open an issue or pull request on [GitHub](https://github.com/EpiAware/EpiAwarePackageTools.jl).
+This package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
 
 ## How to cite
 
-If you use EpiAwarePackageTools in your work, please cite it. Citation metadata lives in [`CITATION.cff`](https://github.com/EpiAware/EpiAwarePackageTools.jl/blob/main/CITATION.cff), which GitHub renders as a "Cite this repository" button on the repository page.
+If you use EpiAwarePackageTools in your work, please cite it.
+Citation metadata lives in `CITATION.cff` in the repository root, which GitHub renders as a "Cite this repository" button on the [repository page](https://github.com/EpiAware/EpiAwarePackageTools.jl).
 
 ## Code of conduct
 
-Please note that the EpiAwarePackageTools project is released with a [Contributor Code of Conduct](https://github.com/EpiAware/.github/blob/main/CODE_OF_CONDUCT.md). By contributing, you agree to abide by its terms.
+Please note that the EpiAwarePackageTools project is released with a [Contributor Code of Conduct](https://github.com/EpiAware/.github/blob/main/CODE_OF_CONDUCT.md).
+By contributing, you agree to abide by its terms.
 <!-- standard-sections:end -->
 
 ## License

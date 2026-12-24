@@ -1,9 +1,9 @@
-# Unit tests for the generic docs-build machinery (EpiAwarePackageTools.DocsBuild).
-# These exercise the page generators in isolation. One testitem
-# ("build_docs: benchmarks pipeline + shipped nav") drives the full
-# `build_docs` orchestration, for the two steps with no other observable
-# surface: which directory each Literate pipeline renders into, and which
-# nav the shipped VitePress sidebar carries.
+# Unit tests for the generic docs-build machinery
+# (EpiAwarePackageTools.DocsBuild). These exercise the page generators in
+# isolation. One testitem ("build_docs: benchmarks pipeline + shipped nav")
+# drives the full `build_docs` orchestration, for the two steps with no other
+# observable surface: which directory each Literate pipeline renders into, and
+# which nav the shipped VitePress sidebar carries.
 
 @testitem "DocsBuild page generators" begin
     using Test
@@ -77,6 +77,58 @@
         @test occursin("REWRITTEN", out)
         # With no strip sections, content tables are kept.
         @test occursin("| 1 | 2 |", out)
+    end
+
+    @testset "build_index: pasted output after a run block is dropped" begin
+        mktempdir() do dir
+            readme = joinpath(dir, "README.md")
+            dest = joinpath(dir, "index.md")
+            write(
+                readme, """
+                ```julia
+                1 + 1
+                ```
+
+                ```
+                pasted untagged
+                ```
+
+                ```julia
+                2 + 2
+                ```
+                ```text
+                pasted text
+                ```
+
+                ```julia
+                using Pkg
+                Pkg.add("Example")
+                ```
+
+                ```
+                kept after code that did not run
+                ```
+
+                The layout:
+
+                ```
+                kept listing
+                ```
+                """
+            )
+            DB.build_index(; readme = readme, dest = dest, repo = "Org/Pkg.jl")
+            page = read(dest, String)
+            @test !occursin("pasted", page)
+            @test occursin("kept after code that did not run", page)
+            @test occursin("kept listing", page)
+            @test count("```@example readme", page) == 2
+
+            DB.build_index(;
+                readme = readme, dest = dest, repo = "Org/Pkg.jl",
+                execute = false
+            )
+            @test occursin("pasted untagged", read(dest, String))
+        end
     end
 
     @testset "build_index: named-section stripping" begin
@@ -415,6 +467,26 @@
         @test occursin("<!-- not a comment -->", out)
     end
 
+    @testset "build_release_notes: an @ref in release text is not a link" begin
+        dir = mktempdir()
+        header = joinpath(dir, "header.jl")
+        write(header, _plain_header)
+        dest = joinpath(dir, "release-notes.md")
+        body = "- Fix [](@ref) links (#1)\n- [`f`](@ref Pkg.f) too\n" *
+            "- quoted `[](@ref)` stays\n\n```\n[](@ref)\n```\n"
+        DB.build_release_notes(;
+            repo = "Org/Pkg.jl", header_file = header, dest = dest,
+            releases = Any[
+                Dict{String, Any}("tag_name" => "v2.0.0", "body" => body),
+            ]
+        )
+        out = read(dest, String)
+        @test occursin("Fix [] (@ref) links", out)
+        @test occursin("[`f`] (@ref Pkg.f) too", out)
+        @test occursin("quoted `[](@ref)` stays", out)
+        @test occursin("```\n[](@ref)\n```", out)
+    end
+
     @testset "build_release_notes: an open fence cannot swallow the page" begin
         dir = mktempdir()
         header = joinpath(dir, "header.jl")
@@ -487,7 +559,10 @@
                 "\"# Old\\n\\nSee NEWS.md below.\\n\\n\"\n"
         )
         dest = joinpath(dir, "release-notes.md")
-        @test_logs (:warn, r"NEWS.md") match_mode = :any DB.build_release_notes(;
+        @test_logs (
+            :warn,
+            r"NEWS.md",
+        ) match_mode = :any DB.build_release_notes(;
             repo = "Org/Pkg.jl", header_file = header, dest = dest,
             fetch = false
         )
@@ -579,7 +654,12 @@
             "https://github.com/Org/Pkg.jl/tree/benchmarks/history", out
         )
         # Linkcheck-ignore regexes returned for the history URLs.
-        @test any(r -> occursin(r, "raw.githubusercontent.com/Org/Pkg.jl/benchmarks"), lc)
+        @test any(
+            r -> occursin(
+                r,
+                "raw.githubusercontent.com/Org/Pkg.jl/benchmarks"
+            ), lc
+        )
     end
 
     @testset "build_benchmark_page: project_root/notes_file defaults " begin
@@ -914,7 +994,10 @@
         DB._write_benchmark_summary(
             io5,
             [
-                (suite = "Baseline", ratio = missing, trend = "→", status = "n/a"),
+                (
+                    suite = "Baseline", ratio = missing, trend = "→",
+                    status = "n/a",
+                ),
                 (suite = "AD", ratio = missing, trend = "→", status = "n/a"),
             ]
         )
@@ -1371,6 +1454,43 @@
         end
     end
 
+    @testset "_write_tutorial_stubs keeps the source's section headings" begin
+        mktempdir() do dir
+            tdir = mkpath(joinpath(dir, "tutorials"))
+            write(
+                joinpath(tdir, "a.jl"),
+                """
+                # # [A](@id a)
+
+                ## a code comment, not a heading
+                x = 1
+
+                # ## Fitting the model
+
+                md\"\"\"
+                ### [Choosing](@id choosing)
+
+                ```
+                ## inside a fence
+                ```
+                \"\"\"
+
+                # ## [Retitled below](@id kept)
+                """
+            )
+            stub = "# [A](@id a)\n\n## [Kept](@id kept)"
+            DB._write_tutorial_stubs(tdir, ["a.md" => stub])
+            out = read(joinpath(tdir, "a.md"), String)
+            @test occursin("\n## Fitting the model\n", out)
+            @test occursin("\n### [Choosing](@id choosing)\n", out)
+            @test count("(@id a)", out) == 1
+            @test count("(@id kept)", out) == 1
+            @test !occursin("code comment", out)
+            @test !occursin("inside a fence", out)
+            @test !occursin("x = 1", out)
+        end
+    end
+
     @testset "_render_tutorials: skip_notebooks stubs only heavy" begin
         # Calls the exact `build_docs` tutorial step (`_render_tutorials`)
         # directly, rather than the full makedocs pipeline: under
@@ -1575,7 +1695,8 @@ end
     )
 
     pubs, privs = DB.api_bindings(Pkg160)
-    # Re-exported and native bindings now appear in the public API (were missed).
+    # Re-exported and native bindings now appear in the public API (were
+    # missed).
     @test :owned_reexport in pubs
     @test :native in pubs
     # Documented-but-unexported bindings stay internal.
@@ -1598,8 +1719,9 @@ end
     pub = read(joinpath(lib, "public.md"), String)
     @test occursin("Pkg160.owned_reexport", pub)
     if VERSION >= v"1.11"
-        # `dep_public` is only public where the `public` keyword parses (>=1.11),
-        # so it appears as a documented public binding on the API page only there.
+        # `dep_public` is only public where the `public` keyword parses
+        # (>=1.11), so it appears as a documented public binding on the API page
+        # only there.
         @test occursin("Pkg160.dep_public", pub)
     end
 end
@@ -1722,7 +1844,7 @@ end
     # module's own docstring (its `v === nameof(mod) && continue`), so before
     # the fix nothing ever put it in a `@docs` block and a `:all` scan always
     # flagged it, however tidy the rest of the docs were.
-    """
+    @doc raw"""
     Pkg313 docstring.
     """
     module Pkg313
@@ -2100,11 +2222,8 @@ end
 
         # A single-branch clone tracking only `main` — the CI docs checkout
         # shape. `origin/benchmarks` is absent until an explicit fetch.
-        run(
-            pipeline(
-                `git clone -q --single-branch --branch main $origin $clone`; q...
-            )
-        )
+        clone_main = `git clone -q --single-branch --branch main $origin $clone`
+        run(pipeline(clone_main; q...))
         @test DB._benchmarks_ref(clone; fetch = false) === nothing
         # The refspec fetch creates the `origin/benchmarks` tracking ref so the
         # lookup resolves it. A bare `git fetch origin benchmarks` (the old
@@ -2455,6 +2574,32 @@ end
     @test !occursin("Pkg290.mean\r\n", pub)
 end
 
+@testitem "build_api_pages: a UnionAll signature stays qualified" begin
+    using Test
+    using EpiAwarePackageTools
+    using Statistics: Statistics, mean
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    # `AbstractVector{>:Missing}` printed and evaluated again gives a type
+    # that is equal to the recorded signature but not identical to it.
+    module PkgUnionAll
+    using Statistics: Statistics, mean
+    struct OwnType end
+    "PkgUnionAll's own docstring."
+    Statistics.mean(::OwnType, ::AbstractVector{>:Missing}) = 0.0
+    export OwnType, mean
+    end
+
+    lib = joinpath(mktempdir(), "lib")
+    @test_logs match_mode = :any min_level = Base.CoreLogging.Warn begin
+        DB.build_api_pages(PkgUnionAll, lib)
+    end
+    pub = read(joinpath(lib, "public.md"), String)
+    @test occursin("PkgUnionAll.mean(::", pub)
+    @test occursin(">:Missing", pub)
+    @test !occursin("PkgUnionAll.mean\n", pub)
+end
+
 @testitem "build_api_pages: an optional-arg method falls back, not crashes" begin
     using Test
     using EpiAwarePackageTools
@@ -2573,7 +2718,10 @@ end
                 "WombatRandomExt = \"Random\"\n" *
                 "WombatBothExt = [\"Random\", \"AbsentTrigger\"]\n"
         )
-        res = @test_logs (:warn, r"AbsentTrigger") DB._load_extension_triggers(dir)
+        res = @test_logs (
+            :warn,
+            r"AbsentTrigger",
+        ) DB._load_extension_triggers(dir)
         @test res.loaded == ["Random"]
         @test res.skipped == ["AbsentTrigger"]
         # The extension module is only present once its trigger loaded; a
@@ -2656,8 +2804,9 @@ end
     # to be loaded as a real package rather than defined inline.
     push!(LOAD_PATH, root)
     try
-        @eval import NavProbe
-        mod = NavProbe
+        # In `Main`, as `using` in a `docs/make.jl` puts it.
+        @eval Main import NavProbe
+        mod = Base.invokelatest(getfield, Main, :NavProbe)
 
         # A nav that names both benchmark pages, but only `ad-comparison.md`
         # is ever registered for rendering (`benchmark_page = false` skips
@@ -2708,6 +2857,18 @@ end
         @test occursin("text: 'Benchmarks'", nav)
         @test occursin("link: '/benchmarks/ad-comparison'", nav)
         @test !occursin("over-time", nav)
+
+        # An unresolved `@ref` fails the build.
+        broken = "# [Guide](@id guide)\n\n[gone](@ref nowhere)"
+        @test_throws "cross_references" Base.invokelatest(
+            EpiAwarePackageTools.build_docs, mod;
+            repo = "Org/NavProbe.jl", authors = "Nobody",
+            pages = ["Guide" => "tutorials/guide.md"],
+            skip_notebooks = true, tutorials_subdir = "tutorials",
+            heavy_tutorials = ["guide.jl"],
+            tutorial_stubs = ["guide.md" => broken],
+            benchmark_page = false, build_vitepress = false, deploy = false
+        )
     finally
         filter!(!=(root), LOAD_PATH)
     end
@@ -3528,17 +3689,18 @@ end
     using Documenter
     using DocumenterVitepress
     using EpiAwarePackageTools
+    using EpiAwarePackageTools: scaffold_inputs
     const DB = EpiAwarePackageTools.DocsBuild
 
     @eval module _LlmsFixturePkg
-    """
+    @doc raw"""
         _LlmsFixturePkg
 
     Module summary fallback for llms.txt.
     """
     _LlmsFixturePkg
 
-    """
+    @doc raw"""
         greet(name)
 
     Return a friendly greeting for `name` of type `T<:AbstractString`.
@@ -3547,14 +3709,14 @@ end
     """
     greet(name) = "Hello, \$name"
 
-    """
+    @doc raw"""
         farewell(name)
 
     Return a farewell message for `name`.
     """
     farewell(name) = "Bye, \$name"
 
-    """
+    @doc raw"""
         _secret()
 
     Internal helper that must stay out of public API listings.
@@ -3566,12 +3728,19 @@ end
 
     @testset "base URL normalisation across subdomain, EpiAware project path, and other orgs" begin
         # Subdomain form (explicit deploy_url)
-        @test DB._llms_base_url("censoreddistributions.epiaware.org", "EpiAware/CensoredDistributions.jl", "stable") ==
+        @test DB._llms_base_url(
+            "censoreddistributions.epiaware.org",
+            "EpiAware/CensoredDistributions.jl", "stable"
+        ) ==
             "https://censoreddistributions.epiaware.org/stable/"
         @test DB._llms_base_url("https://censoreddistributions.epiaware.org/", "EpiAware/CensoredDistributions.jl", "stable") ==
             "https://censoreddistributions.epiaware.org/stable/"
-        # EpiAware project-path form (`deploy_url = nothing` derives `epiaware.org/<Repo>` via `_docs_pages_apex`)
-        @test DB._llms_base_url(nothing, "EpiAware/ScoringRules.jl", "stable") ==
+        # EpiAware project-path form (`deploy_url = nothing` derives
+        # `epiaware.org/<Repo>` via `_docs_pages_apex`)
+        @test DB._llms_base_url(
+            nothing, "EpiAware/ScoringRules.jl",
+            "stable"
+        ) ==
             "https://epiaware.org/ScoringRules.jl/stable/"
         @test DB._llms_base_url(nothing, "EpiAware/skills", "dev") ==
             "https://epiaware.org/skills/dev/"
@@ -3677,56 +3846,83 @@ end
             )
             @test isfile(res.llms)
             @test res.llms == joinpath(dest_dir, "llms.txt")
-            # Progressive disclosure: never emit a monolithic llms-full.txt bundle
+            # Progressive disclosure: never emit a monolithic llms-full.txt
+            # bundle
             @test !isfile(joinpath(dest_dir, "llms-full.txt"))
             # src_dir must never be dirtied with llms.txt
             @test !isfile(joinpath(src_dir, "llms.txt"))
 
             txt = read(res.llms, String)
             @test startswith(txt, "# _LlmsFixturePkg.jl\n")
-            @test occursin("> Composable epidemiological helpers in Julia.", txt)
+            @test occursin(
+                "> Composable epidemiological helpers in Julia.",
+                txt
+            )
             @test !occursin("Second sentence stays out", txt)
             @test occursin("Base URL: https://fixture.epiaware.org/stable/", txt)
             @test occursin("https://github.com/EpiAware/Fixture.jl", txt)
             @test occursin("@doc _LlmsFixturePkg.", txt)
-            # llmstxt.org v2.1: H3 preamble note appears before the first H2 file-list section
+            # llmstxt.org v2.1: H3 preamble note appears before the first H2
+            # file-list section
             @test occursin("### Public API", txt)
             @test !occursin(r"^## Public API"m, txt)
-            @test findfirst("### Public API", txt) < findfirst("## Tutorials", txt)
+            @test findfirst("### Public API", txt) < findfirst(
+                "## Tutorials",
+                txt
+            )
             @test occursin("## Tutorials", txt)
             @test occursin(
-                "- [Intro](tutorials/intro.md): Walk through a minimal greeting workflow.",
+                "- [Intro](tutorials/intro.md): Walk through a minimal " *
+                    "greeting workflow.",
                 txt,
             )
             @test occursin("- [Public API](lib/public.md)", txt)
-            # One-line signature / opening docstring line only (not full docstring body)
+            # One-line signature / opening docstring line only (not full
+            # docstring body)
             @test occursin("`greet`", txt)
-            @test occursin("Return a friendly greeting for `name` of type `T<:AbstractString`.", txt)
+            @test occursin(
+                "Return a friendly greeting for `name` of type " *
+                    "`T<:AbstractString`.", txt
+            )
             @test !occursin("Longer second paragraph", txt)
             @test !occursin("`_secret`", txt)
 
-            # Cleaned individual per-page Markdown files land alongside HTML routes in dest_dir
+            # Cleaned individual per-page Markdown files land alongside HTML
+            # routes in dest_dir
             idx_md = read(joinpath(dest_dir, "index.md"), String)
-            @test occursin("Composable epidemiological helpers in Julia.", idx_md)
+            @test occursin(
+                "Composable epidemiological helpers in Julia.",
+                idx_md
+            )
             @test !occursin("EditURL =", idx_md)
             @test !occursin("badges:start", idx_md)
             @test !occursin("logo.svg", idx_md)
             @test !occursin("{#quickstart}", idx_md)
-            @test occursin("<!-- literal comment inside fence survives -->", idx_md)
+            @test occursin(
+                "<!-- literal comment inside fence survives -->",
+                idx_md
+            )
 
             intro_md = read(joinpath(dest_dir, "tutorials", "intro.md"), String)
-            @test occursin("Walk through a minimal greeting workflow.", intro_md)
+            @test occursin(
+                "Walk through a minimal greeting workflow.",
+                intro_md
+            )
             @test !occursin("{#intro-anchor}", intro_md)
             @test !occursin("::: tip", intro_md)
             @test !occursin("<div class=\"widget\">", intro_md)
 
             pub_md = read(joinpath(dest_dir, "lib", "public.md"), String)
-            @test occursin("Return a friendly greeting for `name` of type `T<:AbstractString`.", pub_md)
+            @test occursin(
+                "Return a friendly greeting for `name` of type " *
+                    "`T<:AbstractString`.", pub_md
+            )
             @test occursin("Longer second paragraph", pub_md)
             @test !occursin("Internal helper that must stay out", pub_md)
 
-            # Public API preamble cap: above `max_api_summaries`, list names compactly
-            # without per-symbol descriptions to keep `llms.txt` concise.
+            # Public API preamble cap: above `max_api_summaries`, list names
+            # compactly without per-symbol descriptions to keep `llms.txt`
+            # concise.
             dest_capped = joinpath(dir, "out_capped")
             res_capped = DB.build_llms_txt(
                 _LlmsFixturePkg;
@@ -3739,7 +3935,10 @@ end
                 max_api_summaries = 1,
             )
             txt_capped = read(res_capped.llms, String)
-            @test occursin("Public symbols (2): `farewell`, `greet`.", txt_capped)
+            @test occursin(
+                "Public symbols (2): `farewell`, `greet`.",
+                txt_capped
+            )
             @test !occursin("Return a friendly greeting", txt_capped)
             @test occursin("[Public API](lib/public.md)", txt_capped)
         end
@@ -3771,14 +3970,29 @@ end
     end
 
     @testset "real DocumenterVitepress .documenter/ output strips all HTML/Vue tags outside code" begin
+        # `@docs` blocks resolve `EpiAwarePackageTools.…` in `Main`, which a
+        # TestItemRunner sandbox does not populate. Bind it as `run_doctests`
+        # does, only when absent, so the docstrings are found whatever ran
+        # before this item.
+        isdefined(Main, :EpiAwarePackageTools) ||
+            Core.eval(
+            Main, :(const EpiAwarePackageTools = $EpiAwarePackageTools)
+        )
         mktempdir() do raw_dir
-            # Resolve macOS `/var` -> `/private/var` symlink so DocumenterVitepress's
-            # `relpath(page.build, builddir)` sees a single canonical root.
+            # Resolve macOS `/var` -> `/private/var` symlink so
+            # DocumenterVitepress's `relpath(page.build, builddir)` sees a
+            # single canonical root.
             dir = realpath(raw_dir)
             docs_dir = joinpath(dir, "docs")
             src_dir = joinpath(docs_dir, "src")
             mkpath(joinpath(src_dir, "tutorials"))
             mkpath(joinpath(src_dir, "lib"))
+            # The oldest DocumenterVitepress the downgrade job resolves runs
+            # `git tag` without catching its failure, which outside a
+            # repository aborts the build.
+            run(
+                pipeline(`git init -q $dir`; stdout = devnull, stderr = devnull)
+            )
 
             write(
                 joinpath(src_dir, "index.md"),
@@ -3837,7 +4051,10 @@ end
                 Documenter.makedocs(;
                     root = docs_dir,
                     sitename = "EpiAwarePackageTools.jl",
-                    modules = [EpiAwarePackageTools, EpiAwarePackageTools.DocsBuild],
+                    modules = [
+                        EpiAwarePackageTools,
+                        EpiAwarePackageTools.DocsBuild,
+                    ],
                     pages = pages,
                     clean = true,
                     doctest = false,
@@ -3857,10 +4074,16 @@ end
 
             built_md_dir = joinpath(docs_dir, "build", ".documenter")
             @test isdir(built_md_dir)
-            raw_guide = read(joinpath(built_md_dir, "tutorials", "guide.md"), String)
+            raw_guide = read(
+                joinpath(built_md_dir, "tutorials", "guide.md"),
+                String
+            )
             # Confirm real DocumenterVitepress staged Markdown actually emits
             # `<details>`, `<summary>`, `<Badge>`, `<a ...>` HTML chrome.
-            @test occursin("<details class='jldocstring custom-block'", raw_guide)
+            @test occursin(
+                "<details class='jldocstring custom-block'",
+                raw_guide
+            )
             @test occursin("<summary>", raw_guide)
             @test occursin("<Badge", raw_guide)
 
@@ -3876,8 +4099,9 @@ end
                 built_md_dir = built_md_dir,
             )
 
-            # Strip fenced code blocks and inline backtick code spans, then assert
-            # zero HTML/Vue tags (and zero bare `<` on Documenter-staged pages) remain.
+            # Strip fenced code blocks and inline backtick code spans, then
+            # assert zero HTML/Vue tags (and zero bare `<` on Documenter-staged
+            # pages) remain.
             function prose_without_code(md::AbstractString)
                 out = IOBuffer()
                 in_fence = false
@@ -3899,12 +4123,17 @@ end
                 @test !startswith(cleaned, "---\n")
             end
             pub_cleaned = read(joinpath(dest_dir, "lib", "public.md"), String)
-            @test !occursin(
-                r"</?(?:details|summary|Badge|a|span|div|img|script|style|ClientOnly|video)\b"i,
-                prose_without_code(pub_cleaned),
+            html_tags = Regex(
+                raw"</?(?:details|summary|Badge|a|span|div|img|script|style|" *
+                    raw"ClientOnly|video)\b",
+                "i"
             )
+            @test !occursin(html_tags, prose_without_code(pub_cleaned))
 
-            guide_cleaned = read(joinpath(dest_dir, "tutorials", "guide.md"), String)
+            guide_cleaned = read(
+                joinpath(dest_dir, "tutorials", "guide.md"),
+                String
+            )
             @test occursin("build_llms_txt", guide_cleaned)
             @test occursin("`T<:AbstractString`", guide_cleaned)
             @test occursin("progressive-disclosure", guide_cleaned)
@@ -3912,12 +4141,16 @@ end
             @test !occursin("<Badge", guide_cleaned)
             @test !occursin("<summary", guide_cleaned)
 
-            internals_cleaned = read(joinpath(dest_dir, "lib", "internals.md"), String)
+            internals_cleaned = read(
+                joinpath(dest_dir, "lib", "internals.md"),
+                String
+            )
             @test occursin("_guard_empty_anchors", internals_cleaned)
             @test occursin("empty anchor id", internals_cleaned)
             @test !occursin("<details", internals_cleaned)
 
-            # Project-pages canonical URL derived automatically when deploy_url === nothing
+            # Project-pages canonical URL derived automatically when deploy_url
+            # === nothing
             llms_txt = read(res.llms, String)
             @test occursin("Base URL: https://epiaware.org/EpiAwarePackageTools.jl/stable/", llms_txt)
         end
@@ -3928,10 +4161,14 @@ end
             src_dir = joinpath(dir, "src")
             build_dir = joinpath(dir, "build")
             mkpath(src_dir)
-            write(joinpath(src_dir, "index.md"), "# _LlmsFixturePkg\n\nShort summary.\n")
+            write(
+                joinpath(src_dir, "index.md"), "# _LlmsFixturePkg\n\nShort " *
+                    "summary.\n"
+            )
             pages = Any["Home" => "index.md"]
 
-            # Case 1: VitePress multi-base build (`bases.txt` -> build/1, build/2)
+            # Case 1: VitePress multi-base build (`bases.txt` -> build/1,
+            # build/2)
             mkpath(joinpath(build_dir, "1"))
             mkpath(joinpath(build_dir, "2"))
             write(joinpath(build_dir, "bases.txt"), "v1.0.0\nstable\n")
@@ -3954,11 +4191,19 @@ end
             @test isfile(joinpath(build_dir, "2", ".nojekyll"))
             @test !isfile(joinpath(build_dir, "2", "llms-full.txt"))
             @test occursin("Base URL: https://fixture.epiaware.org/v1.0.0/", read(joinpath(build_dir, "1", "llms.txt"), String))
-            @test occursin("- [Home](index.md)", read(joinpath(build_dir, "1", "llms.txt"), String))
+            @test occursin(
+                "- [Home](index.md)", read(
+                    joinpath(
+                        build_dir, "1",
+                        "llms.txt"
+                    ), String
+                )
+            )
             @test occursin("Base URL: https://fixture.epiaware.org/stable/", read(joinpath(build_dir, "2", "llms.txt"), String))
             @test !isfile(joinpath(src_dir, "llms.txt"))
 
-            # Case 2: Non-VitePress build (`build_vitepress = false`, no bases.txt)
+            # Case 2: Non-VitePress build (`build_vitepress = false`, no
+            # bases.txt)
             build_plain = joinpath(dir, "build_plain")
             mkpath(build_plain)
             emitted_plain = DB._emit_llms_to_build(
@@ -3980,7 +4225,10 @@ end
             # returns cleanly instead of aborting the docs deploy.
             blocker = joinpath(dir, "not_a_dir")
             write(blocker, "blocking file")
-            emitted_err = @test_logs (:warn, r"Failed to generate llms\.txt") DB._emit_llms_to_build(
+            emitted_err = @test_logs (
+                :warn,
+                r"Failed to generate llms\.txt",
+            ) DB._emit_llms_to_build(
                 _LlmsFixturePkg;
                 pages = pages,
                 src_dir = src_dir,
@@ -4000,7 +4248,8 @@ end
     end
 
     @testset "_ensure_gh_pages_nojekyll adds .nojekyll idempotently on gh-pages" begin
-        # Without GITHUB_TOKEN and without an explicit remote_url, it is a safe no-op.
+        # Without GITHUB_TOKEN and without an explicit remote_url, it is a safe
+        # no-op.
         withenv("GITHUB_TOKEN" => nothing) do
             @test DB._ensure_gh_pages_nojekyll("EpiAware/Fixture.jl") == false
         end
@@ -4008,28 +4257,63 @@ end
         mktempdir() do dir
             bare = joinpath(dir, "remote.git")
             seed = joinpath(dir, "seed")
-            run(pipeline(`git init --bare --quiet $bare`; stdout = devnull, stderr = devnull))
-            run(pipeline(`git clone --quiet $bare $seed`; stdout = devnull, stderr = devnull))
-            run(pipeline(`git -C $seed checkout --quiet -b gh-pages`; stdout = devnull, stderr = devnull))
-            write(joinpath(seed, "index.html"), "<meta http-equiv=\"refresh\" content=\"0; url=./stable/\"/>\n")
-            run(pipeline(`git -C $seed add index.html`; stdout = devnull, stderr = devnull))
             run(
                 pipeline(
-                    `git -C $seed -c user.name=test -c user.email=test@example.com commit -q -m "seed"`;
+                    `git init --bare --quiet $bare`; stdout = devnull,
+                    stderr = devnull
+                )
+            )
+            run(
+                pipeline(
+                    `git clone --quiet $bare $seed`; stdout = devnull,
+                    stderr = devnull
+                )
+            )
+            run(
+                pipeline(
+                    `git -C $seed checkout --quiet -b gh-pages`;
                     stdout = devnull, stderr = devnull
                 )
             )
-            run(pipeline(`git -C $seed push --quiet origin gh-pages`; stdout = devnull, stderr = devnull))
+            write(
+                joinpath(seed, "index.html"),
+                "<meta http-equiv=\"refresh\" " *
+                    "content=\"0; url=./stable/\"/>\n"
+            )
+            run(
+                pipeline(
+                    `git -C $seed add index.html`; stdout = devnull,
+                    stderr = devnull
+                )
+            )
+            committer = `-c user.name=test -c user.email=test@example.com`
+            run(
+                pipeline(
+                    `git -C $seed $committer commit -q -m seed`;
+                    stdout = devnull, stderr = devnull
+                )
+            )
+            run(
+                pipeline(
+                    `git -C $seed push --quiet origin gh-pages`;
+                    stdout = devnull, stderr = devnull
+                )
+            )
 
             # First run adds `.nojekyll` to gh-pages root and pushes.
-            @test DB._ensure_gh_pages_nojekyll("EpiAware/Fixture.jl"; remote_url = bare) == true
-            tree_files = split(readchomp(`git -C $bare ls-tree --name-only gh-pages`), '\n')
+            ensure() = DB._ensure_gh_pages_nojekyll(
+                "EpiAware/Fixture.jl"; remote_url = bare
+            )
+            @test ensure() == true
+            listing = `git -C $bare ls-tree --name-only gh-pages`
+            tree_files = split(readchomp(listing), '\n')
             @test ".nojekyll" in tree_files
             rev_after_first = readchomp(`git -C $bare rev-parse gh-pages`)
 
             # Second run is a clean no-op (no extra commit).
-            @test DB._ensure_gh_pages_nojekyll("EpiAware/Fixture.jl"; remote_url = bare) == false
-            @test readchomp(`git -C $bare rev-parse gh-pages`) == rev_after_first
+            @test ensure() == false
+            rev_now = readchomp(`git -C $bare rev-parse gh-pages`)
+            @test rev_now == rev_after_first
 
             # Non-existent branch returns false cleanly without throwing.
             @test DB._ensure_gh_pages_nojekyll(
@@ -4044,7 +4328,10 @@ end
             src_dir = joinpath(dir, "src")
             dest_dir = joinpath(dir, "out")
             mkpath(src_dir)
-            write(joinpath(src_dir, "index.md"), "# EpiAwarePackageTools\n\nShared test tooling.\n")
+            write(
+                joinpath(src_dir, "index.md"), "# " *
+                    "EpiAwarePackageTools\n\nShared test tooling.\n"
+            )
             pages = Any[
                 "Home" => "index.md",
                 "Reference" => Any["Public API" => "lib/public.md"],
@@ -4076,7 +4363,10 @@ end
             si_one = DB._docstring_one_liner(
                 DB._binding_doc_markdown(EpiAwarePackageTools, :scaffold_inputs)
             )
-            @test startswith(si_one, "Resolve the placeholder substitution values")
+            @test startswith(
+                si_one, "Resolve the placeholder substitution " *
+                    "values"
+            )
             @test !occursin("(@ref)", si_one)
             sc_one = DB._docstring_one_liner(
                 DB._binding_doc_markdown(EpiAwarePackageTools, :setup_checklist)
@@ -4085,4 +4375,239 @@ end
             @test !occursin("(@ref)", sc_one)
         end
     end
+end
+
+@testitem "a crashed heavy tutorial keeps its output (#662)" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+    jl = Base.julia_cmd()
+
+    @testset "_run_tail keeps the last lines and the exit status" begin
+        loop = `$jl -e 'for i in 1:5; println("line ", i); end'`
+        res = DB._run_tail(loop; n = 3)
+        @test res.ok
+        @test res.tail == ["line 3", "line 4", "line 5"]
+        res = DB._run_tail(`$jl -e 'println("before"); exit(3)'`)
+        @test !res.ok
+        @test res.exitcode == 3
+        @test res.signal == 0
+        @test res.tail == ["before"]
+        @test DB._describe_exit(res) == "exit code 3"
+    end
+
+    if !Sys.iswindows()
+        @testset "a signalled tutorial reports the signal and its output" begin
+            mktempdir() do dir
+                docs_dir = joinpath(dir, "docs")
+                tutorials_dir = joinpath(docs_dir, "src", "tutorials")
+                mkpath(tutorials_dir)
+                runner = joinpath(docs_dir, "runner.jl")
+                write(
+                    runner,
+                    "println(\"entering cell two\")\n" *
+                        "ccall(:raise, Cint, (Cint,), 9)\n"
+                )
+                write(joinpath(tutorials_dir, "crashy.jl"), "nothing\n")
+                err = try
+                    DB._run_heavy_tutorials_serially(
+                        jl, runner, docs_dir, tutorials_dir, ["crashy.jl"],
+                        Dict{String, String}(), "1"
+                    )
+                    nothing
+                catch e
+                    e
+                end
+                @test err isa ErrorException
+                @test occursin("crashy.jl failed to execute", err.msg)
+                @test occursin("killed by signal 9", err.msg)
+                @test occursin("entering cell two", err.msg)
+            end
+        end
+    end
+
+    @testset "an ordinary failure reports its last output without a rerun" begin
+        mktempdir() do dir
+            docs_dir = joinpath(dir, "docs")
+            tutorials_dir = joinpath(docs_dir, "src", "tutorials")
+            mkpath(tutorials_dir)
+            runner = joinpath(docs_dir, "runner.jl")
+            write(runner, "println(\"rendering failed here\"); exit(1)\n")
+            write(
+                joinpath(tutorials_dir, "plain.jl"),
+                "println(\"never printed\")\n"
+            )
+            err = try
+                DB._run_heavy_tutorials_serially(
+                    jl, runner, docs_dir, tutorials_dir, ["plain.jl"],
+                    Dict{String, String}(), "1"
+                )
+                nothing
+            catch e
+                e
+            end
+            @test err isa ErrorException
+            @test occursin("exit code 1", err.msg)
+            @test occursin("rendering failed here", err.msg)
+            @test !occursin("never printed", err.msg)
+        end
+    end
+end
+
+@testitem "build_index strips a logo picture block whole" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    mktempdir() do dir
+        readme = joinpath(dir, "README.md")
+        write(
+            readme,
+            """
+            # Pkg
+
+            <picture>
+              <source media="(prefers-color-scheme: dark)"
+                srcset="docs/src/assets/logo-dark.svg">
+              <img src="docs/src/assets/logo.svg" width="150" alt="Pkg logo">
+            </picture>
+
+            Body text.
+
+            <picture><img src="other.png" alt="kept"></picture>
+            """
+        )
+        dest = joinpath(dir, "index.md")
+        DB.build_index(;
+            readme = readme, dest = dest, repo = "Org/Pkg.jl",
+            execute = false
+        )
+        out = read(dest, String)
+        @test !occursin("logo", out)
+        @test !occursin("<source", out)
+        @test occursin("Body text.", out)
+        # A picture that is not the logo stays.
+        @test occursin("other.png", out)
+    end
+end
+
+@testitem "build_index leaves environment-changing and REPL fences as code" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    mktempdir() do dir
+        readme = joinpath(dir, "README.md")
+        fence = "```"
+        write(
+            readme,
+            """
+            # Pkg
+
+            $(fence)julia
+            using Pkg
+            Pkg.add(url = "https://github.com/Org/Pkg.jl")
+            $(fence)
+
+            $(fence)julia
+            x = 1 + 1
+            $(fence)
+
+            $(fence)julia-repl
+            julia> 1 + 1
+            2
+            $(fence)
+
+            $(fence)julia
+            using Pkg
+            Pkg.status()
+            $(fence)
+            """
+        )
+        dest = joinpath(dir, "index.md")
+        DB.build_index(;
+            readme = readme, dest = dest, repo = "Org/Pkg.jl", execute = true
+        )
+        out = read(dest, String)
+        # Only the plain computation and the read-only Pkg call run.
+        @test count("```@example readme", out) == 2
+        @test occursin("x = 1 + 1", split(out, "```@example readme")[2])
+        @test occursin("Pkg.status()", split(out, "```@example readme")[3])
+        # The install snippet and the REPL transcript stay plain code.
+        @test occursin("```julia\nusing Pkg\nPkg.add(url", out)
+        @test occursin("```julia-repl\njulia> 1 + 1", out)
+        # Without `execute` nothing changes.
+        DB.build_index(;
+            readme = readme, dest = dest, repo = "Org/Pkg.jl", execute = false
+        )
+        @test !occursin("@example", read(dest, String))
+    end
+end
+
+@testitem "build_api_pages: signatures may name modules Main lacks" begin
+    using Test
+    using Documenter: Documenter
+    using EpiAwarePackageTools
+    using Random
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    module PkgSig
+    using Random: Random
+    "A thing."
+    struct OwnType end
+    "PkgSig's own docstring."
+    Random.rand(::Random.AbstractRNG, ::OwnType) = 1
+    export OwnType
+    end
+
+    dir = mktempdir()
+    src = joinpath(dir, "src")
+    DB.build_api_pages(PkgSig, joinpath(src, "lib"))
+    write(joinpath(src, "index.md"), "# Home\n\nHome.\n")
+    Documenter.makedocs(;
+        root = dir, sitename = "PkgSig", modules = [PkgSig],
+        pages = ["index.md", "lib/public.md", "lib/internals.md"],
+        remotes = nothing, doctest = false, warnonly = true,
+        format = Documenter.HTML(; prettyurls = false, edit_link = nothing)
+    )
+    html = read(joinpath(dir, "build", "lib", "internals.html"), String) *
+        read(joinpath(dir, "build", "lib", "public.html"), String)
+    @test occursin("own docstring", html)
+end
+
+@testitem "build_api_pages: a type imported by name, not its module" begin
+    using Test
+    using Documenter: Documenter
+    using EpiAwarePackageTools
+    using Random
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    module PkgNamed
+    using Random: AbstractRNG
+    "A thing."
+    struct OwnType end
+    "PkgNamed's own docstring."
+    Base.rand(::AbstractRNG, ::OwnType) = 1
+    export OwnType
+    end
+
+    dir = mktempdir()
+    src = joinpath(dir, "src")
+    @test_logs match_mode = :any min_level = Base.CoreLogging.Warn begin
+        DB.build_api_pages(PkgNamed, joinpath(src, "lib"))
+    end
+    pages = read(joinpath(src, "lib", "internals.md"), String) *
+        read(joinpath(src, "lib", "public.md"), String)
+    @test occursin("PkgNamed.rand(::AbstractRNG", pages)
+
+    write(joinpath(src, "index.md"), "# Home\n\nHome.\n")
+    Documenter.makedocs(;
+        root = dir, sitename = "PkgNamed", modules = [PkgNamed],
+        pages = ["index.md", "lib/public.md", "lib/internals.md"],
+        remotes = nothing, doctest = false, warnonly = true,
+        format = Documenter.HTML(; prettyurls = false, edit_link = nothing)
+    )
+    html = read(joinpath(dir, "build", "lib", "internals.html"), String) *
+        read(joinpath(dir, "build", "lib", "public.html"), String)
+    @test occursin("own docstring", html)
 end

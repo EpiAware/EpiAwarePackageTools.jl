@@ -31,10 +31,10 @@ function _run_isolated_env(env::AbstractString, runner::AbstractString)
     return result.exitcode == 0
 end
 
-# Instantiate `env`, returning `nothing` on success or the resolver failure
-# message (for example a dependency that does not yet support this Julia).
-# Any other error rethrows. The active
-# project is always restored.
+# Resolve and instantiate `env`, returning `nothing` on success or the
+# resolver failure message (for example a dependency that does not yet support
+# this Julia). Any other error rethrows. The active project is always
+# restored.
 function _instantiate_isolated_env(env::AbstractString)
     Pkg = _require_pkg("44cfe95a-1eb2-52ea-b672-e2afdf69b78f", "Pkg")
     current = Base.active_project()
@@ -42,6 +42,10 @@ function _instantiate_isolated_env(env::AbstractString)
         # See `test_aqua` for why this goes through `invokelatest`; masks
         # locally if Pkg was already loaded, but reproduces on a clean CI run.
         Base.invokelatest(Pkg.activate, env)
+        # Resolve first: an environment that sources the package by path
+        # records the package's dependencies in its manifest, and `instantiate`
+        # alone keeps a manifest from before the package gained a dependency.
+        Base.invokelatest(Pkg.resolve)
         Base.invokelatest(Pkg.instantiate)
         nothing
     catch e
@@ -55,7 +59,7 @@ function _instantiate_isolated_env(env::AbstractString)
     end
 end
 
-"""
+@doc raw"""
     test_aqua(mod; kwargs...)
 
 Run the standard Aqua.jl quality suite over `mod`.
@@ -138,7 +142,7 @@ function _extension_ignore_names(EI, mod::Module)
     return Tuple(unique(names))
 end
 
-"""
+@doc raw"""
     test_explicit_imports(mod; ignore = (), implicit_ignore = ignore)
 
 Run the ExplicitImports.jl conformance checks over `mod`.
@@ -250,7 +254,7 @@ function _import_centralisation_violations(
     return violations
 end
 
-"""
+@doc raw"""
     test_import_centralisation(mod::Module)
 
 Assert every genuine `using`/`import` in `mod`'s package sits in the
@@ -302,7 +306,7 @@ function _random_name_excluding(valid, rng::Random.AbstractRNG)
     return as_symbol ? Symbol(candidate) : candidate
 end
 
-"""
+@doc raw"""
     test_option_validation(f, valid; n = 50, rng = Random.default_rng())
 
 Fuzz `f`'s eager validation of a named option.
@@ -359,7 +363,7 @@ end
 
 # --- README section structure -----------------------------------------------
 
-"""
+@doc raw"""
     STANDARD_README_SECTIONS
 
 The standard EpiAware README section structure, in order, used as the default
@@ -397,7 +401,7 @@ const STANDARD_README_SECTIONS = [
     ("Citing", "Citation", "Cite", "License", "Supporting"),
 ]
 
-"""
+@doc raw"""
     MANAGED_README_SECTIONS
 
 The standard sections the kit manages, in the order `update` renders
@@ -413,7 +417,7 @@ const MANAGED_README_SECTIONS = [
     ("Contributing",), ("How to cite",), ("Code of conduct",),
 ]
 
-"""
+@doc raw"""
     STALE_README_HEADINGS
 
 Retired README headings, each paired with the heading that replaced it, reported
@@ -531,7 +535,7 @@ function _readme_headings(body::AbstractString)
     return headings
 end
 
-"""
+@doc raw"""
     test_readme_sections(path; required = STANDARD_README_SECTIONS,
         order = true, stale = STALE_README_HEADINGS)
 
@@ -664,7 +668,7 @@ function _report_none(label::AbstractString, found)
     return @test isempty(found)
 end
 
-@doc """
+@doc raw"""
     test_docs_layout(path; layout = true)
 
 Assert the docs of the package at `path` follow the documentation skeleton
@@ -796,7 +800,7 @@ function test_docs_layout(path::AbstractString; layout::Bool = true)
     end
 end
 
-@doc """
+@doc raw"""
     test_docs_pages_in_sync(path; ad, benchmarks)
 
 Assert the managed `docs/pages.jl` of the package at `path` matches what
@@ -889,28 +893,32 @@ function _seed_readme_placeholders()
         "EpiAware/" * _README_SENTINEL * ".jl",
         _README_SENTINEL, nothing
     )
+    placeholders = [m.match for m in eachmatch(r"_[^_\n]+_", body)]
+    push!(placeholders, _readme_opening(_README_SENTINEL))
     patterns = Regex[]
-    for m in eachmatch(r"_[^_\n]+_", body)
-        parts = split(m.match, _README_SENTINEL)
+    for placeholder in placeholders
+        parts = split(placeholder, _README_SENTINEL)
         push!(patterns, Regex(join(map(_regex_escape, parts), ".+")))
     end
     return unique(patterns)
 end
 
-"""
+@doc raw"""
     test_readme_placeholders(path; patterns = _seed_readme_placeholders())
 
 Assert the README at `path` carries no unfilled scaffold placeholder text.
 
 `path` is a README file or the directory containing a `README.md`. A freshly
 scaffolded README is a skeleton with the package-specific wording left as
-italic placeholders (`_One-line description of MyPkg._` and friends); shipping
+placeholders: an opening sentence and italic spans such as
+`_List the package's key features here._`. Shipping
 one unfilled publishes the template rather than the package, which is what
 this check catches.
 
 The patterns are derived from the seeded skeleton itself rather than listed
-here, so adding a placeholder to the scaffold extends the check with it. A
-placeholder must therefore be written as an italic `_..._` span to be tracked.
+here, so adding a placeholder to the scaffold extends the check with it. Apart
+from the opening sentence, a placeholder must be written as an italic `_..._`
+span to be tracked.
 
 # Keyword Arguments
   - `patterns`: the placeholder regexes to search for; default the ones
@@ -947,7 +955,7 @@ function test_readme_placeholders(
     end
 end
 
-"""
+@doc raw"""
     BANNED_README_WORDS
 
 Words and phrases the EpiAware writing standard keeps out of prose, used as the
@@ -960,17 +968,24 @@ stem instead, where the general one either overreaches (`novel` must not match
 `novelist`) or falls short (`synergy` has to reach `synergies` and
 `synergistic`, `current approaches` the singular `current approach`).
 
+`describe what this extension adds` is the placeholder that older kit versions
+seeded into each extension page, so a page that still has it fails the docs
+prose check.
+
 `framework` and `harness` are the two context-sensitive entries: both are
 legitimate when they name a specific thing (a test harness, a named framework)
 and padding when they stand in for one. A package that uses either as a domain
 term drops it from its own `banned` list rather than dropping the check.
 """
 const BANNED_README_WORDS = [
-    "comprehensive", "cornerstone",
-    "current approaches", "facilitate", "foster", "framework", "harness",
+    "comprehensive", "cornerstone", "crucial",
+    "current approaches", "describe what this extension adds", "effortless",
+    "facilitate", "foster", "framework",
+    "full walkthrough", "harness", "in one place", "in various fields",
     "landscape", "leverage", "multifaceted", "novel", "nuanced", "overarching",
-    "pivotal", "practitioner", "robust", "streamline", "synergy", "utilise",
-    "utilize",
+    "pivotal", "plays a role", "practitioner", "ready to", "robust",
+    "seamless", "simply", "straight into", "streamline", "synergy",
+    "through one", "utilise", "utilize", "welcome to",
 ]
 
 # Entries the stem rule below gets wrong, as the body of their own regex.
@@ -980,6 +995,11 @@ const BANNED_README_WORDS = [
 # `current approach`.
 const _BANNED_WORD_PATTERNS = Dict(
     "novel" => "novel(?:s|ly|ty|ties)?",
+    "plays a role" => "play(?:s|ed|ing)?\\s+a\\s+role",
+    "ready to" => "ready\\s+to",
+    "straight into" => "straight\\s+into",
+    "through one" => "through\\s+one",
+    "welcome to" => "welcome\\s+to",
     "synergy" => "synerg(?:y|ies|i[sz]e[sd]?|i[sz]ing|istic(?:ally)?)",
     "current approaches" => "current\\s+approach(?:es)?"
 )
@@ -1004,7 +1024,10 @@ end
 # replaced by a space rather than deleted, so two words either side of it do not
 # run together into one.
 function _scrub_markup(line::AbstractString)
-    text = replace(line, r"`[^`]*`" => " ")
+    # A capitalised placeholder, not a space: a sentence that starts with a code
+    # span (`F` holds ...) must still read as a new sentence after the previous
+    # one's full stop.
+    text = replace(line, r"`[^`]*`" => " Code ")
     text = replace(text, r"!\[[^\]]*\]\([^)]*\)" => " ")
     text = replace(text, r"\[([^\]]*)\]\([^)]*\)" => s"\1")
     text = replace(text, r"<[^>]*>" => " ")
@@ -1136,11 +1159,10 @@ const _SENTENCE_BREAK = r"(?<=[.!?])\s+(?=[A-Z0-9(\[\"'])"
 function _sentences(text::AbstractString)
     protected = text
     for abbrev in _PROSE_ABBREVIATIONS
+        # Not inside a longer word: `vs.` is an abbreviation, `revs.` is not.
+        rx = Regex("(?<![A-Za-z])" * _regex_escape(abbrev))
         protected = replace(
-            protected, abbrev => replace(
-                abbrev, '.' =>
-                    _DOT_LEADER
-            )
+            protected, rx => replace(abbrev, '.' => _DOT_LEADER)
         )
     end
     protected = replace(
@@ -1154,12 +1176,26 @@ function _sentences(text::AbstractString)
     return sentences
 end
 
-"""
+# The `(line number, text)` of every prose line that holds more than one
+# sentence. One sentence per line keeps a diff to the sentence that changed.
+function _multi_sentence_lines(lines)
+    hits = Tuple{Int, String}[]
+    for (i, text) in lines
+        s = strip(text)
+        # A heading or list marker is not a sentence end (`1. Set ...`).
+        body = strip(replace(s, r"^(?:(?:#{1,6}|[-*+]|\d+[.)])\s+)+" => ""))
+        isempty(body) && continue
+        length(_sentences(body)) > 1 && push!(hits, (i, String(s)))
+    end
+    return hits
+end
+
+@doc raw"""
     test_readme_prose(path; banned = BANNED_README_WORDS,
         max_sentence_words = 40)
 
 Assert the README at `path` reads as plain prose: no banned word, no
-overlong sentence.
+overlong sentence, one sentence per line.
 
 `path` is a README file or the directory containing a `README.md`. Only prose
 is in scope — fenced code blocks, tables (the managed badge table included),
@@ -1171,10 +1207,11 @@ it.
 Sentence length is measured in words over the prose lines of a block (a run of
 lines a wrapped sentence can span), so a sentence split across three source
 lines is measured once, whole.
+A line holding more than one sentence also fails: write one sentence per line.
 
 # Keyword Arguments
   - `banned`: the words and phrases to reject; default
-    [`BANNED_README_WORDS`](@ref). Each is matched case-insensitively at a word
+    `BANNED_README_WORDS`. Each is matched case-insensitively at a word
     boundary with any suffix allowed.
   - `max_sentence_words`: the longest sentence accepted, in words.
 
@@ -1226,6 +1263,165 @@ function test_readme_prose(
                 )
             end
             @test isempty(long)
+        end
+        @testset "one sentence per line" begin
+            hits = _multi_sentence_lines(lines)
+            for (line, text) in hits
+                @error "README line holds more than one sentence" line text
+            end
+            @test isempty(hits)
+        end
+    end
+end
+
+# The prose of a Literate tutorial as Markdown lines: each `# ` comment line,
+# with the marker stripped, and a blank line in place of everything else, so
+# line numbers stay the file's own. Literate directives (`#-`, `#src`, `#md`,
+# `#nb`, `#hide`, `# %%`) are not prose.
+function _literate_prose(body::AbstractString)
+    out = String[]
+    for raw in split(body, '\n')
+        line = String(raw)
+        directive = occursin(r"#(?:src|md|nb|hide)\b", line)
+        if occursin(r"^# (?!%%)", line) && !directive
+            push!(out, line[3:end])
+        else
+            push!(out, "")
+        end
+    end
+    return join(out, "\n")
+end
+
+# A page's Markdown with a leading `---` front-matter block blanked.
+function _without_front_matter(body::AbstractString)
+    lines = split(body, '\n')
+    (!isempty(lines) && strip(lines[1]) == "---") || return String(body)
+    close = findnext(l -> strip(l) == "---", lines, 2)
+    close === nothing && return String(body)
+    return join(vcat(fill("", close), lines[(close + 1):end]), '\n')
+end
+
+# The `(relative path, file)` of every documentation page under `dirs` of
+# `root`: Markdown pages and Literate tutorial sources. Git-ignored files
+# (the generated index and release notes) and the `ignore` paths are left out.
+function _docs_prose_files(root::AbstractString, dirs, ignore::AbstractVector)
+    files = Tuple{String, String}[]
+    skip = Set(normpath.(ignore))
+    for dir in dirs
+        base = joinpath(root, dir)
+        isdir(base) || continue
+        for (path, _, names) in walkdir(base), name in names
+            endswith(name, ".md") || endswith(name, ".jl") || continue
+            file = joinpath(path, name)
+            rel = relpath(file, root)
+            normpath(rel) in skip && continue
+            _git_ignored(file) && continue
+            push!(files, (rel, file))
+        end
+    end
+    return sort!(files)
+end
+
+@doc raw"""
+    test_docs_logo(root)
+
+Assert the package at `root` ships `docs/src/assets/logo.svg`.
+
+The docs navbar, the home page and the README title all read that file, so a
+package without it builds a site with a broken logo. `update` seeds a
+placeholder, so a missing file means it was deleted or never synced. A package
+may add `docs/src/assets/logo-dark.svg` for dark backgrounds, which the docs
+and the README title then pick up.
+
+```julia
+test_docs_logo(pkgdir(MyPackage))
+```
+"""
+function test_docs_logo(root::AbstractString)
+    return @testset "Docs logo: $(basename(abspath(root)))" begin
+        logo = joinpath(root, "docs", "src", "assets", "logo.svg")
+        found = isfile(logo)
+        found || @error(
+            "docs/src/assets/logo.svg is missing; run `update` to seed " *
+                "a placeholder or add the package logo",
+            root = abspath(root)
+        )
+        @test found
+    end
+end
+
+@doc raw"""
+    test_docs_prose(root; dirs = ("docs/src",), banned = BANNED_README_WORDS,
+        max_sentence_words = 40, ignore = String[])
+
+Assert the documentation pages under `dirs` of the package at `root` read as
+plain prose: no banned word, no overlong sentence, one sentence per line.
+
+The same rules as [`test_readme_prose`](@ref) apply to each Markdown page and
+to the `# ` comment lines of each Literate tutorial (a `.jl` file). Code
+fences, tables, inline code, link URLs and bare URLs are not prose. Git-ignored
+files, such as the generated index and release notes, are skipped.
+
+# Keyword Arguments
+  - `dirs`: directories under `root` to scan.
+  - `banned`: the words and phrases to reject; default
+    `BANNED_README_WORDS`.
+  - `max_sentence_words`: the longest sentence accepted, in words.
+  - `ignore`: file paths, relative to `root`, to skip.
+
+```julia
+test_docs_prose(pkgdir(MyPackage))
+```
+"""
+function test_docs_prose(
+        root::AbstractString; dirs = ("docs/src",),
+        banned = BANNED_README_WORDS, max_sentence_words::Integer = 40,
+        ignore::AbstractVector = String[]
+    )
+    return @testset "Docs prose: $(basename(abspath(root)))" begin
+        patterns = [(word, _banned_word_regex(word)) for word in banned]
+        for (rel, file) in _docs_prose_files(root, dirs, ignore)
+            body = read(file, String)
+            body = endswith(file, ".jl") ? _literate_prose(body) :
+                _without_front_matter(body)
+            lines = _readme_prose_lines(body)
+            @testset "$rel" begin
+                hits = Tuple{Int, String, String}[]
+                for (word, pattern) in patterns, (i, text) in lines
+                    m = match(pattern, text)
+                    m === nothing || push!(hits, (i, word, String(m.match)))
+                end
+                for (line, word, found) in hits
+                    @error(
+                        "Banned word in docs prose",
+                        file = rel, line, word, found
+                    )
+                end
+                @test isempty(hits)
+                long = Tuple{Int, Int, String}[]
+                for (i, block) in _prose_blocks(lines)
+                    for sentence in _sentences(block)
+                        words = length(split(sentence))
+                        words > max_sentence_words &&
+                            push!(long, (i, words, sentence))
+                    end
+                end
+                for (line, words, sentence) in long
+                    @error(
+                        "Docs sentence over the word limit",
+                        file = rel, line, words, max_sentence_words, sentence
+                    )
+                end
+                @test isempty(long)
+                multi = _multi_sentence_lines(lines)
+                for (line, text) in multi
+                    @error(
+                        "Docs line holds more than one sentence",
+                        file = rel, line, text
+                    )
+                end
+                @test isempty(multi)
+            end
         end
     end
 end
@@ -1302,7 +1498,7 @@ function _bullet_prose(text::AbstractString)
     return _scrub_markup(replace(text, r"^[-*+]\s+" => ""))
 end
 
-"""
+@doc raw"""
     test_readme_bullets(path; heading = first(STANDARD_README_SECTIONS),
         min_bullets = 3, max_bullets = 6)
 
@@ -1394,7 +1590,7 @@ end
 
 # Matched by type name (on the innermost frame's MethodInstance) so
 # DynamicPPL need not be loaded here.
-"""
+@doc raw"""
     dynamicppl_model_filter(report) -> Bool
 
 A `report_filter` for [`test_jet`](@ref) that drops reports arising inside a
@@ -1455,7 +1651,7 @@ function _jet_skip_reason(;
     return nothing
 end
 
-"""
+@doc raw"""
     test_jet(mod; target_modules = (mod,), env = nothing,
         skip_experimental = true, report_filter = nothing)
 
@@ -1534,4 +1730,590 @@ function test_jet(
             end
         end
     end
+end
+
+# --- development history in comments and release-note files -----------------
+
+# Ways a comment names an issue or pull request: a hash followed by digits
+# (bare, or after a repository name), a `GH-` prefix, an issues or pull URL, or
+# the word issue or PR followed by a number. An HTML entity such as an
+# ampersand, hash and digits is not a reference, and a `#` inside a string is
+# dropped by `_comment_text` first.
+const _HISTORY_REFERENCE = [
+    r"(?<![&\w])#\d+\b",
+    r"\w#\d+\b",
+    r"\bGH-\d+\b",
+    r"/(?:issues|pull)/\d+\b",
+    r"\b(?:issue|PR|pull request)s?\s+#?\d+\b"i,
+]
+
+# The comment part of a Julia source line, or `nothing`. String literals are
+# blanked first, so a `#` inside one does not open a comment.
+function _comment_text(line::AbstractString)
+    code = replace(line, r"\"(?:[^\"\\]|\\.)*\"" => "\"\"")
+    code = replace(code, r"'(?:[^'\\]|\\.)'" => "''")
+    i = findfirst('#', code)
+    i === nothing && return nothing
+    return String(code[i:end])
+end
+
+@doc raw"""
+    test_comment_history(root; dirs = ("src", "ext"), ignore = String[])
+
+Assert no source comment names an issue or pull request.
+
+A comment says what is true now. The discussion that led to it is in the
+commit and the pull request, and a second copy in the source is the one that
+goes stale. This flags a hash and digits (bare or after a repository name), a
+`GH-` prefix, issue and pull URLs, and the words issue or PR followed by a
+number, in a `#` comment or a docstring of any `.jl` file under `dirs` of the
+package at `root`.
+
+# Keyword Arguments
+  - `dirs`: directories under `root` to scan.
+  - `ignore`: file paths, relative to `root`, to skip.
+
+```julia
+test_comment_history(pkgdir(MyPackage))
+```
+"""
+function test_comment_history(
+        root::AbstractString; dirs = ("src", "ext"),
+        ignore::AbstractVector = String[]
+    )
+    return @testset "Comment history: $(basename(abspath(root)))" begin
+        hits = _comment_history_hits(root; dirs, ignore)
+        for (file, line, text) in hits
+            @error "Issue or pull request reference in a comment" file line text
+        end
+        @test isempty(hits)
+    end
+end
+
+# The `(file, line, text)` of every comment or docstring line under `dirs` that
+# names an issue or pull request. A line inside a triple-quoted string is read
+# whole, since a docstring is as much prose as a comment.
+function _comment_history_hits(
+        root::AbstractString; dirs = ("src", "ext"),
+        ignore::AbstractVector = String[]
+    )
+    hits = Tuple{String, Int, String}[]
+    for (rel, file) in _jl_files(root, dirs, ignore)
+        lines = readlines(file)
+        in_string, _ = _triple_string_lines(lines)
+        for (n, line) in enumerate(lines)
+            text = in_string[n] ? line : _comment_text(line)
+            text === nothing && continue
+            any(rx -> occursin(rx, text), _HISTORY_REFERENCE) &&
+                push!(hits, (rel, n, strip(text)))
+        end
+    end
+    return hits
+end
+
+# The `(relative path, path)` of each `.jl` file under `dirs` of `root` that is
+# not in `ignore`, shared by the source scanners.
+function _jl_files(root::AbstractString, dirs, ignore::AbstractVector)
+    files = Tuple{String, String}[]
+    for dir in dirs
+        base = joinpath(root, dir)
+        isdir(base) || continue
+        for (path, _, names) in walkdir(base), f in names
+            endswith(f, ".jl") || continue
+            file = joinpath(path, f)
+            rel = replace(relpath(file, root), '\\' => '/')
+            rel in ignore || push!(files, (rel, file))
+        end
+    end
+    return files
+end
+
+# --- source style: line width, trailing whitespace, docstring form -----------
+
+# A line that leaves its statement open, so a string on the next line is an
+# argument or an operand, not a docstring.
+function _leaves_open(line::AbstractString)
+    return occursin(r"(?:[(\[{,=*]|&&|\|\||\|>)$", line)
+end
+
+# For each line of a file: whether it sits in a triple-quoted string (its
+# opening and closing lines included), and the lines where a bare triple quote
+# starts a docstring written without `@doc`.
+function _triple_string_lines(lines::AbstractVector{<:AbstractString})
+    in_string = falses(length(lines))
+    bare_openers = Int[]
+    inside = false
+    previous = ""
+    for (n, line) in enumerate(lines)
+        fences = count("\"\"\"", line)
+        in_string[n] = inside || fences > 0
+        if !inside && strip(line) == "\"\"\"" && !_leaves_open(previous)
+            push!(bare_openers, n)
+        end
+        isodd(fences) && (inside = !inside)
+        s = strip(line)
+        inside || isempty(s) || startswith(s, "#") || (previous = String(s))
+    end
+    return in_string, bare_openers
+end
+
+# A line over `max_width` characters that is not exempt. Prose in a docstring or
+# string is held to one sentence per line instead, a URL cannot be wrapped, and
+# a test item's or test set's title is one string.
+function _is_long_line(
+        line::AbstractString, in_string::Bool, max_width::Integer
+    )
+    length(line) > max_width || return false
+    in_string && return false
+    occursin("://", line) && return false
+    return !occursin(r"^\s*@test(?:item|set) \"", line)
+end
+
+# The `(line, rule)` of every style problem in the lines of one file.
+function _style_problems(
+        lines::AbstractVector{<:AbstractString}, max_width::Integer
+    )
+    in_string, bare_openers = _triple_string_lines(lines)
+    problems = Tuple{Int, Symbol}[(n, :docstring_form) for n in bare_openers]
+    for (n, line) in enumerate(lines)
+        _is_long_line(line, in_string[n], max_width) &&
+            push!(problems, (n, :line_length))
+        occursin(r"[ \t]$", line) && push!(problems, (n, :trailing_whitespace))
+    end
+    return sort!(problems)
+end
+
+@doc raw"""
+    test_source_style(root; dirs = ("src", "ext", "test", "benchmark"),
+        max_width = 80, ignore = String[])
+
+Assert the Julia source of the package at `root` follows the line and docstring
+standards.
+
+Each `.jl` file under `dirs` is checked for three things:
+
+  - A line over `max_width` characters. A line inside a docstring or other
+    triple-quoted string is exempt (prose is one sentence per line), and so is a
+    line with a URL and a `@testitem` or `@testset` title line.
+  - A space or tab at the end of a line.
+  - A docstring opened by a bare triple quote. Write it as `@doc raw` followed
+    by the triple quote, or as `@doc` with the triple quote where the docstring
+    interpolates with `$`.
+
+# Keyword Arguments
+  - `dirs`: directories under `root` to scan.
+  - `max_width`: the longest line, in characters.
+  - `ignore`: file paths, relative to `root`, to skip.
+
+```julia
+EpiAwarePackageTools.test_source_style(pkgdir(MyPackage))
+```
+"""
+function test_source_style(
+        root::AbstractString; dirs = ("src", "ext", "test", "benchmark"),
+        max_width::Integer = 80, ignore::AbstractVector = String[]
+    )
+    return @testset "Source style: $(basename(abspath(root)))" begin
+        hits = _source_style_hits(root; dirs, max_width, ignore)
+        for (file, line, rule) in hits
+            @error "Source style" file line rule
+        end
+        isempty(hits) || @error _style_summary(hits)
+        @test length(hits) == 0
+    end
+end
+
+# One line giving the total and the count in each file, so a long list of
+# problems is not read as the first few.
+function _style_summary(hits)
+    counts = Dict{String, Int}()
+    for (file, _, _) in hits
+        counts[file] = get(counts, file, 0) + 1
+    end
+    per_file = join(("$f: $n" for (f, n) in sort!(collect(counts))), "; ")
+    files = length(counts)
+    return "$(length(hits)) source style problems in $files files ($per_file)"
+end
+
+# The `(file, line, rule)` of every style problem in the `.jl` files under
+# `dirs`.
+function _source_style_hits(
+        root::AbstractString; dirs, max_width::Integer, ignore::AbstractVector
+    )
+    hits = Tuple{String, Int, Symbol}[]
+    for (rel, file) in _jl_files(root, dirs, ignore)
+        for (n, rule) in _style_problems(readlines(file), max_width)
+            push!(hits, (rel, n, rule))
+        end
+    end
+    return hits
+end
+
+# A `[sources]` path that only works on one machine: rooted, a drive letter, a
+# UNC share or the home directory.
+const _ABSOLUTE_PATH = r"^(?:/|\\|[A-Za-z]:|~)"
+
+@doc raw"""
+    test_source_paths(root)
+
+Assert no `Project.toml` under `root` has a `[sources]` entry with an absolute
+`path`.
+
+A `Pkg.develop` or `Pkg.resolve` run in a sandbox can rewrite a relative
+`path = ".."` to the absolute path of the checkout, and a commit of that file
+breaks every other clone. A path that starts with `/`, `~`, a drive letter or a
+UNC share is flagged. Hidden directories and `node_modules` are skipped.
+
+```julia
+EpiAwarePackageTools.test_source_paths(pkgdir(MyPackage))
+```
+"""
+function test_source_paths(root::AbstractString)
+    return @testset "Source paths: $(basename(abspath(root)))" begin
+        hits = _source_path_hits(root)
+        for (file, name, path) in hits
+            @error "Absolute [sources] path" file name path
+        end
+        @test isempty(hits)
+    end
+end
+
+# The `(file, name, path)` of every `[sources]` entry with an absolute `path`
+# in the `Project.toml` files under `root`.
+function _source_path_hits(root::AbstractString)
+    hits = Tuple{String, String, String}[]
+    for (dir, subdirs, files) in walkdir(root)
+        filter!(d -> !startswith(d, ".") && d != "node_modules", subdirs)
+        for f in files
+            f in ("Project.toml", "JuliaProject.toml") || continue
+            file = joinpath(dir, f)
+            parsed = Pkg.TOML.tryparse(read(file, String))
+            parsed isa AbstractDict || continue
+            sources = get(parsed, "sources", nothing)
+            sources isa AbstractDict || continue
+            rel = replace(relpath(file, root), '\\' => '/')
+            for name in sort!(collect(keys(sources)))
+                spec = sources[name]
+                spec isa AbstractDict || continue
+                path = get(spec, "path", nothing)
+                path isa AbstractString || continue
+                occursin(_ABSOLUTE_PATH, path) &&
+                    push!(hits, (rel, String(name), String(path)))
+            end
+        end
+    end
+    return hits
+end
+
+# The environments the kit manages, relative to the package root.
+const _PIN_ENVS = (
+    "", "test", "test/ad", "test/jet", "docs", "benchmark", "test/ADFixtures",
+)
+
+# `name => (rev, who)` for each git source of the org in a `[sources]` table.
+function _org_git_pins(sources, who::AbstractString)
+    pins = Pair{String, Tuple{String, String}}[]
+    sources isa AbstractDict || return pins
+    for name in sort!(collect(keys(sources)))
+        spec = sources[name]
+        spec isa AbstractDict || continue
+        url = get(spec, "url", nothing)
+        url isa AbstractString || continue
+        occursin(string("/", WORKFLOWS_ORG, "/"), url) || continue
+        rev = string(get(spec, "rev", "(default branch)"))
+        push!(pins, String(name) => (rev, String(who)))
+    end
+    return pins
+end
+
+# Whether two revs name the same commit: equal, or two hex SHAs of at least 7
+# digits where one is a prefix of the other (a short and a full SHA).
+function _same_rev(a::AbstractString, b::AbstractString)
+    a == b && return true
+    sha = r"^[0-9a-fA-F]{7,40}$"
+    (occursin(sha, a) && occursin(sha, b)) || return false
+    x, y = lowercase(a), lowercase(b)
+    return startswith(x, y) || startswith(y, x)
+end
+
+# Whether the revs in `revs` are not all the same commit.
+_revs_disagree(revs) = any(r -> !_same_rev(first(revs), r), revs)
+
+# The project directory of one `Manifest.toml` entry: its `path`, or the Pkg
+# checkout of its tree, or `nothing` when that is not on this machine.
+function _manifest_entry_dir(
+        name::AbstractString, entry::AbstractDict, manifest_dir::AbstractString
+    )
+    path = get(entry, "path", nothing)
+    if path isa AbstractString
+        dir = normpath(manifest_dir, path)
+        return isdir(dir) ? dir : nothing
+    end
+    tree = get(entry, "git-tree-sha1", nothing)
+    uuid = get(entry, "uuid", nothing)
+    (tree isa AbstractString && uuid isa AbstractString) || return nothing
+    dir = try
+        Pkg.Operations.find_installed(
+            String(name), Base.UUID(uuid), Base.SHA1(tree)
+        )
+    catch
+        nothing
+    end
+    return dir isa AbstractString && isdir(dir) ? dir : nothing
+end
+
+# How a manifest entry is named in a message: the package and its rev.
+function _manifest_entry_label(name::AbstractString, entry::AbstractDict)
+    rev = get(entry, "repo-rev", get(entry, "version", "?"))
+    return string(name, "@", first(string(rev), 7))
+end
+
+# The org git pins held by the dependencies in the manifest of one
+# environment, as `name => (rev, who)`.
+function _dependency_pins(manifest::AbstractString)
+    pins = Pair{String, Tuple{String, String}}[]
+    parsed = Pkg.TOML.tryparse(read(manifest, String))
+    parsed isa AbstractDict || return pins
+    deps = get(parsed, "deps", parsed)
+    deps isa AbstractDict || return pins
+    for name in sort!(collect(keys(deps)))
+        entries = deps[name]
+        entries isa AbstractVector || continue
+        for entry in entries
+            entry isa AbstractDict || continue
+            dir = _manifest_entry_dir(name, entry, dirname(manifest))
+            dir === nothing && continue
+            file = joinpath(dir, "Project.toml")
+            isfile(file) || continue
+            project = Pkg.TOML.tryparse(read(file, String))
+            project isa AbstractDict || continue
+            append!(
+                pins,
+                _org_git_pins(
+                    get(project, "sources", nothing),
+                    _manifest_entry_label(name, entry)
+                )
+            )
+        end
+    end
+    return pins
+end
+
+# The names of the dependencies in a manifest whose checkout is not on this
+# machine, so their `[sources]` could not be read.
+function _unread_dependencies(manifest::AbstractString)
+    parsed = Pkg.TOML.tryparse(read(manifest, String))
+    parsed isa AbstractDict || return String[]
+    deps = get(parsed, "deps", parsed)
+    deps isa AbstractDict || return String[]
+    missing_ = String[]
+    for name in sort!(collect(keys(deps)))
+        entries = deps[name]
+        entries isa AbstractVector || continue
+        for entry in entries
+            entry isa AbstractDict || continue
+            haskey(entry, "path") || haskey(entry, "git-tree-sha1") || continue
+            _manifest_entry_dir(name, entry, dirname(manifest)) === nothing &&
+                push!(missing_, String(name))
+        end
+    end
+    return unique(missing_)
+end
+
+# What the org git pins of one environment show: `problems` (errors),
+# `warnings` and `skipped`, a reason the environment was not read or `nothing`.
+#
+# A pin in the environment's own `[sources]` wins over the `[sources]` of a
+# dependency, so a package a dependency pins but the environment does not is a
+# problem: Pkg falls back to the dependency's rev. A direct pin that differs
+# from a dependency's pin only warns, since upstream pins lag routinely.
+function _source_pin_report(
+        root::AbstractString, env::AbstractString, ignore::AbstractVector
+    )
+    none = (; problems = String[], warnings = String[], skipped = nothing)
+    rel = isempty(env) ? "Project.toml" : string(env, "/Project.toml")
+    file = joinpath(root, split(rel, '/')...)
+    isfile(file) || return none
+    project = Pkg.TOML.tryparse(read(file, String))
+    project isa AbstractDict || return none
+    manifest = _workspace_manifest_path(root, env)
+    isfile(manifest) || return (;
+        problems = String[], warnings = String[],
+        skipped = "no Manifest.toml, so the environment is not instantiated",
+    )
+    direct = _org_git_pins(get(project, "sources", nothing), rel)
+    # Pkg accepts a `[sources]` entry only for a name in `[deps]` or `[extras]`.
+    pinnable = Set{String}(
+        vcat(
+            collect(String, keys(get(project, "deps", Dict{String, Any}()))),
+            collect(String, keys(get(project, "extras", Dict{String, Any}())))
+        )
+    )
+    reachable = _dependency_pins(manifest)
+    skip = Set{String}(vcat(String[get(project, "name", "")], String.(ignore)))
+    problems = String[]
+    warnings = String[]
+    for name in sort!(unique(first.(reachable)))
+        name in skip && continue
+        mine = [rev_who for (n, rev_who) in direct if n == name]
+        theirs = [rev_who for (n, rev_who) in reachable if n == name]
+        if isempty(mine)
+            revs = join((string(r, " (", w, ")") for (r, w) in theirs), ", ")
+            if name in pinnable
+                push!(
+                    problems,
+                    string(
+                        name, ": pinned only by dependencies, ", revs,
+                        "; pin it in [sources] of ", rel
+                    )
+                )
+            elseif _revs_disagree(first.(theirs))
+                # Pkg takes one of the pins and drops the others silently.
+                push!(
+                    problems,
+                    string(
+                        name, ": a transitive dependency of ", rel,
+                        " that dependencies pin at different revs, ", revs,
+                        "; re-pin the disagreeing dependencies to one rev, ",
+                        "or add ", name, " as a direct dependency or extra ",
+                        "and pin it in [sources] of ", rel
+                    )
+                )
+            else
+                # Not a direct dependency, so Pkg would refuse a pin here.
+                push!(
+                    warnings,
+                    string(
+                        name, ": a transitive dependency of ", rel,
+                        ", pinned by ", revs, ", all at one rev; consider ",
+                        "adding it as a direct dependency and pinning it"
+                    )
+                )
+            end
+        elseif _revs_disagree(vcat(first(only(mine)), first.(theirs)))
+            pins = vcat(mine, theirs)
+            push!(
+                warnings,
+                string(
+                    name, ": ",
+                    join((string(r, " (", w, ")") for (r, w) in pins), ", ")
+                )
+            )
+        end
+    end
+    unread = _unread_dependencies(manifest)
+    skipped = isempty(unread) ? nothing :
+        string("dependencies not installed, so not read: ", join(unread, ", "))
+    return (; problems, warnings, skipped)
+end
+
+@doc raw"""
+    test_source_pins(root; ignore = String[])
+
+Assert every org package that a dependency pins by git `[sources]` is also
+pinned in the environment's own `[sources]`.
+
+Pkg reads `[sources]` from the dependencies of an environment, but a pin in the
+environment itself wins. A package that only a dependency pins therefore takes
+that dependency's rev, and with two such dependencies one of them wins
+silently. For the root, `test`, `test/ad`, `test/jet`, `docs`, `benchmark` and
+`test/ADFixtures` environments that have a `Project.toml`, the check reads the
+git sources of the `EpiAware` org in the project and in each dependency of its
+`Manifest.toml`.
+
+  - It fails for a package that is a direct dependency or extra of the
+    environment, when dependencies pin it and the environment does not. The
+    message names the package and the revs they pin.
+  - It fails for a package that is only a transitive dependency of the
+    environment, when dependencies pin it at different revs, since Pkg takes
+    one silently. The message names the package, each rev and the dependency
+    that pins it.
+  - It warns for a package that is only a transitive dependency of the
+    environment and that dependencies all pin at one rev, since Pkg accepts no
+    `[sources]` entry for it. It also warns when the environment's own pin
+    differs from a dependency's, since upstream pins lag routinely.
+
+An environment with no `Manifest.toml`, and a dependency whose checkout is not
+on the machine, cannot be read. Each is logged with its environment and the
+reason, and does not fail. Run the check after the environments are
+instantiated. The package itself is never reported.
+
+# Keyword Arguments
+  - `ignore`: package names to leave out of the check.
+  - `envs`: the environments to check, as paths relative to `root` (the root
+    itself is `""`). The default is every environment the kit manages.
+
+```julia
+EpiAwarePackageTools.test_source_pins(pkgdir(MyPackage))
+# One environment, right after it is instantiated:
+EpiAwarePackageTools.test_source_pins(pkgdir(MyPackage); envs = ("docs",))
+```
+"""
+function test_source_pins(
+        root::AbstractString; ignore::AbstractVector = String[],
+        envs = _PIN_ENVS
+    )
+    return @testset "Source pins: $(basename(abspath(root)))" begin
+        for env in envs
+            report = _source_pin_report(root, env, ignore)
+            where_ = isempty(env) ? "." : env
+            for warning in report.warnings
+                @warn(
+                    "Source pin differs from a dependency's",
+                    env = where_, warning
+                )
+            end
+            report.skipped === nothing || @info(
+                "Source pins not fully checked", env = where_,
+                reason = report.skipped
+            )
+            for problem in report.problems
+                @error "Source pin" env = where_ problem
+            end
+            @test isempty(report.problems)
+        end
+    end
+end
+
+# The release-note files a package keeps by hand. Release notes live on the
+# GitHub release, so a file in the repository is a second copy that drifts.
+const _NEWS_FILES = (
+    "NEWS", "CHANGELOG", "CHANGES", "HISTORY", "RELEASES", "RELEASE_NOTES",
+)
+
+@doc raw"""
+    test_no_news_file(root)
+
+Assert the package at `root` keeps no release-notes file (`NEWS.md`,
+`CHANGELOG.md`, `CHANGES.md`, `HISTORY.md` and the like, in any case or
+extension).
+
+Write the notes on the GitHub release instead, where they cannot drift from
+what shipped. The docs build fetches them from there.
+
+```julia
+test_no_news_file(pkgdir(MyPackage))
+```
+"""
+function test_no_news_file(root::AbstractString)
+    return @testset "No release-notes file: $(basename(abspath(root)))" begin
+        found = _news_files(root)
+        for f in found
+            @error "Release-notes file in the repository" file = f
+        end
+        @test isempty(found)
+    end
+end
+
+# Whether a file name is a release-notes file: `NEWS.md`, `release-notes.md`,
+# `CHANGELOG` and the like, in any case or extension.
+function _is_news_file(name::AbstractString)
+    stem = uppercase(replace(first(splitext(name)), '-' => '_'))
+    return stem in _NEWS_FILES
+end
+
+# The release-notes files at the top of `root`.
+function _news_files(root::AbstractString)
+    names = filter(f -> isfile(joinpath(root, f)), readdir(root))
+    return String[f for f in names if _is_news_file(f)]
 end

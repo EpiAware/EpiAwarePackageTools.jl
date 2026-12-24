@@ -83,7 +83,11 @@ The flags are `placeholders`, `prose` and `bullets`, and each defaults to `true`
 A new README fails the placeholders check until you fill in its placeholder text.
 
 - [`test_readme_placeholders`](@ref) fails on unfilled scaffold placeholder text.
-- [`test_readme_prose`](@ref) fails on words in [`BANNED_README_WORDS`](@ref) and on sentences over a length limit.
+- [`test_readme_prose`](@ref) fails on words in `BANNED_README_WORDS`, on sentences over a length limit, and on a line that holds more than one sentence.
+- [`test_docs_prose`](@ref) applies the same three rules to each page under `docs/src` and to the comment lines of each tutorial source.
+  Set `docs = (; ignore = [...])` or `docs = (; enabled = false)` in `qa_config.jl` to skip files or switch it off.
+- [`test_docs_logo`](@ref) fails when `docs/src/assets/logo.svg` is missing.
+  Set `docs_logo = false` in `qa_config.jl` to switch it off.
 - [`test_readme_bullets`](@ref) fails on Why-section bullets that open with a bold label and a colon, that run to more than one sentence, or that number outside 3 to 6.
 
 ::: details Check details

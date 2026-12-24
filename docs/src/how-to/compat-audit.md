@@ -1,6 +1,6 @@
 # [Auditing compat bounds](@id compat-audit)
 
-A workspace shares one manifest between the package, `test/` and `docs/`.
+A workspace shares one manifest between the package and `test/`.
 That hides two problems from the usual tooling.
 
 - A dependency can resolve below the highest version its compat permits, because another workspace member or a package in the manifest caps it.
@@ -45,5 +45,5 @@ A holder elsewhere in the ecosystem is usually not actionable locally, and is wo
 
 For a raised floor, either lower the member's floor to the package's, or raise the package's floor to match, so the downgrade-compat job tests what users install.
 
-The result is a [`CompatAudit`](@ref), so a script can act on its `held_back` and `raised_floors` fields.
+The result is a `CompatAudit`, so a script can act on its `held_back` and `raised_floors` fields.
 `isempty` on it is `true` when there is nothing to report.

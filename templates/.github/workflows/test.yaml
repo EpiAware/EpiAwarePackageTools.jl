@@ -3,30 +3,25 @@ name: Test
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
 
 concurrency:
-  # A pull request keeps one group, so a new push cancels its superseded
-  # run. Every other run (each merge to `main`) gets its own group and
-  # completes.
+  # A new push cancels the older run on the same pull request. Every other run
+  # (each merge to `main`, a tag, a release) gets its own group and completes.
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   test:
-    uses: EpiAware/.github/.github/workflows/tests.yml@71983c1c783b3e7195a64ba2c34a6bb4c686c07f
+    uses: EpiAware/.github/.github/workflows/tests.yml@51fe4831af6b9259b6e05789af1d012d29d0c0d5
     with:
-      # The matrix this package tests on. Seeded, not managed: name your own
-      # value here and a resync keeps it. The lts leg runs
-      # Pkg.test, which develops the package under test, so the [sources] pin
-      # in test/Project.toml being a Pkg 1.11 feature costs it nothing; the
-      # jet/ad/docs/benchmark environments that do need the pin are separate
-      # jobs on the current release. A package pinning an unregistered
-      # dependency by git [sources] is seeded without lts instead.
-      julia_versions: {{JULIA_TEST_VERSIONS}}
+      # The releases this package tests on every system. Seeded, not managed:
+      # name your own value here and a resync keeps it. The oldest supported
+      # Julia has its own job below.
+      julia_versions: '["1", "pre"]'
       # Collect coverage on the ubuntu leg that already runs the whole
       # suite and upload it, rather than running a second full suite just
       # for coverage. The reusable's `fail_ci_if_error` defaults to true,
@@ -35,4 +30,14 @@ jobs:
       # the default rather than restated here.
       upload_coverage: true
 {{TEST_OS_LINE}}{{TEST_OS_PULL_REQUEST_LINE}}{{TEST_TIMEOUT_LINE}}{{TEST_JULIA_THREADS_LINE}}    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+  # The oldest Julia that `[compat] julia` allows, read from Project.toml, on
+  # Linux only.
+  minimum:
+    uses: EpiAware/.github/.github/workflows/tests.yml@51fe4831af6b9259b6e05789af1d012d29d0c0d5
+    with:
+      julia_versions: '["min"]'
+      os: '["ubuntu-latest"]'
+      os_pull_request: ''
+{{TEST_TIMEOUT_LINE}}{{TEST_JULIA_THREADS_LINE}}    secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}{{DOWNGRADE_COMPAT_JOB}}

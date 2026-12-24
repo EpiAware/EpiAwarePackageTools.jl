@@ -4,7 +4,7 @@
 # The package-specific parts (ignore lists, extension names, allowed
 # cross-references) are caller-supplied arguments, never baked in.
 
-"""
+@doc raw"""
     test_doctest(mod)
 
 Run Documenter's `doctest` over `mod`.
@@ -21,6 +21,9 @@ sandbox module, so `Main` has no binding for the package and every `@meta` block
 fails with `UndefVarError: <mod> not defined in Main`. To make the standard
 `@meta CurrentModule` idiom work under TestItemRunner, the module is bound into
 `Main` (under its own name) before doctesting, so the `@meta` blocks resolve.
+
+The active environment is precompiled first, so extension precompile output
+cannot end up inside an example's captured output.
 """
 function test_doctest(mod::Module)
     # See `test_aqua` for why this goes through `invokelatest`.
@@ -46,6 +49,11 @@ function test_doctest(mod::Module)
     name = nameof(mod)
     isdefined(Main, name) ||
         Core.eval(Main, Expr(:(=), name, mod))
+    # Precompile the active environment before any example runs. The first run
+    # after an environment change precompiles the extensions a doctest loads,
+    # and `doctest` captures that output (`✓ Pkg → PkgExt`) as the example's
+    # own, so the example fails and a rerun passes.
+    Pkg.precompile()
     return @testset "doctest: $(nameof(mod))" begin
         # A package with no `docs/src` still has docstrings to doctest.
         root = pkgdir(mod)
@@ -54,7 +62,7 @@ function test_doctest(mod::Module)
     end
 end
 
-"""
+@doc raw"""
     test_formatting(dirs; verbose = true)
     test_formatting(mod; ...)
 
@@ -124,7 +132,7 @@ function test_formatting(mod::Module; kwargs...)
     return test_formatting(dirs; kwargs...)
 end
 
-"""
+@doc raw"""
     test_linting(mod; kwargs...)
 
 Run JET static analysis (code linting) over `mod`.
@@ -138,7 +146,7 @@ test_linting(mod::Module; kwargs...) = test_jet(mod; kwargs...)
 
 # --- docstring format -------------------------------------------------------
 
-"""
+@doc raw"""
     _docstr_text(docstr)
 
 Render one `DocStr`'s text vector to a string, keeping only the
@@ -178,19 +186,24 @@ function _docstring_content(mod::Module, name::Symbol)
         # parent's meta, so look it up there — otherwise the check always
         # reports the submodule as undocumented and records a permanent
         # `@test_skip`.
-        val = try
-            getfield(mod, name)
-        catch
-            nothing
-        end
+        val = isdefined(mod, name) ? getfield(mod, name) : nothing
         if val isa Module
             mod = val
             name = nameof(val)
         end
+        # A name the package defines or extends keeps its docs in the package's
+        # own metadata. A `Binding` resolves a pure re-export to the module
+        # that owns it, and `aliasof` a `const` alias of a function or type to
+        # what it points to, so look under both, in the package's metadata and
+        # then the owner's.
         binding = Base.Docs.Binding(mod, name)
-        meta = Base.Docs.meta(mod)
-        haskey(meta, binding) || return ""
-        doc_obj = meta[binding]
+        places = [
+            (m, b) for b in (binding, Base.Docs.aliasof(binding))
+                for m in (mod, b.mod)
+        ]
+        i = findfirst(p -> haskey(Base.Docs.meta(p[1]), p[2]), places)
+        i === nothing && return ""
+        doc_obj = Base.Docs.meta(places[i][1])[places[i][2]]
         if doc_obj isa Base.Docs.MultiDoc
             blocks = String[]
             for (_, docstr) in doc_obj.docs
@@ -239,7 +252,7 @@ function _method_args(obj)
     return collect(args), has_kwargs
 end
 
-"""
+@doc raw"""
     test_docstring_format(mod; exported_only_examples = true,
         require_field_docs = true, crossref_ignore = ())
 
@@ -259,7 +272,8 @@ For each documented symbol with a meaningful docstring the checks are:
     `exported_only_examples` is `false`, which requires examples of every
     function instead; set `require_examples = false` to drop the requirement
     entirely, e.g. for a tooling package whose helpers need external fixtures to
-    exemplify). An `@example` block is flagged, because Documenter never expands
+    exemplify). An `@example`
+    block is flagged, because Documenter never expands
     one inside a docstring, so it would render as literal text and never run.
     Prefer `jldoctest`, which [`test_doctest`](@ref) runs;
   - the docstring carries either a `TYPEDSIGNATURES` directive or the symbol's
@@ -268,9 +282,11 @@ For each documented symbol with a meaningful docstring the checks are:
     names in `crossref_ignore` (a tuple of `Symbol`s for upstream names a
     package legitimately links to, e.g. `:pdf`, `:cdf`) are allowed.
 
-Symbols without a docstring are skipped here (leave existence to Aqua's
-`undocumented_names` check). The cross-reference check warns rather than fails,
-matching the original package-level check.
+Symbols without a docstring are skipped here by default (leave existence to
+Aqua's `undocumented_names` check). `require_docstrings = true` makes each such
+symbol a failure instead, for a package that has no undocumented names left.
+The cross-reference check warns rather than fails, matching the original
+package-level check.
 
 The documentation standard this check enforces is
 [Package standards](@ref standards).
@@ -278,7 +294,8 @@ The documentation standard this check enforces is
 function test_docstring_format(
         mod::Module; exported_only_examples::Bool = true,
         require_field_docs::Bool = true, require_arg_sections::Bool = true,
-        require_examples::Bool = true, crossref_ignore::Tuple = ()
+        require_examples::Bool = true, crossref_ignore::Tuple = (),
+        require_docstrings::Bool = false
     )
     syms = names(mod)
     types = [s for s in syms if _is_type(mod, s)]
@@ -287,13 +304,15 @@ function test_docstring_format(
     return @testset "docstring format: $(nameof(mod))" begin
         @testset "types" begin
             for name in types
-                _check_type_docstring(mod, name; require_field_docs)
+                _check_type_docstring(
+                    mod, name; require_field_docs, require_docstrings
+                )
             end
         end
         @testset "functions" begin
             for name in funcs
                 _check_func_docstring(
-                    mod, name; exported_only_examples,
+                    mod, name; exported_only_examples, require_docstrings,
                     require_arg_sections, require_examples
                 )
             end
@@ -310,7 +329,9 @@ function _meaningful(doc::AbstractString, name::Symbol)
     return !isempty(doc) && length(strip(doc)) > length(string(name)) + 10
 end
 
-function _check_type_docstring(mod, name; require_field_docs)
+function _check_type_docstring(
+        mod, name; require_field_docs, require_docstrings = false
+    )
     return @testset "$name" begin
         obj = try
             getfield(mod, name)
@@ -320,7 +341,10 @@ function _check_type_docstring(mod, name; require_field_docs)
         end
         doc = _docstring_content(mod, name)
         if !_meaningful(doc, name)
-            @test_skip "$name has no meaningful docstring"
+            # A name with no docstring fails when the package asks for one,
+            # and is recorded as skipped otherwise.
+            require_docstrings ? (@test _meaningful(doc, name)) :
+                (@test_skip "$name has no meaningful docstring")
             return
         end
         if require_field_docs && isstructtype(obj)
@@ -381,7 +405,7 @@ end
 
 function _check_func_docstring(
         mod, name; exported_only_examples,
-        require_arg_sections, require_examples
+        require_arg_sections, require_examples, require_docstrings = false
     )
     return @testset "$name" begin
         obj = try
@@ -392,7 +416,10 @@ function _check_func_docstring(
         end
         doc = _docstring_content(mod, name)
         if !_meaningful(doc, name)
-            @test_skip "$name has no meaningful docstring"
+            # A name with no docstring fails when the package asks for one,
+            # and is recorded as skipped otherwise.
+            require_docstrings ? (@test _meaningful(doc, name)) :
+                (@test_skip "$name has no meaningful docstring")
             return
         end
         args, has_kwargs = _method_args(obj)
@@ -408,8 +435,9 @@ function _check_func_docstring(
 end
 
 # True when the qualified reference `Mod.name` resolves, as Documenter would:
-# the first component is `mod` itself or a module bound in `mod`, each further component but the last is a module, and the last is a
-# binding of that module. An unqualified name is not resolved here.
+# the first component is `mod` itself or a module bound in `mod`, each further
+# component but the last is a module, and the last is a binding of that module.
+# An unqualified name is not resolved here.
 function _crossref_resolves(mod::Module, ref::AbstractString)
     parts = split(ref, '.')
     length(parts) >= 2 || return false
@@ -461,7 +489,7 @@ function _on_surface(m, prefixes)
     return any(p -> startswith(mn, p), prefixes)
 end
 
-"""
+@doc raw"""
     raw_ambiguity_count(mod, extname)
 
 Total (unfiltered) method-ambiguity count over `(mod, ext)`, where `ext` is the
@@ -475,7 +503,7 @@ function raw_ambiguity_count(mod::Module, extname::Symbol)
     return length(detect_ambiguities(mod, ext; recursive = false))
 end
 
-"""
+@doc raw"""
     on_surface_ambiguities(mod, extname; prefixes = (string(nameof(mod)),))
 
 The ambiguous method pairs over `(mod, ext)` that `mod` or its extension owns:
@@ -502,7 +530,7 @@ function on_surface_ambiguities(
     )
 end
 
-"""
+@doc raw"""
     test_ext_ambiguities(mod, extname; prefixes = (string(nameof(mod)),),
         expect_phantoms = false, broken = false)
 
