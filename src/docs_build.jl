@@ -1913,8 +1913,10 @@ function _qualified_docs_entry(mod::Module, name::Symbol, sig::Type)
             # such as `AbstractRNG` from `using Random: AbstractRNG`, is not
             # written with a module it does not bind.
             args = join(
-                ("::" * sprint(show, p; context = :module => mod)
-                    for p in params), ", "
+                (
+                    "::" * sprint(show, p; context = :module => mod)
+                        for p in params
+                ), ", "
             )
             string(mod, ".", name, "(", args, ")")
         end
