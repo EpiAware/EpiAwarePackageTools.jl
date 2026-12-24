@@ -498,17 +498,17 @@ function _evaluated(f)
     end
 end
 
+function _zero_gradient_names(reg)
+    _has_accessor(reg, :zero_gradient_scenarios) || return Set{String}()
+    return _entry_names(reg.zero_gradient_scenarios())
+end
+
 # A description of the first replay of `scen`'s compiled tape that is wrong, or
 # `nothing`. A tape is recorded at the first, a middle and the last usable
 # point, and at the scenario's own, and replayed at the usable ones. A point
 # with a finite value and no finite gradient fails the scenario. A replay
 # counts as wrong only where a tape recorded at that point agrees with
 # ForwardDiff, so an ordinary gradient error is left to the gradient test.
-function _zero_gradient_names(reg)
-    _has_accessor(reg, :zero_gradient_scenarios) || return Set{String}()
-    return _entry_names(reg.zero_gradient_scenarios())
-end
-
 function _replay_failure(reg, scen, atol)
     DI = _require_pkg(
         "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63", "DifferentiationInterface"
@@ -980,16 +980,48 @@ function test_ad_broken_reasons(
     end
 end
 
-# The finite-difference gradient of `f` (by default `scen.f`) at `scen.x`, from
-# DifferentiationInterface's `AutoFiniteDifferences` backend with a 5-point
-# central method (about 1e-12 accurate on smooth functions). FiniteDifferences
-# and ADTypes come from the caller's environment, so the kit carries no hard
-# dependency on them.
-function _fd_gradient(scen, f = scen.f)
+# How many random directions stand in for the entries of a long input.
+const _REFERENCE_DIRECTIONS = 10
+
+# The directions to difference along: each entry of a short input, and random
+# ones, the same on every run, for a long one.
+function _reference_directions(x, max_dim)
+    if length(x) <= max_dim
+        return map(eachindex(x)) do i
+            v = zero(x)
+            v[i] = 1
+            v
+        end
+    end
+    rng = Random.Xoshiro(1)
+    return map(1:_REFERENCE_DIRECTIONS) do _
+        v = convert(typeof(x), reshape(randn(rng, length(x)), size(x)))
+        v ./ maximum(abs, v)
+    end
+end
+
+# Which way each entry of `x` can be stepped: `0` both ways, else the one side
+# where `f` has a finite value, as at the end of a parameter's range.
+function _step_sides(f, x, step)
+    function finite(i, s)
+        y = copy(x)
+        y[i] += s * step
+        value = _evaluated(() -> f(y))
+        return value isa Real && isfinite(value)
+    end
+    return map(eachindex(x)) do i
+        up, down = finite(i, 1), finite(i, -1)
+        up == down ? 0 : up ? 1 : -1
+    end
+end
+
+# The derivative of `scen.res1` along each direction, and the same of `f` by
+# finite differences. FiniteDifferences comes from the caller's environment, so
+# the kit carries no hard dependency on it.
+function _reference_derivatives(scen, f, max_dim)
     DI = _require_pkg(
         "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63", "DifferentiationInterface"
     )
-    ADTypes = _require_pkg("47edcb42-4c32-4615-8424-f2b9edc5f35b", "ADTypes")
     FD = try
         _require_pkg(
             "26cc04aa-876d-5657-8c51-4c34ba976000", "FiniteDifferences"
@@ -1000,13 +1032,28 @@ function _fd_gradient(scen, f = scen.f)
             "environment; run `EpiAwarePackageTools.update` to add it."
         )
     end
+    contexts = map(DI.unwrap, scen.contexts)
+    scalar = scen.x isa Number
+    x = scalar ? [float(scen.x)] : float.(scen.x)
+    g = y -> f(scalar ? only(y) : y, contexts...)
     # The packages may have loaded just now, in a newer world age. The step is
     # capped so a scenario near a boundary is not probed far from its input.
-    fdm = Base.invokelatest(FD.central_fdm, 5, 1; max_range = 1.0e-3)
-    backend = Base.invokelatest(ADTypes.AutoFiniteDifferences; fdm)
-    return Base.invokelatest(
-        DI.gradient, f, backend, float.(scen.x), scen.contexts...
-    )
+    range = 1.0e-3
+    central = Base.invokelatest(FD.central_fdm, 5, 1; max_range = range)
+    forward = Base.invokelatest(FD.forward_fdm, 5, 1; max_range = range)
+    sides = Base.invokelatest(_step_sides, g, x, range)
+    out = map(_reference_directions(x, max_dim)) do v
+        one_sided = false
+        for (i, side) in zip(eachindex(v), sides)
+            (side == 0 || iszero(v[i])) && continue
+            v[i] = side * abs(v[i])
+            one_sided = true
+        end
+        fdm = one_sided ? forward : central
+        got = Base.invokelatest(fdm, t -> g(x .+ t .* v), zero(eltype(x)))
+        (sum(scen.res1 .* v), got)
+    end
+    return first.(out), last.(out)
 end
 
 @doc raw"""
@@ -1014,17 +1061,20 @@ end
         scenario_kwargs = (;))
 
 Cross-check each scenario's ForwardDiff reference gradient against finite
-differences, taken with DifferentiationInterface's `AutoFiniteDifferences`
-backend (`FiniteDifferences.central_fdm(5, 1)`). `FiniteDifferences` must be in
-the calling environment; a package's `test/ad` environment carries it.
+differences (`FiniteDifferences.central_fdm(5, 1)`). `FiniteDifferences` must
+be in the calling environment; a package's `test/ad` environment carries it.
 
 Every backend is compared to the ForwardDiff reference, so an error specific to
-ForwardDiff would pass unseen everywhere. This catches it. It runs for scenarios
-whose input has at most `max_dim` entries, since finite differences cost
-about `4 * length(x)` evaluations each. `rtol` is loose (`1e-4`), as a
-scenario with noise or a solver tolerance cannot match finite differences more
-closely. A non-smooth scenario, where
-finite differences are meaningless, is opted out by the registry's
+ForwardDiff would pass unseen everywhere. This catches it.
+
+An input of at most `max_dim` entries is checked entry by entry. A longer one
+is checked along 10 random directions, the same on every run, which costs
+little at any size. An entry at the end of its range, where the function has a
+finite value on one side only, is differenced to that side.
+
+`rtol` is loose (`1e-4`), as a scenario with noise or a solver tolerance cannot
+match finite differences more closely. A non-smooth scenario, where finite
+differences are meaningless, is opted out by the registry's
 `reference_skip_scenarios()`, with the reason.
 A scenario that holds part of its computation out of differentiation names the
 function to difference instead in `reference_function_overrides()`.
@@ -1043,11 +1093,10 @@ function test_reference_gradients(
     return @testset "ForwardDiff reference against finite differences" begin
         for s in scens
             (String(s.name) in skipped || s.res1 === nothing) && continue
-            length(s.x) <= max_dim || continue
             @testset "$(s.name)" begin
-                fd = try
+                derivatives = try
                     f = get(overrides, String(s.name), s.f)
-                    Base.invokelatest(_fd_gradient, s, f)
+                    Base.invokelatest(_reference_derivatives, s, f, max_dim)
                 catch err
                     @error(
                         "Finite differences failed for a scenario",
@@ -1055,12 +1104,13 @@ function test_reference_gradients(
                     )
                     nothing
                 end
-                @test fd !== nothing
-                if fd !== nothing
+                @test derivatives !== nothing
+                if derivatives !== nothing
+                    want, got = derivatives
                     # Single precision cannot hold `1e-4` against differences.
                     single = eltype(s.x) <: Union{Float16, Float32}
                     tol = single ? max(rtol, 1.0e-2) : rtol
-                    @test isapprox(s.res1, fd; rtol = tol, atol = atol)
+                    @test isapprox(want, got; rtol = tol, atol = atol)
                 end
             end
         end

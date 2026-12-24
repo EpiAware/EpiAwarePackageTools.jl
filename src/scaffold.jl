@@ -5727,7 +5727,7 @@ function _compat_lowest(bound::AbstractString)
 end
 
 # The finite-difference package the AD reference check loads from the
-# `test/ad` environment (see `_fd_gradient`).
+# `test/ad` environment (see `_reference_derivatives`).
 const _FD_PKG = (
     "FiniteDifferences", "26cc04aa-876d-5657-8c51-4c34ba976000", "0.12",
 )
