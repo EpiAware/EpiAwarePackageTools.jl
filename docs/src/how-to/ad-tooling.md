@@ -123,7 +123,7 @@ A point where the value is finite and ForwardDiff's gradient is not fails too.
 So does a scenario whose gradient is zero at every point, as every backend agrees on zero.
 List one that is meant to be zero, with the reason, in `zero_gradient_scenarios()`.
 
-The points are the scenario's `x`, shifted and scaled.
+The points are the scenario's `x`, shifted and scaled, leaving out any that would take an element to zero.
 Define the optional `replay_points()` accessor to choose them, such as one each side of a switch, or where the default points are outside the function's domain.
 
 ```julia

@@ -1031,3 +1031,17 @@ end
     end
     @test_logs check(keeps)
 end
+
+@testitem "default replay points leave no element shifted to zero" begin
+    using Test
+    using EpiAwarePackageTools: _default_replay_points
+
+    x = [0.4, 1.2, 0.0]
+    points = _default_replay_points(x)
+    # `0.4 - 0.4` and `1.2 - 1.2` would be zero.
+    @test all(p -> !iszero(p[1]) && !iszero(p[2]), points)
+    # An element that starts at zero may stay there.
+    @test any(p -> iszero(p[3]), points)
+    @test any(p -> p[1] < 0, points)
+    @test !isempty(_default_replay_points(Float32[0.3, 2.5]))
+end
