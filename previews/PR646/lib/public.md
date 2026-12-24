@@ -133,6 +133,20 @@ as "none". Define them only when a package actually has such scenarios.
     differentiation, so that `f` itself is not what the gradient is of. Say why
     in a comment beside the entry. Default: none.
 
+  - `zero_gradient_scenarios(reg)` (optional) returning the names of the
+    scenarios whose gradient is meant to be zero, as a `Dict` from name to
+    reason. The compiled ReverseDiff replay fails any other scenario whose
+    gradient is zero at every point it evaluates.
+
+  - `replay_points(reg)` (optional) returning a `Dict` from scenario name to
+    a vector of points at which a compiled ReverseDiff tape is replayed, such
+    as one on each side of a switch in the function. Default: the scenario's
+    `x` scaled and shifted, together and one element at a time. Points where
+    the function has no finite value are dropped, and a scenario with none
+    left fails, as does one with a finite value and no finite gradient.
+    Values must match ForwardDiff to a relative
+    `1e-6` and gradients to `1e-4`.
+
 A broken or skipped entry is an open failure, and it carries its cause. A plain
 collection of names is still read, but an entry with no reason fails
 [`test_ad_broken_reasons`](@ref), which [`test_working_backend`](@ref) runs, so
@@ -706,8 +720,8 @@ contexts; `zero(scen.x)` when it has none) and calls
 function is undefined at the zero vector fails here as it does in the package's
 own checks (see [`ADRegistry`](@ref)). The result is classified
 result `:pass` when the gradient is a finite vector matching `scen.res1`
-within tolerance, `:mismatch` when it is not, and `:error` on an
-exception.
+within tolerance, `:mismatch` when it is not or when the gradient changed the
+point or a constant context, and `:error` on an exception.
 
 Returns a `Vector{<:NamedTuple}` of `(scenario, backend, status, detail)`
 so a caller can assert on results directly; the padded PASS/MISMATCH/
@@ -1866,17 +1880,20 @@ test_readme_sections(pkgdir(MyPackage);
         scenario_kwargs = (;))
 
 Cross-check each scenario's ForwardDiff reference gradient against finite
-differences, taken with DifferentiationInterface's `AutoFiniteDifferences`
-backend (`FiniteDifferences.central_fdm(5, 1)`). `FiniteDifferences` must be in
-the calling environment; a package's `test/ad` environment carries it.
+differences (`FiniteDifferences.central_fdm(5, 1)`). `FiniteDifferences` must
+be in the calling environment; a package's `test/ad` environment carries it.
 
 Every backend is compared to the ForwardDiff reference, so an error specific to
-ForwardDiff would pass unseen everywhere. This catches it. It runs for scenarios
-whose input has at most `max_dim` entries, since finite differences cost
-about `4 * length(x)` evaluations each. `rtol` is loose (`1e-4`), as a
-scenario with noise or a solver tolerance cannot match finite differences more
-closely. A non-smooth scenario, where
-finite differences are meaningless, is opted out by the registry's
+ForwardDiff would pass unseen everywhere. This catches it.
+
+An input of at most `max_dim` entries is checked entry by entry. A longer one
+is checked along 10 random directions, the same on every run, which costs
+little at any size. An entry at the end of its range, where the function has a
+finite value on one side only, is differenced to that side.
+
+`rtol` is loose (`1e-4`), as a scenario with noise or a solver tolerance cannot
+match finite differences more closely. A non-smooth scenario, where finite
+differences are meaningless, is opted out by the registry's
 `reference_skip_scenarios()`, with the reason.
 A scenario that holds part of its computation out of differentiation names the
 function to difference instead in `reference_function_overrides()`.
@@ -1989,6 +2006,8 @@ Looks up the backend named `name` in `reg`, runs
 scenarios not listed as globally or per-backend broken and not in the backend's
 skip set, then runs the broken scenarios through [`check_broken`] so they record
 as `@test_broken`.
+It then takes each working scenario's gradient once more and fails if the point
+or a constant context has changed.
 
 `rtol` and `atol` default to the registry's `gradient_tolerance()`, then to
 `DEFAULT_GRADIENT_RTOL` and `DEFAULT_GRADIENT_ATOL` (see

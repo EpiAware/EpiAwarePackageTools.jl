@@ -64,11 +64,11 @@ backend_broken_scenarios() = Dict(
 )
 ```
 
-A broken or skipped scenario is an open failure, so it states its cause. `test_working_backend` fails an entry with no reason, and one that names a scenario or backend that no longer exists ([`test_ad_broken_reasons`](/lib/public#EpiAwarePackageTools.test_ad_broken_reasons)). It also fails an entry that now passes, naming the backend and scenario, so a fixed gap cannot stay on the list. Each backend's open failures are printed with their causes, and added to the GitHub Actions job summary, so the count is visible in the run. [`ad_backend_support_table`](/lib/public#EpiAwarePackageTools.ad_backend_support_table) shows the open-failure count and each cause.
+A broken or skipped scenario is an open failure, so it states its cause. `test_working_backend` fails an entry with no reason, and one that names a scenario or backend that no longer exists ([`test_ad_broken_reasons`](/lib/public#EpiAwarePackageTools.test_ad_broken_reasons)). It also fails when a gradient changes the point or a `Constant` context of a working scenario, so a buffer the backend writes to belongs in a `Cache`. It also fails an entry that now passes, naming the backend and scenario, so a fixed gap cannot stay on the list. Each backend's open failures are printed with their causes, and added to the GitHub Actions job summary, so the count is visible in the run. [`ad_backend_support_table`](/lib/public#EpiAwarePackageTools.ad_backend_support_table) shows the open-failure count and each cause.
 
 ### Checking the reference
 
-Every backend is compared to the ForwardDiff reference, so an error specific to ForwardDiff would pass unseen. The ForwardDiff job therefore also checks each reference against finite differences ([`test_reference_gradients`](/lib/public#EpiAwarePackageTools.test_reference_gradients)). It does this for scenarios with at most 20 inputs, at `rtol = 1e-4`. The check calls `DifferentiationInterface.gradient` with the `AutoFiniteDifferences` backend, a 5-point central method from FiniteDifferences.jl. It therefore needs `FiniteDifferences` in the `test/ad` environment. `scaffold` seeds it, and `update` adds it to an existing `test/ad/Project.toml`. Where they are meaningless (a non-smooth scenario), name it in `reference_skip_scenarios()` with the reason. Where a scenario holds part of its computation out of differentiation, `f` is not what its gradient is of. Name the function to difference instead in `reference_function_overrides()`. It is a `Dict` from scenario name to a function with the signature of `f`. A skipped reference is an open failure and is reported with the others, under the ForwardDiff backend. Pass `check_reference = false` to `test_working_backend` to turn the check off.
+Every backend is compared to the ForwardDiff reference, so an error specific to ForwardDiff would pass unseen. The ForwardDiff job therefore also checks each reference against finite differences ([`test_reference_gradients`](/lib/public#EpiAwarePackageTools.test_reference_gradients)). It checks a scenario of at most 20 inputs entry by entry, and a longer one along 10 random directions, at `rtol = 1e-4`. An input at the end of its range, where the function has a finite value on one side only, is differenced to that side. The check uses the 5-point methods of FiniteDifferences.jl. It therefore needs `FiniteDifferences` in the `test/ad` environment. `scaffold` seeds it, and `update` adds it to an existing `test/ad/Project.toml`. Where they are meaningless (a non-smooth scenario), name it in `reference_skip_scenarios()` with the reason. Where a scenario holds part of its computation out of differentiation, `f` is not what its gradient is of. Name the function to difference instead in `reference_function_overrides()`. It is a `Dict` from scenario name to a function with the signature of `f`. A skipped reference is an open failure and is reported with the others, under the ForwardDiff backend. Pass `check_reference = false` to `test_working_backend` to turn the check off.
 
 ### Gradient tolerance
 
@@ -79,6 +79,21 @@ gradient_tolerance() = Dict("Enzyme reverse" => (; rtol = 1e-4, atol = 1e-6))
 ```
 
 Loosen it only for the backend that needs it, with a comment saying why. The match is on the whole gradient vector, so a loose `rtol` lets one large coordinate hide a wrong small one.
+
+## Boxed captures
+
+A captured variable that is assigned again is held in a `Core.Box`, and Enzyme can then give a zero gradient with no error. `test_working_backend` fails a scenario whose function captures one.
+
+## Replaying a compiled tape
+
+A compiled ReverseDiff tape keeps the branches taken where it was recorded. For a compiled ReverseDiff backend, `test_working_backend` compiles a tape for each scenario, with its contexts as constants, and replays it at other points. Values must match ForwardDiff to a relative `1e-6` and gradients to `1e-4`. A point where the value is finite and ForwardDiff's gradient is not fails too. So does a scenario whose gradient is zero at every point, as every backend agrees on zero. List one that is meant to be zero, with the reason, in `zero_gradient_scenarios()`.
+
+The points are the scenario's `x`, shifted and scaled. Define the optional `replay_points()` accessor to choose them, such as one each side of a switch, or where the default points are outside the function's domain.
+
+```julia
+# The formula changes at 1.
+replay_points() = Dict("my scenario" => [[0.2], [1.8]])
+```
 
 ## Checking that package extensions load
 
