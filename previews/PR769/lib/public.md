@@ -133,12 +133,19 @@ as "none". Define them only when a package actually has such scenarios.
     differentiation, so that `f` itself is not what the gradient is of. Say why
     in a comment beside the entry. Default: none.
 
+  - `zero_gradient_scenarios(reg)` (optional) returning the names of the
+    scenarios whose gradient is meant to be zero, as a `Dict` from name to
+    reason. The compiled ReverseDiff replay fails any other scenario whose
+    gradient is zero at every point it evaluates.
+
   - `replay_points(reg)` (optional) returning a `Dict` from scenario name to
     a vector of points at which a compiled ReverseDiff tape is replayed, such
     as one on each side of a switch in the function. Default: the scenario's
     `x` scaled and shifted, together and one element at a time. Points where
-    the function or its gradient cannot be evaluated are dropped, and a
-    scenario with none left fails.
+    the function has no finite value are dropped, and a scenario with none
+    left fails, as does one with a finite value and no finite gradient.
+    Values must match ForwardDiff to a relative
+    `1e-6` and gradients to `1e-4`.
 
 A broken or skipped entry is an open failure, and it carries its cause. A plain
 collection of names is still read, but an entry with no reason fails
