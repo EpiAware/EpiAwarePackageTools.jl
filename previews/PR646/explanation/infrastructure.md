@@ -130,9 +130,11 @@ A README with its own Contributing, Code of conduct or citation sections but no 
 
 ## The Julia floor
 
-The EpiAware ecosystem supports Julia 1.12 and later. A new package is generated with `julia = "1.12"`, and its `tests.yml` matrix is `["1", "pre"]` with no `lts` leg. The managed `[workspace]` layout also needs 1.12, where workspace loading starts.
+The EpiAware ecosystem supports Julia 1.12 and later. A new package is generated with `julia = "1.12"`. The managed `[workspace]` layout also needs 1.12, where workspace loading starts.
 
-A package that still declares an older Julia keeps working. Its `[compat] julia` is its own, and `update` seeds the matrix with the lowest Julia that compat admits, or 1.12 when that is lower. The seed never has an `lts` leg. A `julia_versions` value you committed is kept, with one exception: an entry below the lowest Julia that `[compat] julia` admits cannot resolve, so `update` raises it to that version and drops `lts` once 1.10 is out of range. The downgrade job's `julia_version` is raised the same way. A package that declares `julia = "1.13"` therefore moves its test matrix and downgrade job to 1.13 with `update`, and a new scaffold seeds `["1.13", "1", "pre"]`. Raise `[compat] julia` to `"1.12"` and drop `lts` from `julia_versions` when you move to the floor.
+The managed `test.yaml` runs two jobs. `test` runs the `julia_versions` matrix, seeded as `["1", "pre"]`, on every system. `minimum` runs the oldest Julia that `[compat] julia` admits, on Linux only, and reads that version from `Project.toml`. So a package that moves its floor changes `[compat] julia` and nothing else.
+
+A `julia_versions` value you committed is kept, with one exception. `update` drops each entry up to the lowest Julia that `[compat] julia` admits, which the `minimum` job tests or which cannot resolve, and drops `lts` once 1.10 is out of range. The downgrade job's `julia_version` is raised to that version if it sits below it.
 
 ## Upgrading to 0.6
 
@@ -141,9 +143,9 @@ Run `update(".")` and commit the result. It changes three things for you:
 
 - `TestItemRunner` and `EpiAwarePackageTools` bounds in `test/`, `test/ad`, `docs/` and `benchmark/` are raised to `1.3` and `0.6`. The `0.6` bound resolves once 0.6.0 is registered.
 
-- The seeded test matrix is `["1.12", "1", "pre"]`.
+- `test.yaml` gains the `minimum` job.
 
-Do these yourself: set `julia = "1.12"` in `Project.toml` and drop `lts` from `julia_versions`. The docs and benchmark builds run on the current release, so a backend that crashes there is fixed in the package with a rule, not by pinning the Julia version.
+Do this yourself: set `julia = "1.12"` in `Project.toml` and drop `lts` from `julia_versions`. The docs and benchmark builds run on the current release, so a backend that crashes there is fixed in the package with a rule, not by pinning the Julia version.
 
 ## Unregistered `[sources]` pins
 

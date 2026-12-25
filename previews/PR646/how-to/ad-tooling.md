@@ -88,7 +88,7 @@ A captured variable that is assigned again is held in a `Core.Box`, and Enzyme c
 
 A compiled ReverseDiff tape keeps the branches taken where it was recorded. For a compiled ReverseDiff backend, `test_working_backend` compiles a tape for each scenario, with its contexts as constants, and replays it at other points. Values must match ForwardDiff to a relative `1e-6` and gradients to `1e-4`. A point where the value is finite and ForwardDiff's gradient is not fails too. So does a scenario whose gradient is zero at every point, as every backend agrees on zero. List one that is meant to be zero, with the reason, in `zero_gradient_scenarios()`.
 
-The points are the scenario's `x`, shifted and scaled. Define the optional `replay_points()` accessor to choose them, such as one each side of a switch, or where the default points are outside the function's domain.
+The points are the scenario's `x`, shifted and scaled, leaving out any that would take an element to zero. Define the optional `replay_points()` accessor to choose them, such as one each side of a switch, or where the default points are outside the function's domain.
 
 ```julia
 # The formula changes at 1.

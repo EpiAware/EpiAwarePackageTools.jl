@@ -220,7 +220,7 @@ A function does one thing, in about 50 lines or fewer. Split a longer one into n
 
 ### 26. One Julia floor, and no version pins
 
-The oldest Julia a package supports is the one in `[compat]`. CI tests that floor, the current release and the pre-release, and docs and benchmarks run on the current release. A job runs on another Julia only to hold back a known crash, and the lasting fix for a crash is a rule in the code. Enforced in part by `update`, which raises a committed test matrix entry that sits below the compat floor.
+The oldest Julia a package supports is the one in `[compat]`. CI tests that floor on Linux, and the current release and the pre-release on every system, and docs and benchmarks run on the current release. A job runs on another Julia only to hold back a known crash, and the lasting fix for a crash is a rule in the code. Enforced by the managed `minimum` job, which reads the floor from `[compat] julia`.
 
 >
 > A second version setting for each job drifts from the floor and hides which Julia a failure belongs to.
