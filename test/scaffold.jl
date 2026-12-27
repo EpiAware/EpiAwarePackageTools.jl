@@ -10266,3 +10266,26 @@ end
     @test occursin("::warning::noted", String(take!(out)))
     @test occursin("the page fails", String(take!(errs)))
 end
+
+@testitem "the managed contributing page links the governance document" begin
+    using Test
+    using EpiAwarePackageTools
+
+    link = "https://github.com/EpiAware/.github/blob/main/GOVERNANCE.md"
+    function page(; kwargs...)
+        dir = mktempdir()
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"FakePkg\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; kwargs...)
+        rel = joinpath("docs", "src", "developer", "contributing.md")
+        return read(joinpath(dir, rel), String)
+    end
+
+    @test count(link, page()) == 1
+    # Another organisation's page stands on its own.
+    @test !occursin(link, page(; org = "Acme"))
+end

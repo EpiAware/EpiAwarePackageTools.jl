@@ -4284,6 +4284,16 @@ function _contributing_ai_see_also(org, org_branding::Bool)
     )
 end
 
+# The governance line near the top of the Contributing page, on the same
+# condition.
+function _contributing_governance(org, org_branding::Bool)
+    (org_branding || org == WORKFLOWS_ORG) || return ""
+    return string(
+        "[Governance](https://github.com/", WORKFLOWS_ORG,
+        "/.github/blob/main/GOVERNANCE.md) says who agrees a change.\n"
+    )
+end
+
 # The package-named groups after Tutorials: the `docs_config.jl` constant, the
 # nav label and the folder under `docs/src` its pages live in.
 const _DOCS_GROUPS = (
@@ -7281,6 +7291,9 @@ function _apply_inputs(
                 inputs.PACKAGE, inputs.ORG, org_branding
             ),
             CONTRIBUTING_AI_SEE_ALSO = _contributing_ai_see_also(
+                inputs.ORG, org_branding
+            ),
+            CONTRIBUTING_GOVERNANCE = _contributing_governance(
                 inputs.ORG, org_branding
             ),
         )
