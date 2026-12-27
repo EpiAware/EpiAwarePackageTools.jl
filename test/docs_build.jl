@@ -4491,6 +4491,42 @@ end
     end
 end
 
+@testitem "build_index keeps the contributors table as raw HTML" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    mktempdir() do dir
+        readme = joinpath(dir, "README.md")
+        write(
+            readme,
+            """
+            # Pkg
+
+            ## Contributors
+
+            <!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify -->
+            <!-- prettier-ignore-start -->
+            <table>
+              <tbody><tr><td>ada</td></tr></tbody>
+            </table>
+            <!-- prettier-ignore-end -->
+
+            <!-- ALL-CONTRIBUTORS-LIST:END -->
+            """
+        )
+        dest = joinpath(dir, "index.md")
+        DB.build_index(;
+            readme = readme, dest = dest, repo = "Org/Pkg.jl",
+            execute = false
+        )
+        out = read(dest, String)
+        @test occursin("```@raw html\n<table>\n", out)
+        @test occursin("</table>\n```\n", out)
+        @test !occursin("<!--", out)
+    end
+end
+
 @testitem "build_index leaves environment-changing and REPL fences as code" begin
     using Test
     using EpiAwarePackageTools

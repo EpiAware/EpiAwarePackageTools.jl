@@ -333,6 +333,22 @@ const _LOGO_PICTURE = Regex(
 
 _without_logo_picture(text::AbstractString) = replace(text, _LOGO_PICTURE => "")
 
+const _CONTRIBUTORS_TABLE = Regex(
+    "<!-- ALL-CONTRIBUTORS-LIST:START.*?-->(.*?)" *
+        "<!-- ALL-CONTRIBUTORS-LIST:END -->", "s"
+)
+
+# The README's all-contributors table as raw HTML, which Documenter would
+# otherwise show as text.
+function _raw_contributors(text::AbstractString)
+    return replace(
+        text, _CONTRIBUTORS_TABLE => function (block)
+            table = replace(block, r"<!--.*?-->"s => "")
+            return string("```@raw html\n", strip(table), "\n```")
+        end
+    )
+end
+
 # An opening fence that names Julia: ```` ```julia ```` with nothing or an
 # attribute after it, not ```` ```julia-repl ````, which holds a REPL
 # transcript and is not runnable code.
@@ -416,7 +432,7 @@ function build_index(;
     running = false
     after_run = false
     dropping = false
-    text = _without_logo_picture(read(readme, String))
+    text = _raw_contributors(_without_logo_picture(read(readme, String)))
     lines = collect(eachline(IOBuffer(text)))
     env_fences = execute ? _environment_fences(lines) : Set{Int}()
     for (number, line) in enumerate(lines)
