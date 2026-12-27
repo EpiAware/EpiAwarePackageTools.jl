@@ -1546,12 +1546,14 @@
             # person/owner name. (The kit's own name `EpiAwarePackageTools` and
             # the `EpiAware` org appear only via the `{{ORG}}`/`using
             # EpiAwarePackageTools` references, which are checked separately.)
+            # `seabbs-bot` is the organisation's bot account, which the AI
+            # policy workflow exempts by login.
             forbidden = ("seabbs", "Sam Abbott")
             tdir = _templates_dir()
             for (root, _, files) in walkdir(tdir), f in files
 
                 path = joinpath(root, f)
-                content = read(path, String)
+                content = replace(read(path, String), "'seabbs-bot'" => "")
                 for bad in forbidden
                     @test !occursin(bad, content)
                 end
@@ -1909,7 +1911,7 @@
                 # The summary table is emitted through the wrapper, never as
                 # a bare DataFrame. Neither of the frames behind it is
                 # ever the emitted value of a cell either.
-                @test occursin("markdown_table(summarise(", txt)
+                @test occursin("markdown_table(with_crashes(summarise(", txt)
                 @test !occursin(r"(?m)^rel$", txt)
                 @test !occursin(r"(?m)^bench_long$", txt)
 
@@ -2208,7 +2210,7 @@
                 # string here would make this fixture track the wording.
                 txt = replace(
                     txt,
-                    r"const BENCHMARK_STUBS = Pair\{String, String\}\[.*?\]"s =>
+                    r"const BENCHMARK_STUBS = Pair[^=]*?\n\]"s =>
                         "const BENCHMARK_STUBS = Pair{String, String}[]"
                 )
                 write(cfg, txt)
@@ -3744,7 +3746,11 @@
                 overridden = replace(
                     before,
                     r"(?m)^      julia_versions: .*$" => "      " *
-                        "julia_versions: '[\"1.11\", \"1\"]'",
+                        "julia_versions: '[\"1.11\", \"1\"]'";
+                    count = 1
+                )
+                overridden = replace(
+                    overridden,
                     r"(?m)^      julia_version: .*$" =>
                         "      julia_version: '1.12'"
                 )
@@ -3992,7 +3998,8 @@
                         SubstitutionString(
                         "\\1\\2" * pkg_comment *
                             "\\1coverage_directories: 'src,ext'\n"
-                    )
+                    );
+                    count = 1
                 )
                 @test cov_overridden != cov_before
                 write(cov_caller, cov_overridden)
@@ -4605,7 +4612,7 @@
                 mkpath(stale)
                 write(
                     joinpath(stale, "Project.toml"), "name = " *
-                        "\"asv_comment\"\n"
+                        "\"benchmark_comment\"\n"
                 )
                 res = update(dir; benchmarks = true)
                 @test !ispath(stale)
@@ -4760,18 +4767,23 @@
         end
 
         @testset "test and AD runs on main are not cancelled" begin
-            # A pull request and `dev` share a group per ref, so a new push
-            # cancels the older run; every other run has a group of its own.
-            for wf in ("test.yaml", "ad.yaml", "pre-commit.yaml")
+            # A pull request shares a group per ref, so a new push cancels the
+            # older run; every other run has a group of its own. pre-commit
+            # also runs on `dev`, which shares a group the same way.
+            pr = "github.event_name == 'pull_request'"
+            groups = (
+                "test.yaml" => pr,
+                "ad.yaml" => pr,
+                "pre-commit.yaml" => "($pr || github.ref == 'refs/heads/dev')",
+            )
+            for (wf, shared) in groups
                 txt = read(
                     joinpath(_templates_dir(), ".github", "workflows", wf),
                     String
                 )
                 @test occursin(
-                    "group: \${{ github.workflow }}-" *
-                        "\${{ (github.event_name == 'pull_request' || " *
-                        "github.ref == 'refs/heads/dev') && github.ref || " *
-                        "github.run_id }}",
+                    "group: \${{ github.workflow }}-\${{ $shared && " *
+                        "github.ref || github.run_id }}",
                     txt
                 )
             end
@@ -4800,7 +4812,8 @@
                 overridden = replace(
                     overridden,
                     r"(?m)^      julia_versions: .*$" => "      " *
-                        "julia_versions: '[\"1.11\", \"1\", \"pre\"]'"
+                        "julia_versions: '[\"1.11\", \"1\", \"pre\"]'";
+                    count = 1
                 )
                 @test overridden != before
                 write(caller, overridden)
@@ -5141,6 +5154,14 @@
                 # Running what the sync runs leaves the owner untouched.
                 update(dir; org = "epiforecasts", ad = false)
                 @test read(joinpath(dir, "README.md"), String) == readme
+                # So does a bare `update`, which reads it from the sync caller.
+                @test scaffold_inputs(dir).ORG == "epiforecasts"
+                update(dir)
+                @test read(
+                    _dest(dir, ".github/workflows/template-sync.yaml"),
+                    String
+                ) == sync
+                @test read(joinpath(dir, "README.md"), String) == readme
             end
         end
 
@@ -5315,7 +5336,7 @@
                     )
                     @test isfile(joinpath(dir, f))
                 end
-                # The unwired asv_comment env is not scaffolded (#126): the PR
+                # No `benchmark/comment` env is scaffolded: the PR
                 # comment comes from the BenchmarkTools `benchmark/compare.jl`
                 # path, and the history workflow renders via benchpkg directly.
                 @test !ispath(_dest(dir, "benchmark/comment"))
@@ -6008,8 +6029,7 @@ end
 @testitem "Julia floors in the managed standard (#246)" begin
     using Test
     using EpiAwarePackageTools
-    using EpiAwarePackageTools: _JULIA_FLOOR, _JULIA_COMPAT,
-        _JULIA_TEST_VERSIONS, _julia_test_versions, update
+    using EpiAwarePackageTools: _JULIA_FLOOR, _JULIA_COMPAT, update
 
     function _fake_pkg(dir; name = "Wombat", julia = nothing)
         compat = julia === nothing ? "" : "\n[compat]\njulia = \"$(julia)\"\n"
@@ -6027,53 +6047,99 @@ end
         # The ecosystem floor is 1.12, where `[workspace]` loading starts.
         @test _JULIA_FLOOR == v"1.12"
         @test _JULIA_COMPAT == "1.12"
-        # No lts leg, whatever the package declares.
-        @test _JULIA_TEST_VERSIONS == "'[\"1.12\", \"1\", \"pre\"]'"
-        mktempdir() do dir
-            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
-            _fake_pkg(dir; julia = "1.10, 1.11, 1.12")
-            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
-            _fake_pkg(dir; julia = "1.12")
-            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
-            # A package declaring more than the floor tests that version.
-            _fake_pkg(dir; julia = "1.13")
-            @test _julia_test_versions(dir) ==
-                "'[\"1.13\", \"1\", \"pre\"]'"
-        end
     end
 
-    @testset "the test caller is seeded at the floor, without lts" begin
-        function vline(dir)
-            wf = read(_p(dir, ".github/workflows/test.yaml"), String)
-            # Asserted against the `julia_versions:` line itself, not the whole
-            # file: the block's own comment mentions the lts leg.
-            @test !occursin("{{JULIA_TEST_VERSIONS}}", wf)
-            return only(
-                filter(l -> occursin("julia_versions:", l), split(wf, '\n'))
-            )
-        end
-        for julia in (nothing, "1.10, 1.11, 1.12")
+    # The `test.yaml` job called `name`, up to the next job or the end.
+    function job(wf, name)
+        m = match(Regex("(?ms)^  $name:\n.*?(?=^  [\\w-]+:\n|\\z)"), wf)
+        return m === nothing ? nothing : String(m.match)
+    end
+    workflow(dir) = read(_p(dir, ".github/workflows/test.yaml"), String)
+
+    @testset "the floor has its own Linux job, read from compat" begin
+        for julia in (nothing, "1.10, 1.11, 1.12", "1.13")
             mktempdir() do dir
                 _fake_pkg(dir; julia)
                 scaffold(dir)
-                @test occursin("[\"1.12\", \"1\", \"pre\"]", vline(dir))
-                @test !occursin("lts", vline(dir))
+                wf = workflow(dir)
+                main, minimum = job(wf, "test"), job(wf, "minimum")
+                @test occursin("julia_versions: '[\"1\", \"pre\"]'", main)
+                @test occursin("julia_versions: '[\"min\"]'", minimum)
+                @test occursin("os: '[\"ubuntu-latest\"]'", minimum)
+                # No version is typed for the floor.
+                @test !occursin("1.1", main * minimum)
             end
         end
     end
 
-    @testset "workflow versions below the compat floor are raised" begin
+    @testset "update adds the job without the test job's settings" begin
+        mktempdir() do dir
+            _fake_pkg(dir; julia = "1.12")
+            scaffold(dir)
+            caller = _p(dir, ".github/workflows/test.yaml")
+            wf = workflow(dir)
+            old = replace(
+                wf, job(wf, "minimum") => "",
+                "      upload_coverage: true\n" =>
+                    "      upload_coverage: true\n" *
+                    "      os_pull_request: '[\"macOS-latest\"]'\n"
+            )
+            write(caller, old)
+            update(dir)
+            after = workflow(dir)
+            minimum = job(after, "minimum")
+            @test occursin("os_pull_request: ''", minimum)
+            @test !occursin("macOS", minimum)
+            update(dir)
+            @test workflow(dir) == after
+        end
+    end
+
+    @testset "the floor job takes the test job's limits" begin
+        mktempdir() do dir
+            _fake_pkg(dir; julia = "1.12")
+            scaffold(dir)
+            caller = _p(dir, ".github/workflows/test.yaml")
+            limits = "      timeout_minutes: 120\n" *
+                "      julia_threads: '4'\n"
+            # Set by hand on the `test` job, as a slow package does.
+            write(
+                caller, replace(
+                    workflow(dir),
+                    "      upload_coverage: true\n" =>
+                        "      upload_coverage: true\n" * limits;
+                    count = 1
+                )
+            )
+            update(dir)
+            after = workflow(dir)
+            @test occursin("timeout_minutes: 120", job(after, "minimum"))
+            @test occursin("julia_threads: '4'", job(after, "minimum"))
+            update(dir)
+            @test workflow(dir) == after
+            # A change to the `test` job's limit moves the floor job's.
+            write(caller, replace(after, "120" => "90"; count = 1))
+            update(dir)
+            floor = job(workflow(dir), "minimum")
+            @test occursin("timeout_minutes: 90", floor)
+            @test !occursin("timeout_minutes: 120", floor)
+        end
+    end
+
+    @testset "committed versions the floor job covers are dropped" begin
         using EpiAwarePackageTools: _raised_value
         low = v"1.13"
-        @test _raised_value("[\"1.12\", \"1\", \"pre\"]", low) ==
-            "[\"1.13\", \"1\", \"pre\"]"
-        # `lts` goes once 1.10 is out of range, and repeats collapse.
+        @test _raised_value("[\"1.13\", \"1\", \"pre\"]", low) ==
+            "[\"1\", \"pre\"]"
+        # `lts` goes once 1.10 is out of range, as does all below the floor.
         @test _raised_value("[\"1.11\", \"1.12\", \"lts\"]", low) ==
-            "[\"1.13\"]"
+            "[\"1\"]"
         @test _raised_value("1.12", low) == "1.13"
         # A single entry that is not `X.Y` is the package's own.
         @test _raised_value("1", low) == "1"
-        @test _raised_value("[\"1.13\", \"1\"]", low) == "[\"1.13\", \"1\"]"
+        @test _raised_value("[\"min\"]", low) == "[\"min\"]"
+        @test _raised_value("[\"1.14\", \"1\"]", low) ==
+            "[\"1.14\", \"1\"]"
     end
 
     @testset "the downgrade caller is pinned above the floor" begin
@@ -6167,7 +6233,8 @@ end
                     r"(?m)^      julia_versions: .*$" =>
                         "      # Pin the floor explicitly (Turing needs " *
                         "it).\n" *
-                        "      julia_versions: '[\"1.11\", \"1\", \"pre\"]'"
+                        "      julia_versions: '[\"1.11\", \"1\", \"pre\"]'";
+                    count = 1
                 )
             )
             res = update(dir)
@@ -8497,8 +8564,9 @@ end
         )
         path = _dest(dir, ".github/workflows/test.yaml")
         scaffold(dir)
-        # Omitting both keywords renders neither input.
-        @test !occursin(r"^\s*os(_pull_request)?:"m, read(path, String))
+        # Omitting both keywords renders neither input on the `test` job.
+        main(text) = first(split(text, "\n  minimum:\n"))
+        @test !occursin(r"^\s*os(_pull_request)?:"m, main(read(path, String)))
         scaffold(
             dir; force = true, test_timeout = 75,
             test_os = ["ubuntu-latest", "windows-latest", "macOS-latest"],
@@ -8520,8 +8588,13 @@ end
         @test occursin(
             "os_pull_request: '[\"ubuntu-latest\",\"windows-latest\"]'", t2
         )
-        @test count("os_pull_request:", t2) == 1
+        @test count("os_pull_request:", main(t2)) == 1
         @test occursin("\"macOS-latest\"]'", t2)
+        # The floor job stays on Linux, with the same time limit.
+        floor_job = split(t2, "\n  minimum:\n")[2]
+        @test occursin("os: '[\"ubuntu-latest\"]'", floor_job)
+        @test occursin("os_pull_request: ''", floor_job)
+        @test occursin("timeout_minutes: 75", floor_job)
         @test_throws ErrorException scaffold_inputs(dir; test_os = String[])
         @test_throws ErrorException scaffold_inputs(
             dir; test_os_pull_request = ["ubuntu latest"]
@@ -8945,9 +9018,16 @@ end
         )
         wf = joinpath(dir, ".github", "workflows")
         scaffold(dir)
-        for n in ("test", "ad", "pre-commit", "document", "registrability")
+        for n in ("pre-commit", "registrability")
             @test occursin(
                 "  push:\n    branches: [main, dev]\n",
+                read(joinpath(wf, n * ".yaml"), String)
+            )
+        end
+        # Test, AD and docs test `dev` through the pull request to `main`.
+        for n in ("test", "ad", "document")
+            @test occursin(
+                "  push:\n    branches: [main]\n",
                 read(joinpath(wf, n * ".yaml"), String)
             )
         end
@@ -9026,30 +9106,27 @@ end
     mktempdir() do dir
         write(joinpath(dir, "Project.toml"), proj("1.13"))
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
-        # A fresh scaffold tests the declared floor.
         scaffold(dir)
-        @test occursin(
-            "julia_versions: '[\"1.13\", \"1\", \"pre\"]'", read(wf, String)
-        )
-        # A workflow written for an older floor is raised on the next sync, the
+        # A workflow that types an older floor loses it on the next sync, the
         # package's own entries (no `pre` here) staying, `lts` dropped.
         text = read(wf, String)
         text = replace(
-            text, "julia_versions: '[\"1.13\", \"1\", \"pre\"]'" =>
+            text, "julia_versions: '[\"1\", \"pre\"]'" =>
                 "julia_versions: '[\"1.12\", \"1\", \"lts\"]'"
         )
         text = replace(text, "julia_version: '1'" => "julia_version: '1.12'")
         write(wf, text)
         update(dir)
         synced = read(wf, String)
-        @test occursin("julia_versions: '[\"1.13\", \"1\"]'", synced)
+        @test occursin("julia_versions: '[\"1\"]'", synced)
+        @test occursin("julia_versions: '[\"min\"]'", synced)
         @test occursin("julia_version: '1.13'", synced)
         update(dir)
         @test read(wf, String) == synced
     end
 
     # A list that needs no change stays as written, whatever its spacing, and
-    # an emptied list falls back to the floor.
+    # an emptied list falls back to the current release.
     mktempdir() do dir
         write(joinpath(dir, "Project.toml"), proj("1.13"))
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
@@ -9057,19 +9134,19 @@ end
         seeded = read(wf, String)
         function with_versions(v)
             return replace(
-                seeded, "julia_versions: '[\"1.13\", \"1\", \"pre\"]'" =>
+                seeded, "julia_versions: '[\"1\", \"pre\"]'" =>
                     "julia_versions: '$v'"
             )
         end
         write(wf, with_versions("[1.12, \"1\"]"))
         update(dir)
-        @test occursin("julia_versions: '[\"1.13\", \"1\"]'", read(wf, String))
-        write(wf, with_versions("[\"1.13\",\"1\"]"))
+        @test occursin("julia_versions: '[\"1\"]'", read(wf, String))
+        write(wf, with_versions("[\"1.14\",\"1\"]"))
         update(dir)
-        @test occursin("julia_versions: '[\"1.13\",\"1\"]'", read(wf, String))
+        @test occursin("julia_versions: '[\"1.14\",\"1\"]'", read(wf, String))
         write(wf, with_versions("[\"lts\"]"))
         update(dir)
-        @test occursin("julia_versions: '[\"1.13\"]'", read(wf, String))
+        @test occursin("julia_versions: '[\"1\"]'", read(wf, String))
     end
 
     # A package still at the ecosystem floor is left alone.
@@ -9078,7 +9155,7 @@ end
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
         scaffold(dir)
         @test occursin(
-            "julia_versions: '[\"1.12\", \"1\", \"pre\"]'", read(wf, String)
+            "julia_versions: '[\"1\", \"pre\"]'", read(wf, String)
         )
         before = read(wf, String)
         update(dir)
@@ -9600,16 +9677,34 @@ end
         # build and its memory is returned between backends.
         @test occursin("const BACKEND_WORKER = raw\"\"\"", page)
         @test occursin("ignorestatus(cmd)", page)
+        # Each scenario's objective is compiled by one gradient before any
+        # timing, and that happens before the benchmark call.
+        worker = match(r"const BACKEND_WORKER = raw\"\"\"(.*?)\"\"\""s, page)
+        @test worker !== nothing
+        body = worker.captures[1]
+        call = "DIT.DI.gradient(s.f, entry.backend, s.x, s.contexts...)"
+        warm = findfirst(call, body)
+        bench = findfirst("DIT.benchmark_differentiation(", body)
+        @test warm !== nothing
+        @test bench !== nothing
+        @test first(warm) < first(bench)
+        # Collection is paused inside timed samples before anything is timed,
+        # and the page says so.
+        pause = findfirst("Chairmarks.DEFAULTS.gc = false", body)
+        @test pause !== nothing
+        @test first(pause) < first(bench)
+        @test occursin("paused inside each timed sample", page)
+        @test occursin("Bytes allocated are still reported.", page)
         @test occursin("Base.julia_cmd()", page)
         # Every backend is tried, then a backend that stopped fails the build,
         # so a real crash is never hidden.
         @test occursin("live_failures", page)
         @test occursin("stopped while being measured:", page)
         @test occursin("isempty(live_failures) || error(", page)
-        # The page no longer benchmarks in its own process.
-        in_process = "DIT.benchmark_differentiation(\n" *
-            "                [entry.backend]"
-        @test !occursin(in_process, page)
+        # The page no longer benchmarks in its own process: the only call is
+        # the worker's.
+        outside = replace(page, body => "")
+        @test !occursin("DIT.benchmark_differentiation(", outside)
     end
 end
 
@@ -9625,19 +9720,18 @@ end
                 "authors = [\"Ada Lovelace\"]\n"
         )
         scaffold(dir; ad = true)
-        # One group per workflow and ref for a pull request and for `dev`, so a
-        # new push cancels the older run. Any other run (`main`, a tag, a
-        # release, a merge queue) has a group of its own and is never cancelled.
-        group = "group: \${{ github.workflow }}-\${{ " *
-            "(github.event_name == 'pull_request' || " *
-            "github.ref == 'refs/heads/dev') && github.ref || github.run_id }}"
+        # One group per workflow and ref for a pull request, and for
+        # pre-commit on `dev` too, so a new push cancels the older run. Any
+        # other run (`main`, a tag, a release, a merge queue) has a group of
+        # its own and is never cancelled.
         for name in ("test.yaml", "ad.yaml", "pre-commit.yaml")
             wf = read(joinpath(dir, ".github", "workflows", name), String)
-            @test occursin(group, wf)
+            @test occursin("group: \${{ github.workflow }}-\${{ ", wf)
+            @test occursin("github.ref || github.run_id }}", wf)
             @test occursin("cancel-in-progress: true", wf)
         end
         # The docs workflow cancels only a superseded pull request build, so a
-        # push to `dev` or `main` is not cancelled by the next merge.
+        # push to `main` is not cancelled by the next merge.
         docs = read(
             joinpath(dir, ".github", "workflows", "document.yaml"), String
         )
@@ -9917,10 +10011,94 @@ end
     end
 end
 
-@testitem "the managed contributing page links the organisation governance document" begin
+@testitem "the managed AI policy workflow is minimal and never runs PR code" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    const WF = ".github/workflows/ai-policy.yaml"
+    const AUTHORSHIP = ".github/workflows/authorship-labels.yaml"
+    rd(dir, rel) = read(joinpath(dir, split(rel, '/')...), String)
+    function fake_pkg(dir)
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"FakePkg\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        return dir
+    end
+
+    mktempdir() do dir
+        scaffold(fake_pkg(dir))
+        wf = rd(dir, WF)
+        @test occursin("MANAGED by EpiAwarePackageTools.scaffold", wf)
+        @test !occursin(r"(?<!\$)\{\{", wf)
+        trigger = "  pull_request_target:\n    types: [opened, edited, "
+        @test occursin(trigger, wf)
+        @test occursin("reopened]\n", wf)
+        @test !occursin(r"(?m)^  pull_request:", wf)
+        m = match(r"(?m)^permissions:\n((?:  .*\n)+)", wf)
+        @test m !== nothing
+        perms = sort(strip.(split(strip(m.captures[1]), '\n')))
+        # `contents: read` is for reading CODEOWNERS at the base branch.
+        @test perms ==
+            ["contents: read", "issues: read", "pull-requests: write"]
+        # Membership of the organisation exempts no one: only the code owners
+        # and the named service bots do.
+        @test occursin("CODEOWNERS", wf)
+        @test !occursin("author_association", wf)
+        @test !occursin("'MEMBER'", wf)
+        @test !occursin("'COLLABORATOR'", wf)
+        @test length(collect(eachmatch(r"permissions:", wf))) == 1
+        @test !occursin("actions/checkout", wf)
+        @test !occursin("head.sha", wf)
+        @test !occursin("head.ref", wf)
+        @test occursin(r"actions/github-script@[0-9a-f]{40}\b", wf)
+        @test occursin(
+            "https://github.com/EpiAware/.github/blob/main/CONTRIBUTING.md" *
+                "#use-of-ai-tools", wf
+        )
+        # The `agreed` label exists in a repo that has the workflow.
+        @test occursin("name: 'agreed'", rd(dir, AUTHORSHIP))
+        # A resync keeps it. An opt-out of the authorship labelling, whose
+        # pull request template holds the boxes it reads, leaves it out.
+        update(dir)
+        @test isfile(joinpath(dir, split(WF, '/')...))
+    end
+    mktempdir() do dir
+        scaffold(fake_pkg(dir); authorship_labels = false)
+        @test !isfile(joinpath(dir, split(WF, '/')...))
+    end
+
+    @testset "the policy rules (node)" begin
+        node = Sys.which("node")
+        if node === nothing
+            @warn "node not found; skipping the AI policy rules test"
+            @test_skip false
+        else
+            harness = joinpath(@__DIR__, "ai_policy_behaviour.mjs")
+            root = pkgdir(EpiAwarePackageTools)
+            for path in (
+                    joinpath(root, "templates", split(WF, '/')...),
+                    joinpath(root, split(WF, '/')...),
+                )
+                @test success(
+                    pipeline(
+                        `$node $harness $path`;
+                        stdout = stdout, stderr = stderr
+                    )
+                )
+            end
+        end
+    end
+end
+
+@testitem "the managed contributors workflow rebuilds a README section weekly" begin
     using Test
     using EpiAwarePackageTools
 
+    const WF = ".github/workflows/contributors.yaml"
     mktempdir() do dir
         write(
             joinpath(dir, "Project.toml"),
@@ -9929,14 +10107,185 @@ end
                 "authors = [\"Ada Lovelace\"]\n"
         )
         scaffold(dir)
-        page = read(
-            joinpath(dir, "docs", "src", "developer", "contributing.md"), String
-        )
-        link = "https://github.com/EpiAware/.github/blob/main/GOVERNANCE.md"
-        @test count(link, page) == 1
-        # One sentence on its own line, under the AI policy link.
-        line = only(filter(l -> occursin(link, l), split(page, '\n')))
-        @test startswith(line, "How the project is governed")
-        @test endswith(line, ").")
+        wf = read(joinpath(dir, split(WF, '/')...), String)
+        @test occursin("MANAGED by EpiAwarePackageTools.scaffold", wf)
+        @test !occursin(r"(?<!\$)\{\{", wf)
+        @test occursin("schedule:", wf)
+        @test occursin(r"cron: '\d+ \d+ \* \* \d'", wf)
+        @test occursin("workflow_dispatch:", wf)
+        # Not triggered by anything a contributor controls.
+        @test !occursin(r"(?m)^  pull_request", wf)
+        @test !occursin(r"(?m)^  (issues|issue_comment|push):", wf)
+        m = match(r"(?m)^permissions:\n((?:  .*\n)+)", wf)
+        @test m !== nothing
+        perms = sort(strip.(split(strip(m.captures[1]), '\n')))
+        @test perms == ["contents: write", "pull-requests: write"]
+        @test !occursin("actions/checkout", wf)
+        @test occursin(r"actions/github-script@[0-9a-f]{40}\b", wf)
+        for login in (
+                "epiaware-agent[bot]", "dependabot[bot]", "github-actions[bot]",
+            )
+            @test occursin("'$login'", wf)
+        end
+        @test occursin(raw"/(\[bot\]|-bot)$/", wf)
+        @test occursin(".github/contributors.toml", wf)
+        # Co-authors named in a commit trailer are not read.
+        @test !occursin("Co-authored-by", wf)
     end
+
+    @testset "the filtering and rendering rules (node)" begin
+        node = Sys.which("node")
+        if node === nothing
+            @warn "node not found; skipping the contributors rules test"
+            @test_skip false
+        else
+            harness = joinpath(@__DIR__, "contributors_behaviour.mjs")
+            root = pkgdir(EpiAwarePackageTools)
+            for path in (
+                    joinpath(root, "templates", split(WF, '/')...),
+                    joinpath(root, split(WF, '/')...),
+                )
+                @test success(
+                    pipeline(
+                        `$node $harness $path`;
+                        stdout = stdout, stderr = stderr
+                    )
+                )
+            end
+        end
+    end
+end
+
+@testitem "the AD page reports a crashed backend and builds on" begin
+    using Test
+    using EpiAwarePackageTools
+
+    root = pkgdir(EpiAwarePackageTools)
+    page = read(
+        joinpath(
+            root, "templates", "docs", "src", "benchmarks", "ad-comparison.jl"
+        ),
+        String
+    )
+    first_line = first(findfirst("## crash-report:start", page))
+    last_line = last(findfirst("## crash-report:end", page))
+    section = page[first_line:last_line]
+
+    # The page's own reporting code, run against a stand-in worker that writes
+    # two scenarios and dies part way for some backends.
+    worker = raw"""
+    name, names_file, out_file = ARGS
+    open(out_file, "w") do io
+        println(io, "running\ts1")
+        println(io, "row\ts1\t1.0e-6\t1024.0")
+        println(io, "running\ts2")
+        flush(io)
+        # Windows has no such signals, so it exits with the shell's codes.
+        name == "Killed" &&
+            (Sys.iswindows() ? exit(137) : ccall(:raise, Cint, (Cint,), 9))
+        name == "Aborted" &&
+            (Sys.iswindows() ? exit(134) : ccall(:abort, Cvoid, ()))
+        name == "Erroring" && error("a bug")
+        println(io, "row\ts2\t2.0e-6\t2048.0")
+    end
+    """
+    function load(names)
+        m = Module(:CrashPage)
+        Core.eval(m, :(DataFrame(x) = x))
+        Core.eval(m, :(const BACKEND_WORKER = $worker))
+        Core.eval(m, :(const backend_entries = [(; name) for name in $names]))
+        scenarios = :([(; name = "s1"), (; name = "s2")])
+        Core.eval(m, :(const scenario_list = $scenarios))
+        include_string(m, section)
+        return m
+    end
+    # The page's globals are newer than this test's world.
+    recorded(m) = Base.invokelatest(getglobal, m, :crashes)
+
+    annotations = tempname()
+    withenv("EPIAWARE_ANNOTATIONS" => annotations) do
+        m = load(["Good", "Killed", "Aborted", "AlsoGood"])
+        rows = Base.invokelatest(m.measure_backends)
+        # A crash does not fail the build, and every other backend's rows stay.
+        @test unique(r.backend for r in rows) == ["Good", "AlsoGood"]
+        @test length(rows) == 4
+        @test rows[1] == (;
+            backend = "Good", scenario = "s1", time_us = 1.0, bytes_kb = 1.0,
+        )
+        @test [(c.backend, c.reason, c.scenario) for c in recorded(m)] == [
+            ("Killed", "signal 9", "s2"), ("Aborted", "signal 6", "s2"),
+        ]
+        note = Base.invokelatest(m.crash_note)
+        @test occursin("`Killed` crashed (signal 9) while measuring `s2`", note)
+        @test occursin("`Aborted` crashed (signal 6)", note)
+        lines = readlines(annotations)
+        @test lines[1] == "::warning title=AD backend crashed::Killed " *
+            "crashed (signal 9) while measuring s2"
+        @test length(lines) == 2
+
+        # A Julia error is a bug, not a crash, and still fails the build.
+        bug = load(["Good", "Erroring"])
+        err = try
+            Base.invokelatest(bug.measure_backends)
+            nothing
+        catch e
+            e
+        end
+        @test err isa ErrorException
+        @test occursin("Erroring (exit code 1)", err.msg)
+        # The worker's exception and scenario are in the error itself.
+        @test occursin("Erroring, on s2:\nERROR: a bug", err.msg)
+        @test isempty(recorded(bug))
+        @test Base.invokelatest(bug.crash_note) == ""
+    end
+
+    # The page shows a crashed backend, and the runner prints the annotations.
+    @test occursin("\"crashed (\$(c.reason))\"", page)
+    runner = read(
+        joinpath(root, "templates", "docs", "run_literate_tutorial.jl"), String
+    )
+    @test occursin("ENV[\"EPIAWARE_ANNOTATIONS\"]", runner)
+    @test occursin("print(read(annotations, String))", runner)
+
+    # A page that fails still has its annotations printed.
+    dir = mktempdir()
+    input = joinpath(dir, "page.jl")
+    write(
+        input, """
+        open(io -> println(io, "::warning::noted"),
+            ENV["EPIAWARE_ANNOTATIONS"], "a")
+        error("the page fails")
+        """
+    )
+    script = joinpath(root, "templates", "docs", "run_literate_tutorial.jl")
+    out, errs = IOBuffer(), IOBuffer()
+    cmd = `$(Base.julia_cmd()) --project=$(Base.active_project()) $script
+        $input $dir`
+    proc = run(pipeline(ignorestatus(cmd); stdout = out, stderr = errs))
+    @test !success(proc)
+    @test occursin("::warning::noted", String(take!(out)))
+    @test occursin("the page fails", String(take!(errs)))
+end
+
+@testitem "the managed contributing page links the governance document" begin
+    using Test
+    using EpiAwarePackageTools
+
+    link = "https://github.com/EpiAware/.github/blob/main/GOVERNANCE.md"
+    function page(; kwargs...)
+        dir = mktempdir()
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"FakePkg\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; kwargs...)
+        rel = joinpath("docs", "src", "developer", "contributing.md")
+        return read(joinpath(dir, rel), String)
+    end
+
+    @test count(link, page()) == 1
+    # Another organisation's page stands on its own.
+    @test !occursin(link, page(; org = "Acme"))
 end

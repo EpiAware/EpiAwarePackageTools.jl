@@ -8,46 +8,36 @@
 
 Generic benchmark-reporting harness shared across EpiAware packages.
 
-Turns benchmark result data into a legible Markdown PR comment without knowing
-which distributions or models a package benchmarks. Two result shapes are
-supported:
-
-  - AirspeedVelocity `results_<pkg>@<rev>.json` files, read by
-    [`flatten_asv`](@ref) and compared by [`asv_comment`](@ref). This is a
-    self-contained reporting path a package can wire up; the default scaffolded
-    benchmark CI does not call it (it uses the BenchmarkTools path below).
-  - A pair of in-process BenchmarkTools result files, compared by
-    [`compare_comment`](@ref). [`run_suite`](@ref) runs a package's `SUITE` and
-    saves such a file. The scaffolded `benchmark.yaml` posts its PR comment via
-    this path (`benchmark/compare.jl`).
+Turns a pair of BenchmarkTools result files into a Markdown PR comment without
+knowing which distributions or models a package benchmarks.
+[`run_suite`](@ref) runs a package's `SUITE` and saves such a file, and
+[`compare_comment`](@ref) compares two of them.
+The scaffolded `benchmark.yaml` posts its PR comment this way
+(`benchmark/compare.jl`).
 
 Per-(scenario x backend) AD-gradient rows are folded into a compact matrix via
 the shared `"AD gradients/"` group convention; set the relevant `ad_prefix`
 keyword to retarget or `""` to disable. A package keeps its own benchmark
 definitions and calls into this module to run and report them.
 
-`BenchmarkTools` and `JSON3` are loaded at call time, so they are only needed in
-the environment that runs the benchmark job, not as package dependencies.
+`BenchmarkTools` is loaded at call time, so it is only needed in the
+environment that runs the benchmark job, not as a package dependency.
 """
 module Benchmarks
 
 import ..EpiAwarePackageTools: _require_pkg
 import Pkg
 
-export flatten_asv, asv_comment, compare_comment, run_suite, min_merge
+export compare_comment, run_suite, min_merge
 export regressions, assert_checkout_under_test
 export fmt_time, fmt_ratio
 export git_sources, unregistered_sources, bootstrap_sources_registry
 
 # ---- lazy dependency loading ----------------------------------------------
 
-# Resolve JSON3 / BenchmarkTools at call time so they are not hard
-# dependencies. Calls go through `invokelatest` (newer world age); shared
-# `_require_pkg` is defined once in the parent module.
-function _json3()
-    return _require_pkg("0f8b85d8-7281-11e9-16c2-39a750bddbf1", "JSON3")
-end
-
+# Resolve BenchmarkTools at call time so it is not a hard dependency. Calls go
+# through `invokelatest` (newer world age); shared `_require_pkg` is defined
+# once in the parent module.
 function _benchmarktools()
     return _require_pkg(
         "6e4b80f9-dd63-53aa-95a3-0cdb28fa8baf", "BenchmarkTools"
@@ -61,9 +51,6 @@ function _localregistry()
 end
 
 # ---- shared formatting -----------------------------------------------------
-
-const RATIO_THRESHOLD = 1.05   # |ratio - 1| >= 5% counts as "changed"
-const TOP_N = 15               # rows shown in the "most changed" table
 
 # Whether a new/old ratio counts as a regression at `threshold` (higher is
 # worse). Shared by the PR regression gate and the docs history page, so both
@@ -98,19 +85,6 @@ Format a head/base ratio to three digits. Returns `"—"` for `NaN`.
 """
 fmt_ratio(r::Real) = isnan(r) ? "—" : string(round(r; digits = 3))
 
-# Ratio with a colour cue so notable moves catch the eye in Markdown.
-function _ratio_cell(r::Real)
-    isnan(r) && return "—"
-    s = fmt_ratio(r)
-    if r >= 1.1
-        return "🔴 " * s        # slower by >=10%
-    elseif r <= 0.91
-        return "🟢 " * s        # faster by >=10%
-    else
-        return s
-    end
-end
-
 # Median of a vector of times, robust to empties and unsorted input.
 function _median(times)
     xs = sort(collect(Float64, times))
@@ -120,254 +94,6 @@ function _median(times)
 end
 
 # Split a full AD key "<prefix><scenario>/<backend>" into its parts.
-function _ad_parts(key::AbstractString, prefix::AbstractString)
-    rest = key[(length(prefix) + 1):end]
-    idx = findlast('/', rest)
-    idx === nothing && return (rest, "")
-    return (rest[1:(idx - 1)], rest[(idx + 1):end])
-end
-
-# ---- AirspeedVelocity result loading --------------------------------------
-
-# Recursively flatten a BenchmarkTools/JSON3 group into `path => median_ns`.
-# Leaf groups have a "times" vector (nanoseconds); inner groups have "data".
-function _flatten!(out::Dict{String, Float64}, node, prefix::String)
-    (node isa AbstractDict || nameof(typeof(node)) === :Object) || return out
-    if haskey(node, "times")
-        times = node["times"]
-        if !isempty(times)
-            out[prefix] = _median(times)
-        end
-    elseif haskey(node, "data")
-        for (k, v) in pairs(node["data"])
-            key = String(k)
-            next = isempty(prefix) ? key : prefix * "/" * key
-            _flatten!(out, v, next)
-        end
-    end
-    return out
-end
-
-# Locate `results_<pkg>@<rev>...json`, matching the rev as a prefix so a full
-# SHA on the command line still finds a file benchpkg truncated.
-function _find_results(
-        dir::AbstractString, pkg::AbstractString,
-        rev::AbstractString
-    )
-    candidates = filter(readdir(dir; join = true)) do f
-        endswith(f, ".json") && occursin("results_" * pkg * "@", basename(f))
-    end
-    isempty(candidates) && error("no results json for $pkg in $dir")
-    for f in candidates
-        tag = match(r"@(.+)\.json$", basename(f))
-        tag === nothing && continue
-        t = tag.captures[1]
-        t === nothing && continue
-        if startswith(rev, t) || startswith(t, rev) || rev == t
-            return f
-        end
-    end
-    length(candidates) == 1 && return only(candidates)
-    error("could not match rev $rev among $(basename.(candidates))")
-end
-
-@doc raw"""
-    flatten_asv(dir, pkg, rev) -> Dict{String, Float64}
-
-Read the AirspeedVelocity `results_<pkg>@<rev>.json` file in `dir` and return a
-flat map from benchmark key path (joined with `/`) to its median time in
-nanoseconds.
-
-The `rev` is matched as a prefix of the rev embedded in the filename (and vice
-versa), because the AirspeedVelocity action passes a full SHA while benchpkg
-may truncate it on disk. `JSON3` must be available in the calling environment.
-"""
-function flatten_asv(
-        dir::AbstractString, pkg::AbstractString,
-        rev::AbstractString
-    )
-    JSON3 = _json3()
-    file = _find_results(dir, pkg, rev)
-    data = open(file, "r") do io
-        Base.invokelatest(JSON3.read, read(io, String))
-    end
-    out = Dict{String, Float64}()
-    _flatten!(out, data, "")
-    return out
-end
-
-# ---- AirspeedVelocity comment sections ------------------------------------
-
-function _most_changed_section(io, base, head)
-    rows = Tuple{String, Float64, Float64, Float64}[]
-    for (k, h) in head
-        haskey(base, k) || continue
-        b = base[k]
-        (b <= 0 || h <= 0) && continue
-        push!(rows, (k, b, h, h / b))
-    end
-    changed = filter(r -> abs(r[4] - 1) >= (RATIO_THRESHOLD - 1), rows)
-    println(io, "### Most changed (median time)\n")
-    if isempty(changed)
-        println(
-            io,
-            "No benchmark moved by more than ",
-            round(Int, (RATIO_THRESHOLD - 1) * 100),
-            "%. ", length(rows), " benchmarks compared.\n"
-        )
-        return
-    end
-    sort!(changed; by = r -> abs(r[4] - 1), rev = true)
-    println(io, "| Benchmark | base | PR | PR / base |")
-    println(io, "|:--|--:|--:|--:|")
-    for r in first(changed, TOP_N)
-        println(
-            io, "| `", r[1], "` | ", fmt_time(r[2]), " | ",
-            fmt_time(r[3]), " | ", _ratio_cell(r[4]), " |"
-        )
-    end
-    if length(changed) > TOP_N
-        println(
-            io, "\n", length(changed) - TOP_N,
-            " further benchmarks changed (see full results below)."
-        )
-    end
-    return println(io)
-end
-
-function _ad_section(io, base, head, prefix)
-    isempty(prefix) && return
-    ad_keys = filter(k -> startswith(k, prefix), keys(head))
-    println(io, "### AD gradients (PR / base, median time)\n")
-    if isempty(ad_keys)
-        println(io, "No AD-gradient benchmarks in this run.\n")
-        return
-    end
-    scenarios = String[]
-    backends = String[]
-    cell = Dict{Tuple{String, String}, Float64}()
-    for k in ad_keys
-        scen, back = _ad_parts(k, prefix)
-        haskey(base, k) || continue
-        b = base[k]
-        h = head[k]
-        (b <= 0 || h <= 0) && continue
-        scen in scenarios || push!(scenarios, scen)
-        back in backends || push!(backends, back)
-        cell[(scen, back)] = h / b
-    end
-    if isempty(cell)
-        println(
-            io,
-            "AD benchmarks ran but had no comparable base counterpart.\n"
-        )
-        return
-    end
-    sort!(scenarios)
-    sort!(backends)
-    print(io, "| Scenario |")
-    for b in backends
-        print(io, " ", b, " |")
-    end
-    println(io)
-    print(io, "|:--|")
-    for _ in backends
-        print(io, "--:|")
-    end
-    println(io)
-    for s in scenarios
-        print(io, "| ", s, " |")
-        for b in backends
-            r = get(cell, (s, b), NaN)
-            print(io, " ", _ratio_cell(r), " |")
-        end
-        println(io)
-    end
-    return println(
-        io,
-        "\nCells are PR median / base median. 🔴 ≥1.10 (slower), ",
-        "🟢 ≤0.91 (faster). Blank = backend skipped on that scenario.\n"
-    )
-end
-
-function _full_section(io, base, head, prefix)
-    keys_all = sort(collect(keys(head)))
-    has_ad = !isempty(prefix)
-    non_ad = has_ad ? filter(k -> !startswith(k, prefix), keys_all) : keys_all
-    ad = has_ad ? filter(k -> startswith(k, prefix), keys_all) : String[]
-    println(io, "<details><summary>Full results</summary>\n")
-    for (title, ks) in (
-            ("Core benchmarks", non_ad),
-            ("AD gradients (raw)", ad),
-        )
-        isempty(ks) && continue
-        println(io, "\n#### ", title, "\n")
-        println(io, "| Benchmark | base | PR | PR / base |")
-        println(io, "|:--|--:|--:|--:|")
-        for k in ks
-            h = get(head, k, NaN)
-            b = get(base, k, NaN)
-            r = (b > 0 && h > 0) ? h / b : NaN
-            println(
-                io, "| `", k, "` | ", fmt_time(b), " | ",
-                fmt_time(h), " | ", fmt_ratio(r), " |"
-            )
-        end
-    end
-    return println(io, "\n</details>")
-end
-
-@doc raw"""
-    asv_comment(base, head; ad_prefix = "AD gradients/") -> String
-
-Build a Markdown PR comment comparing two flat result maps (as returned by
-[`flatten_asv`]).
-
-`base` and `head` map benchmark key path to median nanoseconds. The comment
-has three parts: a "most changed" summary (largest median-time moves), a
-compact AD scenario x backend ratio matrix for keys under `ad_prefix`, and the
-full table folded behind a `<details>` block. Set `ad_prefix = ""` to skip the
-AD matrix and treat every benchmark as a core benchmark.
-"""
-function asv_comment(
-        base::AbstractDict, head::AbstractDict;
-        ad_prefix::AbstractString = "AD gradients/"
-    )
-    io = IOBuffer()
-    println(io, "## Benchmark results\n")
-    println(
-        io,
-        "Comparing PR head against the base branch ",
-        "(median time; ratio = PR / base, <1 is faster).\n"
-    )
-    _most_changed_section(io, base, head)
-    _ad_section(io, base, head, ad_prefix)
-    _full_section(io, base, head, ad_prefix)
-    println(
-        io,
-        "\n<sub>Generated from AirspeedVelocity results by ",
-        "EpiAwarePackageTools.Benchmarks.</sub>"
-    )
-    return String(take!(io))
-end
-
-@doc raw"""
-    asv_comment(dir, pkg, base_rev, head_rev; ad_prefix = "AD gradients/")
-        -> String
-
-Convenience wrapper that loads the AirspeedVelocity result files for `base_rev`
-and `head_rev` from `dir` (via [`flatten_asv`]) and returns the comment.
-"""
-function asv_comment(
-        dir::AbstractString, pkg::AbstractString,
-        base_rev::AbstractString, head_rev::AbstractString;
-        ad_prefix::AbstractString = "AD gradients/"
-    )
-    base = flatten_asv(dir, pkg, base_rev)
-    head = flatten_asv(dir, pkg, head_rev)
-    return asv_comment(base, head; ad_prefix = ad_prefix)
-end
-
 # ---- BenchmarkTools pair comparison ---------------------------------------
 
 const CHANGE_THRESHOLD = 0.05  # 5% time change = ±5% bucket edge

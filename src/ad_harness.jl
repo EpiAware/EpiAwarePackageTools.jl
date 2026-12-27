@@ -59,6 +59,20 @@ as "none". Define them only when a package actually has such scenarios.
     differentiation, so that `f` itself is not what the gradient is of. Say why
     in a comment beside the entry. Default: none.
 
+  - `zero_gradient_scenarios(reg)` (optional) returning the names of the
+    scenarios whose gradient is meant to be zero, as a `Dict` from name to
+    reason. The compiled ReverseDiff replay fails any other scenario whose
+    gradient is zero at every point it evaluates.
+
+  - `replay_points(reg)` (optional) returning a `Dict` from scenario name to
+    a vector of points at which a compiled ReverseDiff tape is replayed, such
+    as one on each side of a switch in the function. Default: the scenario's
+    `x` scaled and shifted, together and one element at a time. Points where
+    the function has no finite value are dropped, and a scenario with none
+    left fails, as does one with a finite value and no finite gradient.
+    Values must match ForwardDiff to a relative
+    `1e-6` and gradients to `1e-4`.
+
 A broken or skipped entry is an open failure, and it carries its cause. A plain
 collection of names is still read, but an entry with no reason fails
 [`test_ad_broken_reasons`](@ref), which [`test_working_backend`](@ref) runs, so
@@ -67,7 +81,7 @@ passes also fails, so a fixed gap cannot stay on the list.
   - `gradient_tolerance(reg)` (optional) returning the `(; rtol, atol)` a
     gradient must meet against its reference, either one for every backend
     or a `Dict` from backend name to one. A missing backend or field takes
-    [`DEFAULT_GRADIENT_RTOL`](@ref) and [`DEFAULT_GRADIENT_ATOL`](@ref).
+    `DEFAULT_GRADIENT_RTOL` and `DEFAULT_GRADIENT_ATOL`.
     Loosen it only for a backend that needs it, with a comment saying why.
 
 A package may implement these as plain functions taking the registry, or (the
@@ -432,6 +446,246 @@ function _split_shard_scenarios(reg, name::AbstractString, all_scenarios)
     return filter(!is_broken, runnable), filter(is_broken, runnable)
 end
 
+# --- compiled ReverseDiff tapes ----------------------------------------------
+
+# A compiled tape fixes the branches taken where it was recorded, so a function
+# that picks a formula by value gives a wrong gradient elsewhere, with no
+# error. `DifferentiationInterface` does not compile a tape for a scenario with
+# contexts, and replays one only at the scenario's own point, so the tape is
+# compiled and replayed here.
+
+function _compiled_reversediff(backend)
+    ADTypes = _require_pkg("47edcb42-4c32-4615-8424-f2b9edc5f35b", "ADTypes")
+    return backend isa ADTypes.AutoReverseDiff{true}
+end
+
+# How far a replay may be from ForwardDiff, relative to its size, in values and
+# in gradients. A lower precision than `Float64` cannot meet the first.
+function _replay_tolerances(x)
+    least = 100 * eps(float(real(eltype(x))))
+    return max(1.0e-6, least), max(1.0e-4, least)
+end
+
+# Points to replay at when the registry gives none: `x` shifted and scaled,
+# the whole of it and then each of the first six elements alone, which bounds
+# the replays for a long `x`. The steps are large, so that a branch on a
+# parameter is likely to change. A point where a shift takes an element to zero
+# is left out, as a zero scale or rate has no gradient to compare with.
+function _default_replay_points(x)
+    base = float.(x)
+    points = [base .+ d for d in (0.4, -0.4, 1.2, -1.2, 2.5, -2.5)]
+    append!(points, [base .* m for m in (0.1, 0.3, 3, 10)])
+    for i in Iterators.take(eachindex(base), 6), d in (1.5, -1.5, 0.3, -0.3)
+        y = copy(base)
+        y[i] += d
+        push!(points, y)
+    end
+    atol = 100 * eps(float(real(eltype(x))))
+    made_zero(a, b) = abs(a) <= atol && !iszero(b)
+    return filter(p -> !any(splat(made_zero), zip(p, base)), points)
+end
+
+function _replay_points(reg, x, name::AbstractString)
+    given = _has_accessor(reg, :replay_points) ? reg.replay_points() : Dict()
+    haskey(given, name) && return given[name]
+    return _default_replay_points(x)
+end
+
+# The result of `f`, or `nothing` where it cannot be evaluated.
+function _evaluated(f)
+    try
+        return f()
+    catch e
+        e isa InterruptException && rethrow()
+        return nothing
+    end
+end
+
+function _zero_gradient_names(reg)
+    _has_accessor(reg, :zero_gradient_scenarios) || return Set{String}()
+    return _entry_names(reg.zero_gradient_scenarios())
+end
+
+# A description of the first replay of `scen`'s compiled tape that is wrong, or
+# `nothing`. A tape is recorded at the first, a middle and the last usable
+# point, and at the scenario's own, and replayed at the usable ones. A point
+# with a finite value and no finite gradient fails the scenario. A replay
+# counts as wrong only where a tape recorded at that point agrees with
+# ForwardDiff, so an ordinary gradient error is left to the gradient test.
+function _replay_failure(reg, scen, atol)
+    DI = _require_pkg(
+        "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63", "DifferentiationInterface"
+    )
+    RD = _require_pkg("37e2e3b7-166d-5795-8a7a-e32c996b4267", "ReverseDiff")
+    FD = _require_pkg("f6369f11-7733-5829-9624-2563aa707210", "ForwardDiff")
+    contexts = map(DI.unwrap, scen.contexts)
+    scalar = scen.x isa Number
+    x = scalar ? [float(scen.x)] : scen.x
+    x isa AbstractArray || return "the replay check needs a number or an array"
+    f = y -> scen.f(scalar ? only(y) : y, contexts...)
+    # A finite value with no finite gradient is a fault in itself.
+    no_gradient = String[]
+    function reference(y)
+        value = _evaluated(() -> f(y))
+        value isa Real && isfinite(value) || return nothing
+        g = _evaluated(() -> FD.gradient(f, y))
+        g !== nothing && all(isfinite, g) && return (y, value, g)
+        got = g === nothing ? "an error" : string(g)
+        push!(
+            no_gradient, "at $y the value is $value and ForwardDiff " *
+                "gives $got"
+        )
+        return nothing
+    end
+    others = _replay_points(reg, x, String(scen.name))
+    others = [reference(y) for y in others]
+    others = filter(!isnothing, others)
+    own = reference(x)
+    broken = isempty(no_gradient) ? nothing :
+        "there is no finite gradient: " * first(no_gradient)
+    isempty(others) && return something(
+        broken, "no other point could be evaluated, so nothing was " *
+            "replayed; give `replay_points` for this scenario"
+    )
+    usable = own === nothing ? others : [own; others]
+    # Every backend agrees on zero, so such a scenario tests nothing.
+    if all(p -> all(iszero, last(p)), usable) &&
+            !(String(scen.name) in _zero_gradient_names(reg))
+        return "the gradient is zero at every point; move the scenario, or " *
+            "list it in `zero_gradient_scenarios` if that is what it checks"
+    end
+    value_rtol, rtol = _replay_tolerances(x)
+    matches(got, want) = isapprox(got, want; rtol, atol)
+    # Whether a tape of its own gets the point right.
+    function fresh_is_right((y, _, g))
+        fresh = _evaluated(() -> RD.gradient(f, y))
+        return fresh !== nothing && matches(fresh, g)
+    end
+    n = length(usable)
+    records = [first(usable[i]) for i in unique([1, cld(n, 2), n])]
+    # A tape is recorded at the scenario's own point even where the score
+    # there is not finite, as it can keep the branch that gave it.
+    own === nothing && push!(records, x)
+    record(y) = RD.compile(RD.GradientTape(f, y))
+    for recorded in records
+        tape = recorded === x && own === nothing ?
+            _evaluated(() -> record(recorded)) : record(recorded)
+        tape === nothing && continue
+        for point in usable
+            y, value, g = point
+            result = RD.DiffResults.GradientResult(float.(y))
+            RD.gradient!(result, tape, y)
+            got_value = RD.DiffResults.value(result)
+            got = RD.DiffResults.gradient(result)
+            matches(got, g) &&
+                isapprox(got_value, value; rtol = value_rtol, atol) && continue
+            fresh_is_right(point) || continue
+            return "recorded at $recorded and replayed at $y gives value " *
+                "$got_value and gradient $got, the right ones are $value " *
+                "and $g"
+        end
+    end
+    return broken
+end
+
+# The scenarios of a compiled ReverseDiff backend whose tape fails a replay, as
+# `name => description`. A scenario with no trusted ForwardDiff reference is
+# left out.
+function _replay_failures(reg, scenarios, backend, atol)
+    failures = Pair{String, String}[]
+    _compiled_reversediff(backend) || return failures
+    unchecked = _entry_names(_reference_skip(reg))
+    for scen in scenarios
+        String(scen.name) in unchecked && continue
+        failure = try
+            Base.invokelatest(_replay_failure, reg, scen, atol)
+        catch e
+            "the compiled tape errored: " * first(sprint(showerror, e), 200)
+        end
+        failure === nothing || push!(failures, String(scen.name) => failure)
+    end
+    return failures
+end
+
+function _check_replay(reg, name::AbstractString, backend, scenarios, atol)
+    failures = _replay_failures(reg, scenarios, backend, atol)
+    for (scenario, failure) in failures
+        @error(
+            "A compiled ReverseDiff tape gives a wrong gradient: the " *
+                "function takes another branch away from the recorded point",
+            backend = name, scenario, failure
+        )
+    end
+    _compiled_reversediff(backend) && @test isempty(failures)
+    return nothing
+end
+
+# --- boxed captures -----------------------------------------------------------
+
+# A captured variable that is assigned again is held in a `Core.Box`, and Enzyme
+# can then give a zero gradient with no error.
+_boxed_scenarios(scenarios) =
+    [String(s.name) for s in scenarios if Core.Box in fieldtypes(typeof(s.f))]
+
+function _check_boxed_captures(scenarios)
+    boxed = _boxed_scenarios(scenarios)
+    isempty(boxed) || @error(
+        "A scenario's function captures a boxed variable, which Enzyme can " *
+            "give a zero gradient for. Do not reassign a captured variable.",
+        scenarios = boxed
+    )
+    @test isempty(boxed)
+    return nothing
+end
+
+# --- inputs left as they were ------------------------------------------------
+
+# The bytes of the point and the constant contexts, to compare after a gradient.
+# Caches are left out, as a backend is meant to write to them. Bytes rather than
+# `==`, which `missing` and structs holding arrays do not answer.
+function _input_bytes(x, contexts)
+    constants = [c.data for c in contexts if nameof(typeof(c)) === :Constant]
+    io = IOBuffer()
+    Serialization.serialize(io, (x, constants))
+    return take!(io)
+end
+
+# The gradient of scenario `s`, prepared as `DIT.test_differentiation` prepares
+# it, and whether it left the point and the constants as they were. It works on
+# copies, so a backend that writes to them does not spoil the next one.
+function _gradient(DI, s, backend)
+    prep_x, prep_ctx = _prep_args(s)
+    prep = Base.invokelatest(
+        DI.prepare_gradient, s.f, backend, prep_x, prep_ctx...
+    )
+    x, contexts = deepcopy((s.x, s.contexts))
+    before = _input_bytes(x, contexts)
+    g = Base.invokelatest(DI.gradient, s.f, prep, backend, x, contexts...)
+    return g, _input_bytes(x, contexts) == before
+end
+
+# A backend can write into a constant array, which `DIT` does not see as it
+# differentiates a copy of the scenario.
+function _check_inputs_intact(name::AbstractString, backend, scenarios)
+    DI = _require_pkg(
+        "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63",
+        "DifferentiationInterface"
+    )
+    changed = String[]
+    for s in scenarios
+        _, intact = _gradient(DI, s, backend)
+        intact || push!(changed, String(s.name))
+    end
+    isempty(changed) && return nothing
+    @error(
+        "A gradient changed the point or a constant context of these " *
+            "scenarios. Pass a buffer the backend may write to as a `Cache`.",
+        backend = name, scenarios = changed
+    )
+    @test isempty(changed)
+    return nothing
+end
+
 # --- objective return types --------------------------------------------------
 
 @doc raw"""
@@ -501,9 +755,11 @@ Looks up the backend named `name` in `reg`, runs
 scenarios not listed as globally or per-backend broken and not in the backend's
 skip set, then runs the broken scenarios through [`check_broken`] so they record
 as `@test_broken`.
+It then takes each working scenario's gradient once more and fails if the point
+or a constant context has changed.
 
 `rtol` and `atol` default to the registry's `gradient_tolerance()`, then to
-[`DEFAULT_GRADIENT_RTOL`](@ref) and [`DEFAULT_GRADIENT_ATOL`](@ref) (see
+`DEFAULT_GRADIENT_RTOL` and `DEFAULT_GRADIENT_ATOL` (see
 [`ADRegistry`](@ref)). The comparison is `isapprox` on the whole gradient
 vector, so the tolerance bounds the error relative to the gradient's norm,
 not each coordinate. Keep it tight: one large coordinate can hide a wrong
@@ -538,8 +794,10 @@ function test_working_backend(
     # shard runs them and each registry and backend reports once.
     first_shard = _ad_shard()[1] == 1
     first_shard && test_ad_broken_reasons(reg; check_names = false)
+    first_shard && _check_boxed_captures(all_scenarios)
     ok, broken_scens = _split_shard_scenarios(reg, name, all_scenarios)
     _check_return_types(name, backend, ok)
+    _check_replay(reg, name, backend, ok, atol)
     isempty(ok) || Base.invokelatest(
         DIT.test_differentiation,
         [backend], ok;
@@ -550,6 +808,7 @@ function test_working_backend(
         rtol = rtol,
         atol = atol
     )
+    _check_inputs_intact(name, backend, ok)
     check_broken(
         broken_scens, backend; rtol = rtol, atol = atol, strict = true,
         label = name
@@ -724,16 +983,48 @@ function test_ad_broken_reasons(
     end
 end
 
-# The finite-difference gradient of `f` (by default `scen.f`) at `scen.x`, from
-# DifferentiationInterface's `AutoFiniteDifferences` backend with a 5-point
-# central method (about 1e-12 accurate on smooth functions). FiniteDifferences
-# and ADTypes come from the caller's environment, so the kit carries no hard
-# dependency on them.
-function _fd_gradient(scen, f = scen.f)
+# How many random directions stand in for the entries of a long input.
+const _REFERENCE_DIRECTIONS = 10
+
+# The directions to difference along: each entry of a short input, and random
+# ones, the same on every run, for a long one.
+function _reference_directions(x, max_dim)
+    if length(x) <= max_dim
+        return map(eachindex(x)) do i
+            v = zero(x)
+            v[i] = 1
+            v
+        end
+    end
+    rng = Random.Xoshiro(1)
+    return map(1:_REFERENCE_DIRECTIONS) do _
+        v = convert(typeof(x), reshape(randn(rng, length(x)), size(x)))
+        v ./ maximum(abs, v)
+    end
+end
+
+# Which way each entry of `x` can be stepped: `0` both ways, else the one side
+# where `f` has a finite value, as at the end of a parameter's range.
+function _step_sides(f, x, step)
+    function finite(i, s)
+        y = copy(x)
+        y[i] += s * step
+        value = _evaluated(() -> f(y))
+        return value isa Real && isfinite(value)
+    end
+    return map(eachindex(x)) do i
+        up, down = finite(i, 1), finite(i, -1)
+        up == down ? 0 : up ? 1 : -1
+    end
+end
+
+# The derivative of `scen.res1` along each direction, and the same of `f` by
+# finite differences. FiniteDifferences comes from the caller's environment, so
+# the kit carries no hard dependency on it.
+function _reference_derivatives(scen, f, max_dim)
     DI = _require_pkg(
         "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63", "DifferentiationInterface"
     )
-    ADTypes = _require_pkg("47edcb42-4c32-4615-8424-f2b9edc5f35b", "ADTypes")
     FD = try
         _require_pkg(
             "26cc04aa-876d-5657-8c51-4c34ba976000", "FiniteDifferences"
@@ -744,13 +1035,28 @@ function _fd_gradient(scen, f = scen.f)
             "environment; run `EpiAwarePackageTools.update` to add it."
         )
     end
+    contexts = map(DI.unwrap, scen.contexts)
+    scalar = scen.x isa Number
+    x = scalar ? [float(scen.x)] : float.(scen.x)
+    g = y -> f(scalar ? only(y) : y, contexts...)
     # The packages may have loaded just now, in a newer world age. The step is
     # capped so a scenario near a boundary is not probed far from its input.
-    fdm = Base.invokelatest(FD.central_fdm, 5, 1; max_range = 1.0e-3)
-    backend = Base.invokelatest(ADTypes.AutoFiniteDifferences; fdm)
-    return Base.invokelatest(
-        DI.gradient, f, backend, float.(scen.x), scen.contexts...
-    )
+    range = 1.0e-3
+    central = Base.invokelatest(FD.central_fdm, 5, 1; max_range = range)
+    forward = Base.invokelatest(FD.forward_fdm, 5, 1; max_range = range)
+    sides = Base.invokelatest(_step_sides, g, x, range)
+    out = map(_reference_directions(x, max_dim)) do v
+        one_sided = false
+        for (i, side) in zip(eachindex(v), sides)
+            (side == 0 || iszero(v[i])) && continue
+            v[i] = side * abs(v[i])
+            one_sided = true
+        end
+        fdm = one_sided ? forward : central
+        got = Base.invokelatest(fdm, t -> g(x .+ t .* v), zero(eltype(x)))
+        (sum(scen.res1 .* v), got)
+    end
+    return first.(out), last.(out)
 end
 
 @doc raw"""
@@ -758,17 +1064,20 @@ end
         scenario_kwargs = (;))
 
 Cross-check each scenario's ForwardDiff reference gradient against finite
-differences, taken with DifferentiationInterface's `AutoFiniteDifferences`
-backend (`FiniteDifferences.central_fdm(5, 1)`). `FiniteDifferences` must be in
-the calling environment; a package's `test/ad` environment carries it.
+differences (`FiniteDifferences.central_fdm(5, 1)`). `FiniteDifferences` must
+be in the calling environment; a package's `test/ad` environment carries it.
 
 Every backend is compared to the ForwardDiff reference, so an error specific to
-ForwardDiff would pass unseen everywhere. This catches it. It runs for scenarios
-whose input has at most `max_dim` entries, since finite differences cost
-about `4 * length(x)` evaluations each. `rtol` is loose (`1e-4`), as a
-scenario with noise or a solver tolerance cannot match finite differences more
-closely. A non-smooth scenario, where
-finite differences are meaningless, is opted out by the registry's
+ForwardDiff would pass unseen everywhere. This catches it.
+
+An input of at most `max_dim` entries is checked entry by entry. A longer one
+is checked along 10 random directions, the same on every run, which costs
+little at any size. An entry at the end of its range, where the function has a
+finite value on one side only, is differenced to that side.
+
+`rtol` is loose (`1e-4`), as a scenario with noise or a solver tolerance cannot
+match finite differences more closely. A non-smooth scenario, where finite
+differences are meaningless, is opted out by the registry's
 `reference_skip_scenarios()`, with the reason.
 A scenario that holds part of its computation out of differentiation names the
 function to difference instead in `reference_function_overrides()`.
@@ -787,11 +1096,10 @@ function test_reference_gradients(
     return @testset "ForwardDiff reference against finite differences" begin
         for s in scens
             (String(s.name) in skipped || s.res1 === nothing) && continue
-            length(s.x) <= max_dim || continue
             @testset "$(s.name)" begin
-                fd = try
+                derivatives = try
                     f = get(overrides, String(s.name), s.f)
-                    Base.invokelatest(_fd_gradient, s, f)
+                    Base.invokelatest(_reference_derivatives, s, f, max_dim)
                 catch err
                     @error(
                         "Finite differences failed for a scenario",
@@ -799,12 +1107,13 @@ function test_reference_gradients(
                     )
                     nothing
                 end
-                @test fd !== nothing
-                if fd !== nothing
+                @test derivatives !== nothing
+                if derivatives !== nothing
+                    want, got = derivatives
                     # Single precision cannot hold `1e-4` against differences.
                     single = eltype(s.x) <: Union{Float16, Float32}
                     tol = single ? max(rtol, 1.0e-2) : rtol
-                    @test isapprox(s.res1, fd; rtol = tol, atol = atol)
+                    @test isapprox(want, got; rtol = tol, atol = atol)
                 end
             end
         end
@@ -933,8 +1242,8 @@ contexts; `zero(scen.x)` when it has none) and calls
 function is undefined at the zero vector fails here as it does in the package's
 own checks (see [`ADRegistry`](@ref)). The result is classified
 result `:pass` when the gradient is a finite vector matching `scen.res1`
-within tolerance, `:mismatch` when it is not, and `:error` on an
-exception.
+within tolerance, `:mismatch` when it is not or when the gradient changed the
+point or a constant context, and `:error` on an exception.
 
 Returns a `Vector{<:NamedTuple}` of `(scenario, backend, status, detail)`
 so a caller can assert on results directly; the padded PASS/MISMATCH/
@@ -994,25 +1303,23 @@ function run_selected(
                 continue
             end
             status, detail = try
-                # As `DIT.test_differentiation` does: prepare with the
-                # scenario's own `prep_args` (`x` and `contexts`) when it has
-                # them, which a DIT scenario defaults to `zero(x)` with zeroed
-                # contexts. A scenario without `prep_args` prepares at
-                # `zero(x)` with its contexts as given.
-                prep_x, prep_ctx = _prep_args(s)
-                prep = Base.invokelatest(
-                    DI.prepare_gradient, s.f, b.backend, prep_x, prep_ctx...
-                )
-                g = Base.invokelatest(
-                    DI.gradient, s.f, prep, b.backend, s.x, s.contexts...
-                )
+                g, intact = _gradient(DI, s, b.backend)
                 ref = s.res1
                 finite = all(isfinite, g)
                 b_rtol, b_atol = _gradient_tolerance(reg, b.name, rtol, atol)
                 ok = g isa AbstractVector && finite && ref !== nothing &&
                     isapprox(g, ref; rtol = b_rtol, atol = b_atol)
-                ok ? (:pass, "PASS") :
+                if !intact
+                    (:mismatch, "MISMATCH (changed an input)")
+                elseif !ok
                     (:mismatch, "MISMATCH (finite=$finite)")
+                elseif !isempty(
+                        _replay_failures(reg, [s], b.backend, b_atol)
+                    )
+                    (:mismatch, "MISMATCH (compiled tape replay)")
+                else
+                    (:pass, "PASS")
+                end
             catch e
                 msg = replace(sprint(showerror, e), '\n' => ' ')
                 (:error, "ERROR: " * first(msg, 90))
@@ -1041,11 +1348,25 @@ function run_selected(
             println(rpad(r.scenario, 46), rpad(r.backend, 22), r.detail)
         end
         println()
-        npass = count(r -> r.status == :pass, results)
-        println("done: ", npass, " PASS")
+        _print_ad_summary(results)
     end
 
     return results
+end
+
+# The count of every status on one line, then each failing pair again, so the
+# end of a long log says what went wrong.
+function _print_ad_summary(results)
+    n(status) = count(r -> r.status == status, results)
+    println(
+        "done: ", n(:pass), " PASS, ", n(:mismatch), " MISMATCH, ",
+        n(:error), " ERROR, ", n(:skipped), " SKIPPED"
+    )
+    for r in results
+        r.status in (:mismatch, :error) || continue
+        println(rpad(r.scenario, 46), rpad(r.backend, 22), r.detail)
+    end
+    return nothing
 end
 
 # --- package extensions load ------------------------------------------------

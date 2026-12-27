@@ -856,7 +856,9 @@
 
             filled = replace(
                 fresh,
-                r"_[^_\n]+_" => "real package-specific wording"
+                r"_[^_\n]+_" => "real package-specific wording",
+                r"One sentence saying what a reader can do with [^\n]+" =>
+                    "Fit delay distributions to line lists."
             )
             mktempdir() do dir
                 write(joinpath(dir, "README.md"), filled)
@@ -869,7 +871,7 @@
             # branch are the live case this check is for; each is caught on its
             # own, so filling one and forgetting the other still fails.
             for stray in (
-                    "_One-line description of MyPkg._",
+                    "One sentence saying what a reader can do with MyPkg.",
                     "- _List the package's key features here._",
                 )
                 mktempdir() do dir

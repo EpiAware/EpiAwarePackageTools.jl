@@ -339,9 +339,9 @@ A dense one hides which of its steps matters when something fails.
 ### 26. One Julia floor, and no version pins
 
 The oldest Julia a package supports is the one in `[compat]`.
-CI tests that floor, the current release and the pre-release, and docs and benchmarks run on the current release.
+CI tests that floor on Linux, and the current release and the pre-release on every system, and docs and benchmarks run on the current release.
 A job runs on another Julia only to hold back a known crash, and the lasting fix for a crash is a rule in the code.
-Enforced in part by `update`, which raises a committed test matrix entry that sits below the compat floor.
+Enforced by the managed `minimum` job, which reads the floor from `[compat] julia`.
 
 ::: details Why
 

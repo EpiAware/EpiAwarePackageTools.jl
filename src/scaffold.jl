@@ -160,6 +160,23 @@ const SCAFFOLD_TEMPLATES = Template[
         :always, :authorship_only
     ),
 
+    # Enforces the AI policy on pull requests from outside the team: a linked
+    # issue with the `agreed` label and an AI-use box ticked, else one comment
+    # and the pull request is closed. It reads the pull request template's
+    # boxes, so it goes with the authorship labelling.
+    Template(
+        ".github/workflows/ai-policy.yaml",
+        ".github/workflows/ai-policy.yaml", true, false, :always,
+        :always, :authorship_only
+    ),
+
+    # Rebuilds the README's Contributors section weekly from commits, issues
+    # and reviews, and opens a pull request when it changes.
+    Template(
+        ".github/workflows/contributors.yaml",
+        ".github/workflows/contributors.yaml", true, false
+    ),
+
     # --- benchmark CI (managed, opt-in via `benchmarks = true`) ---
     # `benchmark.yaml` builds the PR base-vs-head comment from
     # `benchmark/compare.jl`; `benchmark-history.yaml` renders the persistent
@@ -699,18 +716,6 @@ const _JULIA_FLOOR = v"1.12"
 # Project.toml, so this cannot rewrite an adopter's own compat.
 const _JULIA_COMPAT = "1.12"
 
-# The `julia_versions` matrix for the `tests.yml` caller: the floor (so it is
-# tested), the current release and the pre-release. No `lts` leg, since lts
-# (1.10) is below the floor.
-#
-# Seeded rather than managed (`_WITH_SEED_DEFAULT_KEYS`): which versions to
-# test is the package's call, so an adopter naming its own matrix
-# keeps it across a resync.
-_julia_matrix(floor::VersionNumber) = string(
-    "'[\"", floor.major, ".", floor.minor, "\", \"1\", \"pre\"]'"
-)
-const _JULIA_TEST_VERSIONS = _julia_matrix(_JULIA_FLOOR)
-
 # The lowest Julia a target's root `[compat] julia` admits, or `nothing` when
 # it declares none (a package yet to be generated holds the floor).
 function _target_julia_compat_lowest(target_dir::AbstractString)
@@ -719,13 +724,6 @@ function _target_julia_compat_lowest(target_dir::AbstractString)
     m = match(r"(?m)^julia\s*=\s*\"([^\"]*)\"", read(proj, String))
     m === nothing && return nothing
     return _compat_lowest(String(something(m.captures[1])))
-end
-
-# The seeded matrix for a target: its floor is the lowest Julia its own compat
-# admits, or the ecosystem floor when that is lower.
-function _julia_test_versions(target_dir::AbstractString)
-    lowest = _target_julia_compat_lowest(target_dir)
-    return _julia_matrix(max(something(lowest, _JULIA_FLOOR), _JULIA_FLOOR))
 end
 
 # The `julia_version` for the `downgrade.yml` caller, overriding its own
@@ -1086,6 +1084,15 @@ function _detect_reviewer(target_dir::AbstractString)
     return nothing
 end
 
+# The `org` the managed `template-sync.yaml` passes to the sync, so a bare
+# `update` does not move a package hosted elsewhere to the default org.
+function _detect_org(target_dir::AbstractString)
+    sync = joinpath(target_dir, ".github", "workflows", "template-sync.yaml")
+    isfile(sync) || return DEFAULT_ORG
+    m = match(r"(?m)^\s+org:\s*['\"]?([A-Za-z0-9-]+)", read(sync, String))
+    return m === nothing ? DEFAULT_ORG : String(something(m.captures[1]))
+end
+
 @doc raw"""
     _detect_docs_subdomain(target_dir)
 
@@ -1333,7 +1340,8 @@ into a template:
     `name`. The package UUID (`{{UUID}}`) is read from `Project.toml` `uuid`.
   - `authors` — `{{AUTHORS}}`; default the joined `Project.toml` `authors`.
   - `holder` — copyright holder (`{{HOLDER}}`); default `authors`.
-  - `org` — GitHub org (`{{ORG}}`); default `$(repr(DEFAULT_ORG))`. Names the
+  - `org` — GitHub org (`{{ORG}}`); default the one in the committed
+    `template-sync.yaml`, else `$(repr(DEFAULT_ORG))`. Names the
     package's own repo: badges, docs links and the repo slug. Docs are served
     from `epiaware.org/<Repo>.jl` for `$(repr(DEFAULT_ORG))` and from
     `<org>.github.io/<Repo>.jl` otherwise. Pass the owning org for a package
@@ -1484,7 +1492,7 @@ function scaffold_inputs(
         package::Union{Nothing, AbstractString} = nothing,
         authors::Union{Nothing, AbstractString} = nothing,
         holder::Union{Nothing, AbstractString} = nothing,
-        org::AbstractString = DEFAULT_ORG,
+        org::Union{Nothing, AbstractString} = nothing,
         repo::Union{Nothing, AbstractString} = nothing,
         reviewer::Union{Nothing, AbstractString} = nothing,
         year::Union{Nothing, Integer} = nothing,
@@ -1536,6 +1544,7 @@ function scaffold_inputs(
         something(_detect_license(target_dir), DEFAULT_LICENSE) : license
     _validate_license(license)
     proj = joinpath(target_dir, "Project.toml")
+    org = org === nothing ? _detect_org(target_dir) : org
     pkg, rp = _package_and_repo(target_dir, package, repo, org)
     auth, hold = _authors_and_holder(proj, authors, holder)
     owner = _owner_inputs(target_dir, rp, org, reviewer)
@@ -1614,10 +1623,6 @@ function scaffold_inputs(
         KIT_SPEC = _kit_spec(_kit_pin()),
         RUNIC_VERSION = _RUNIC_VERSION,
         RUNIC_PRE_COMMIT_REV = _RUNIC_PRE_COMMIT_REV,
-        # The `tests.yml` caller's Julia matrix, the reusable's own default.
-        # `_apply` narrows it for an `unregistered_sources` target, which this
-        # function does not know about.
-        JULIA_TEST_VERSIONS = _JULIA_TEST_VERSIONS,
         LOGO_INITIAL = _logo_initial(pkg),
         BENCHMARK_THREADS = string(bench_opts.threads),
         BENCHMARK_LAYOUT = bench_opts.layout,
@@ -2146,8 +2151,8 @@ end
 # Inputs the template *seeds* rather than manages: the kit supplies a default
 # and a destination naming the key keeps its own value. Every other
 # template-rendered key is managed and wins on merge. The Julia matrix
-# differs in kind: which versions to test is a package's call, so the kit seeds
-# `_julia_test_versions` and keeps whatever matrix the package names.
+# differs in kind: which versions to test is a package's call, so the kit keeps
+# whatever matrix the package names.
 #
 # Scoped to the reusable that renders the key, not global by name: another
 # caller rendering a same-named key stays fully managed, since a bare-name
@@ -2340,6 +2345,7 @@ function _preserve_caller_with_inputs(
     isempty(existing) && return content
     out = IOBuffer()
     last = 1
+    tested = ""
     for m in eachmatch(_CALLER_JOB, content)
         write(out, SubString(content, last, m.offset - 1))
         prefix = String(something(m.captures[1]))
@@ -2348,20 +2354,45 @@ function _preserve_caller_with_inputs(
         suffix = String(something(m.captures[5]))
         job = _caller_job_name(content, m)
         kept = get(existing, (workflow, job), "")
-        if isempty(kept)
-            # A job new to the committed file (the pinned Enzyme job, for an
-            # adopter synced before it existed) inherits the package's inputs
-            # from the first committed job calling the same reusable, less the
-            # Julia versions, which the pin owns.
+        if isempty(kept) && workflow == "ad.yml"
+            # An AD job new to the committed file (the pinned Enzyme job, for
+            # an adopter synced before it existed) inherits the package's
+            # inputs from the first committed AD job, less the Julia versions,
+            # which the pin owns.
             kept = _without_julia_versions(get(first_block, workflow, ""))
         end
         replacement = isempty(kept) ? seed :
             _merge_with_blocks(seed, kept, workflow)
+        if workflow == "tests.yml"
+            job == "test" && (tested = replacement)
+            job == "minimum" &&
+                (replacement = _with_test_limits(replacement, tested))
+        end
         write(out, prefix, replacement, suffix)
         last = m.offset + ncodeunits(m.match)
     end
     write(out, SubString(content, last))
     return String(take!(out))
+end
+
+# The inputs of the `test` job that the `minimum` job takes too.
+const _TEST_LIMIT_INPUTS = ("timeout_minutes", "julia_threads")
+
+# The `minimum` job's block with the `test` job's limits in place of its own:
+# it runs the same suite, so what a package sets for one holds for both.
+function _with_test_limits(block::AbstractString, tested::AbstractString)
+    floor = _parse_with_block(block)
+    floor.indent === nothing && return String(block)
+    limits = [
+        p for p in _parse_with_block(tested).inputs
+            if first(p) in _TEST_LIMIT_INPUTS
+    ]
+    inputs = [
+        p for p in floor.inputs if !(first(p) in _TEST_LIMIT_INPUTS)
+    ]
+    return _render_with_block(
+        floor.head, floor.indent, vcat(inputs, limits), floor.trailing
+    )
 end
 
 # A `with:` block less the keys that choose the Julia versions.
@@ -4080,6 +4111,27 @@ function _read_docs_config(target_dir::AbstractString)
     return mod
 end
 
+# `_read_docs_config` reads a config that fails to load as absent, so a sync
+# would write its docs navigation without the pages the config registers.
+function _check_docs_config(target_dir::AbstractString)
+    cfg = _dest_path(target_dir, "docs/docs_config.jl")
+    isfile(cfg) || return nothing
+    try
+        mod = Module(:_EpiAwareDocsConfig)
+        Base.include_string(mod, read(cfg, String), cfg)
+    catch err
+        throw(
+            ArgumentError(
+                "docs/docs_config.jl failed to load, so nothing was " *
+                    "written. It is loaded on its own, without the package's " *
+                    "dependencies: remove any `using` or `import` of them. " *
+                    "The error was: " * sprint(showerror, err)
+            )
+        )
+    end
+    return nothing
+end
+
 # A module built by `include_string` inside the very call that reads it back
 # (as `_read_docs_config`/`_pages_group_labels` do) defines its bindings in a
 # world newer than the calling frame's, and Julia 1.12 world-age-guards a
@@ -4220,19 +4272,25 @@ function _contributing_guide(pkg, org, org_branding::Bool)
     return string(name, " follows ", colprac, ".")
 end
 
-# The see-also lines under the Contributing page's "Use of AI tools" section:
-# the org's policy on AI tools and its governance document, under the same
-# condition as `_contributing_guide`'s org link. Empty otherwise: the section
-# stands on its own.
+# The see-also line under the Contributing page's "Use of AI tools" section,
+# under the same condition as `_contributing_guide`'s org link. Empty
+# otherwise: the section stands on its own.
 function _contributing_ai_see_also(org, org_branding::Bool)
     (org_branding || org == WORKFLOWS_ORG) || return ""
     return string(
         "See also the ", WORKFLOWS_ORG, " [policy on AI tools](",
         "https://github.com/", WORKFLOWS_ORG,
-        "/.github/blob/main/CONTRIBUTING.md#use-of-ai-tools).\n",
-        "How the project is governed, and who agrees a change, is in the ",
-        "[organisation governance document](https://github.com/",
-        WORKFLOWS_ORG, "/.github/blob/main/GOVERNANCE.md).\n"
+        "/.github/blob/main/CONTRIBUTING.md#use-of-ai-tools).\n"
+    )
+end
+
+# The governance line near the top of the Contributing page, on the same
+# condition.
+function _contributing_governance(org, org_branding::Bool)
+    (org_branding || org == WORKFLOWS_ORG) || return ""
+    return string(
+        "[Governance](https://github.com/", WORKFLOWS_ORG,
+        "/.github/blob/main/GOVERNANCE.md) says who agrees a change.\n"
     )
 end
 
@@ -5106,16 +5164,22 @@ function _render_badges(
     return join(lines, "\n")
 end
 
+# The placeholder for the one plain sentence that opens a README.
+function _readme_opening(pkg::AbstractString)
+    return "One sentence saying what a reader can do with $pkg."
+end
+
 # A starter README body for a package that has none yet, in the standard
 # EpiAware section order (Why / Getting started / Related packages / Where to
 # learn more); `_apply_standard_sections` then appends Contributing / How to
 # cite / Code of conduct. Only seeded when no README exists; thereafter the
 # body is package-owned.
 #
-# Every italic `_..._` span is a placeholder `test_readme_placeholders` derives
-# its patterns from, so an unfilled skeleton is reported rather than published.
-# Add a placeholder in that form. Only a heading and a placeholder are seeded
-# for Related packages, whose bullets are package-specific. The Why
+# The opening sentence and every italic `_..._` span are placeholders
+# `test_readme_placeholders` derives its patterns from, so an unfilled skeleton
+# is reported rather than published. Add a placeholder as an italic span. Only a
+# heading and a placeholder are seeded for Related packages, whose bullets are
+# package-specific. The Why
 # section seeds three bullets, the minimum `test_readme_bullets` accepts, so a
 # fresh skeleton fails only the placeholder check until it is filled in.
 function _seed_readme_body(
@@ -5127,7 +5191,7 @@ function _seed_readme_body(
     docs_link = stable === nothing ? "the documentation" :
         "[documentation](" * stable * ")"
     return string(
-        "_One-line description of $pkg._\n\n",
+        _readme_opening(pkg), "\n\n",
         "## Why $pkg?\n\n",
         "- _List the package's key features here._\n",
         "- _Say which problem $pkg removes for its users._\n",
@@ -5676,7 +5740,7 @@ function _compat_lowest(bound::AbstractString)
 end
 
 # The finite-difference package the AD reference check loads from the
-# `test/ad` environment (see `_fd_gradient`).
+# `test/ad` environment (see `_reference_derivatives`).
 const _FD_PKG = (
     "FiniteDifferences", "26cc04aa-876d-5657-8c51-4c34ba976000", "0.12",
 )
@@ -5883,7 +5947,8 @@ _minor_text(v::VersionNumber) = string(v.major, ".", v.minor)
 
 # The value of a `julia_versions` matrix (`["1.12", "1"]`) or a single
 # `julia_version` (`1.12`) with each `X.Y` below `lowest` raised to it. A matrix
-# also drops `lts` once lts (1.10) is out of range and any repeat. Every other
+# instead drops each `X.Y` up to `lowest`, which the `minimum` job tests, `lts`
+# once lts (1.10) is out of range, and any repeat. Every other
 # entry, such as `"1"` or `"pre"`, is the package's own and stays.
 function _raised_value(value::AbstractString, lowest::VersionNumber)
     matrix = startswith(value, "[")
@@ -5892,10 +5957,11 @@ function _raised_value(value::AbstractString, lowest::VersionNumber)
     for entry in entries
         matrix && entry == "lts" && lowest > v"1.10" && continue
         v = _minor_version(entry)
+        matrix && v !== nothing && v <= lowest && continue
         entry = v !== nothing && v < lowest ? _minor_text(lowest) : entry
         entry in raised || push!(raised, entry)
     end
-    isempty(raised) && push!(raised, _minor_text(lowest))
+    isempty(raised) && push!(raised, "1")
     raised == entries && return String(value)
     matrix || return only(raised)
     return string("[", join(("\"" * e * "\"" for e in raised), ", "), "]")
@@ -6931,8 +6997,9 @@ function _apply(
         freshen_reusable_refs::Bool = false, ref_source = nothing
     )
     isdir(target_dir) || error("target_dir $target_dir does not exist")
-    # Read before anything is written, so a malformed opt-out file fails the
-    # run cleanly rather than after a partial sync.
+    # Read before anything is written, so a malformed opt-out or docs config
+    # fails the run cleanly rather than after a partial sync.
+    _check_docs_config(target_dir)
     ignore = _read_sync_warnings_ignore(target_dir)
     # The org-branding opt-in, read once so every branding surface (README
     # section, docs footer, logo asset) agrees. It must be the value the config
@@ -7175,7 +7242,6 @@ function _apply_inputs(
             UNREGISTERED_SOURCES = string(unregistered_sources),
             # `scaffold_inputs` seeds the floor matrix; only here is the
             # package's own compat known.
-            JULIA_TEST_VERSIONS = _julia_test_versions(target_dir),
             # The minimum-version resolve ignores `[sources]`, so it cannot
             # resolve a dependency only available at a pinned commit.
             DOWNGRADE_COMPAT_JOB = _downgrade_compat_job(
@@ -7225,6 +7291,9 @@ function _apply_inputs(
                 inputs.PACKAGE, inputs.ORG, org_branding
             ),
             CONTRIBUTING_AI_SEE_ALSO = _contributing_ai_see_also(
+                inputs.ORG, org_branding
+            ),
+            CONTRIBUTING_GOVERNANCE = _contributing_governance(
                 inputs.ORG, org_branding
             ),
         )

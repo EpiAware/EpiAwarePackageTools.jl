@@ -4,7 +4,7 @@ This page is for anyone opening an issue or pull request on `{{PACKAGE}}`.
 
 {{CONTRIBUTING_GUIDE}}
 Open issues and pull requests on [GitHub](https://github.com/{{REPO}}).
-
+{{CONTRIBUTING_GOVERNANCE}}
 ## What a pull request needs
 
 - One change per pull request.
