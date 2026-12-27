@@ -141,8 +141,8 @@ The kit never writes this file.
 
 ::: details Reusable-workflow pins
 
-Scheduled runs set `freshen_reusable_refs = true`.
-Each managed caller moves its pin forward to the newest commit that touched the shared workflow it wraps.
+Scheduled syncs leave pins to Dependabot.
+With `freshen_reusable_refs = true`, each managed caller moves its pin forward to the newest commit that touched the shared workflow it wraps.
 It skips a pin it cannot resolve or one that floats on a branch or tag.
 This is the only part of `update` that needs the network, so it is off by default.
 
