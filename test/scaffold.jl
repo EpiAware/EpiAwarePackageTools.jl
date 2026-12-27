@@ -9526,6 +9526,11 @@ end
         # The page keeps the scenarios the accessor names, when it exists.
         @test occursin("isdefined(ADFixtures, :benchmark_scenario_names)", page)
         @test occursin("filter(s -> s.name in keep_names, scenario_list)", page)
+        # A selection is reported on the page, with a link to the registry.
+        @test occursin("if length(scenario_list) < n_registry", page)
+        @test occursin("/tree/main/test/ADFixtures)", page)
+        @test !occursin("{{REPO}}", page)
+        @test occursin("[selection_note, status_note]", page)
         # The seed leaves the accessor undefined, so the full registry runs.
         fixtures = read(
             joinpath(dir, "test", "ADFixtures", "src", "ADFixtures.jl"), String

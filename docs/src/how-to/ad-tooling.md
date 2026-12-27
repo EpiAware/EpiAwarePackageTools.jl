@@ -66,6 +66,8 @@ Each is a `Dict` from scenario name to the reason it is broken, and the per-back
 
 A package can also define `benchmark_scenario_names()`, a vector of scenario names, to limit what the docs benchmark page measures when the full registry makes the docs build too slow.
 The seed does not define it, and the managed page reads it when it exists.
+The page then says how many of the scenarios it times.
+A docs build without published results times every scenario on every backend, and about a hundred scenarios can run past a 90 minute CI job.
 
 ```julia
 backend_broken_scenarios() = Dict(
