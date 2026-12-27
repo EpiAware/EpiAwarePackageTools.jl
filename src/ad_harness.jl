@@ -161,10 +161,10 @@ function _defined_name(ex)
     sig isa Expr && sig.head === :call || return nothing
     f = sig.args[1]
     f isa Symbol && return f
-    if f isa Expr && f.head === :. && f.args[end] isa QuoteNode
-        return f.args[end].value
-    end
-    return nothing
+    f isa Expr && f.head === :. && f.args[end] isa QuoteNode || return nothing
+    # `Mod.$f` in an `@eval` loop names no single function.
+    name = f.args[end].value
+    return name isa Symbol ? name : nothing
 end
 
 # Collect function definitions (name => body) and `@testitem`s in `ex`.
