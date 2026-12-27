@@ -198,6 +198,7 @@ The managed `[workspace]` layout also needs 1.12, where workspace loading starts
 The managed `test.yaml` runs two jobs.
 `test` runs the `julia_versions` matrix, seeded as `["1", "pre"]`, on every system.
 `minimum` runs the oldest Julia that `[compat] julia` admits, on Linux only, and reads that version from `Project.toml`.
+It takes the `timeout_minutes` and `julia_threads` of the `test` job.
 So a package that moves its floor changes `[compat] julia` and nothing else.
 
 A `julia_versions` value you committed is kept, with one exception.

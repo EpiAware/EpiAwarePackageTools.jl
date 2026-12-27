@@ -2345,6 +2345,7 @@ function _preserve_caller_with_inputs(
     isempty(existing) && return content
     out = IOBuffer()
     last = 1
+    tested = ""
     for m in eachmatch(_CALLER_JOB, content)
         write(out, SubString(content, last, m.offset - 1))
         prefix = String(something(m.captures[1]))
@@ -2362,11 +2363,36 @@ function _preserve_caller_with_inputs(
         end
         replacement = isempty(kept) ? seed :
             _merge_with_blocks(seed, kept, workflow)
+        if workflow == "tests.yml"
+            job == "test" && (tested = replacement)
+            job == "minimum" &&
+                (replacement = _with_test_limits(replacement, tested))
+        end
         write(out, prefix, replacement, suffix)
         last = m.offset + ncodeunits(m.match)
     end
     write(out, SubString(content, last))
     return String(take!(out))
+end
+
+# The inputs of the `test` job that the `minimum` job takes too.
+const _TEST_LIMIT_INPUTS = ("timeout_minutes", "julia_threads")
+
+# The `minimum` job's block with the `test` job's limits in place of its own:
+# it runs the same suite, so what a package sets for one holds for both.
+function _with_test_limits(block::AbstractString, tested::AbstractString)
+    floor = _parse_with_block(block)
+    floor.indent === nothing && return String(block)
+    limits = [
+        p for p in _parse_with_block(tested).inputs
+            if first(p) in _TEST_LIMIT_INPUTS
+    ]
+    inputs = [
+        p for p in floor.inputs if !(first(p) in _TEST_LIMIT_INPUTS)
+    ]
+    return _render_with_block(
+        floor.head, floor.indent, vcat(inputs, limits), floor.trailing
+    )
 end
 
 # A `with:` block less the keys that choose the Julia versions.
