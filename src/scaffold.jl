@@ -752,7 +752,7 @@ const _JULIA_DOWNGRADE_VERSION = "'1'"
 # `test/scaffold.jl` asserts every bundled template pins this ref, so refresh
 # both together.
 const _REUSABLE_SEED_REF =
-    "51fe4831af6b9259b6e05789af1d012d29d0c0d5"  # pragma: allowlist secret
+    "221c2a744d46cf23f81ca3e93f96e3e7a06cb49c"  # pragma: allowlist secret
 
 # The workflow files in `<org>/.github` that the managed callers wrap.
 const _REUSABLE_WORKFLOWS = (

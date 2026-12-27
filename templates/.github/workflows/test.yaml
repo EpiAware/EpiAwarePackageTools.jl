@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   test:
-    uses: EpiAware/.github/.github/workflows/tests.yml@51fe4831af6b9259b6e05789af1d012d29d0c0d5
+    uses: EpiAware/.github/.github/workflows/tests.yml@221c2a744d46cf23f81ca3e93f96e3e7a06cb49c
     with:
       # The releases this package tests on every system. Seeded, not managed:
       # name your own value here and a resync keeps it. The oldest supported
@@ -34,7 +34,7 @@ jobs:
   # The oldest Julia that `[compat] julia` allows, read from Project.toml, on
   # Linux only.
   minimum:
-    uses: EpiAware/.github/.github/workflows/tests.yml@51fe4831af6b9259b6e05789af1d012d29d0c0d5
+    uses: EpiAware/.github/.github/workflows/tests.yml@221c2a744d46cf23f81ca3e93f96e3e7a06cb49c
     with:
       julia_versions: '["min"]'
       os: '["ubuntu-latest"]'

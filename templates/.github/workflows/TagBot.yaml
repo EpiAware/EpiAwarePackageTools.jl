@@ -13,7 +13,7 @@ on:
 jobs:
   TagBot:
     if: github.event_name == 'workflow_dispatch' || github.actor == 'JuliaTagBot'
-    uses: EpiAware/.github/.github/workflows/tagbot.yml@51fe4831af6b9259b6e05789af1d012d29d0c0d5
+    uses: EpiAware/.github/.github/workflows/tagbot.yml@221c2a744d46cf23f81ca3e93f96e3e7a06cb49c
     with:
       lookback: ${{ github.event.inputs.lookback || '3' }}
     secrets:

@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   test:
-    uses: EpiAware/.github/.github/workflows/tests.yml@b29a7aeab5f1b5f82202e21a9e26715b304ffffb
+    uses: EpiAware/.github/.github/workflows/tests.yml@221c2a744d46cf23f81ca3e93f96e3e7a06cb49c
     with:
       # The matrix this package tests on. Seeded, not managed: name your own
       # value here and a resync keeps it (#73, #117). The lts leg runs
@@ -38,7 +38,7 @@ jobs:
   # The oldest Julia that `[compat] julia` allows, read from Project.toml, on
   # Linux only.
   minimum:
-    uses: EpiAware/.github/.github/workflows/tests.yml@b29a7aeab5f1b5f82202e21a9e26715b304ffffb
+    uses: EpiAware/.github/.github/workflows/tests.yml@221c2a744d46cf23f81ca3e93f96e3e7a06cb49c
     with:
       julia_versions: '["min"]'
       os: '["ubuntu-latest"]'
@@ -47,7 +47,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   downgrade-compat:
-    uses: EpiAware/.github/.github/workflows/downgrade.yml@b29a7aeab5f1b5f82202e21a9e26715b304ffffb
+    uses: EpiAware/.github/.github/workflows/downgrade.yml@221c2a744d46cf23f81ca3e93f96e3e7a06cb49c
     with:
       julia_version: '1'
     secrets: inherit  # pragma: allowlist secret

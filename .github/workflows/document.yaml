@@ -30,7 +30,7 @@ jobs:
       statuses: write
       pull-requests: write
       issues: write
-    uses: EpiAware/.github/.github/workflows/documentation.yml@b29a7aeab5f1b5f82202e21a9e26715b304ffffb
+    uses: EpiAware/.github/.github/workflows/documentation.yml@221c2a744d46cf23f81ca3e93f96e3e7a06cb49c
     with:
       split_deploy: true
       timeout_minutes: 90
