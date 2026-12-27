@@ -6095,6 +6095,37 @@ end
         end
     end
 
+    @testset "the floor job takes the test job's limits" begin
+        mktempdir() do dir
+            _fake_pkg(dir; julia = "1.12")
+            scaffold(dir)
+            caller = _p(dir, ".github/workflows/test.yaml")
+            limits = "      timeout_minutes: 120\n" *
+                "      julia_threads: '4'\n"
+            # Set by hand on the `test` job, as a slow package does.
+            write(
+                caller, replace(
+                    workflow(dir),
+                    "      upload_coverage: true\n" =>
+                        "      upload_coverage: true\n" * limits;
+                    count = 1
+                )
+            )
+            update(dir)
+            after = workflow(dir)
+            @test occursin("timeout_minutes: 120", job(after, "minimum"))
+            @test occursin("julia_threads: '4'", job(after, "minimum"))
+            update(dir)
+            @test workflow(dir) == after
+            # A change to the `test` job's limit moves the floor job's.
+            write(caller, replace(after, "120" => "90"; count = 1))
+            update(dir)
+            floor = job(workflow(dir), "minimum")
+            @test occursin("timeout_minutes: 90", floor)
+            @test !occursin("timeout_minutes: 120", floor)
+        end
+    end
+
     @testset "committed versions the floor job covers are dropped" begin
         using EpiAwarePackageTools: _raised_value
         low = v"1.13"
