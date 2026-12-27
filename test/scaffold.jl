@@ -10099,7 +10099,7 @@ end
     end
 end
 
-@testitem "the managed contributors workflow rebuilds a README section weekly" begin
+@testitem "the managed contributors workflow updates the table weekly" begin
     using Test
     using EpiAwarePackageTools
 
