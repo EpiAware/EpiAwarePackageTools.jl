@@ -1651,6 +1651,13 @@ function _jet_skip_reason(;
     return nothing
 end
 
+# Whether a resolver failure is JET itself having no usable version, as on a
+# Julia it does not support yet. Any other failure, such as a missing source
+# pin, is the package's to fix.
+function _jet_unsupported(err::AbstractString)
+    return occursin("requirements detected for package JET [", err)
+end
+
 @doc raw"""
     test_jet(mod; target_modules = (mod,), env = nothing,
         skip_experimental = true, report_filter = nothing)
@@ -1677,9 +1684,10 @@ the whole check. For a DynamicPPL `@model` package, pass
 By default JET is skipped on pre-release Julia (`VERSION.prerelease` is not
 empty) and when `JULIA_CI_EXPERIMENTAL=true`, where JET often lags the
 compiler. There is no fixed version bound, so JET runs on whichever stable
-Julia is current. In `env` mode, if the isolated environment cannot be
-instantiated on this Julia (for example JET does not yet support a new
-release), the test is skipped with the reason rather than failing.
+Julia is current. In `env` mode, the test is skipped with the reason if JET has
+no version that resolves in the isolated environment, as on a new release it
+does not support yet. Any other resolve failure, such as a dependency with no
+`[sources]` pin, is an error.
 """
 function test_jet(
         mod::Module; target_modules = (mod,),
@@ -1723,10 +1731,12 @@ function test_jet(
             err = _instantiate_isolated_env(env)
             if err === nothing
                 @test _run_isolated_env(env, runner)
-            else
-                @warn "JET env could not be instantiated" env err
+            elseif _jet_unsupported(err)
+                @warn "JET has no version for this Julia" env err
                 @test_skip "JET env cannot be instantiated on Julia " *
                     "$VERSION: $err"
+            else
+                error("JET env $env cannot be resolved:\n$err")
             end
         end
     end
