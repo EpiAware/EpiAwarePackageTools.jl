@@ -67,6 +67,11 @@ end
             end
         end
     end
+    unsupported = EpiAwarePackageTools._jet_unsupported
+    message = "Unsatisfiable requirements detected for package "
+    @test unsupported(message * "JET [c3a54625]:")
+    @test unsupported(message * "\e[38;5;1mJET [c3a54625]\e[39m:")
+    @test !unsupported(message * "JSON [682c06a0]:")
     # No JET version: skipped (broken), not failed or errored.
     ts = run_jet(jet_env("JET", "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"))
     @test ts.passes == 0
