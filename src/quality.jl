@@ -1327,12 +1327,14 @@ end
 @doc raw"""
     test_docs_logo(root)
 
-Assert the package at `root` ships `docs/src/assets/logo.svg`.
+Assert the package at `root` ships a logo of its own at
+`docs/src/assets/logo.svg`.
 
 The docs navbar, the home page and the README title all read that file, so a
 package without it builds a site with a broken logo. `update` seeds a
-placeholder, so a missing file means it was deleted or never synced. A package
-may add `docs/src/assets/logo-dark.svg` for dark backgrounds, which the docs
+placeholder, so a missing file means it was deleted or never synced. The
+placeholder fails too, by its `logo placeholder` title, in a new package as in
+an old one. A package may add `docs/src/assets/logo-dark.svg` for dark backgrounds, which the docs
 and the README title then pick up.
 
 ```julia
@@ -1349,6 +1351,15 @@ function test_docs_logo(root::AbstractString)
             root = abspath(root)
         )
         @test found
+        if found
+            seeded = occursin("logo placeholder</title>", read(logo, String))
+            seeded && @error(
+                "docs/src/assets/logo.svg is still the scaffold's " *
+                    "placeholder; replace the file with the package's logo",
+                root = abspath(root)
+            )
+            @test !seeded
+        end
     end
 end
 
