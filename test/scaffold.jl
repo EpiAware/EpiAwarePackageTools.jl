@@ -3169,6 +3169,8 @@
                     # Pull requests into `dev` do not wait for it.
                     @test occursin("branches: [main]", yaml)
                     @test occursin("github.head_ref == 'dev'", yaml)
+                    # A push to the open release pull request does not start it.
+                    @test !occursin("synchronize", yaml)
                     @test !occursin("{{AD_", yaml)
                 end
                 mktempdir() do dir

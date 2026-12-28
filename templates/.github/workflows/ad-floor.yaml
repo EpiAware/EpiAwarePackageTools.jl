@@ -3,8 +3,9 @@ name: AD (oldest Julia)
 
 # Enzyme reverse on the oldest Julia `[compat] julia` allows, where it can fail
 # while the AD jobs on the current release pass. It runs weekly, by hand, and
-# on a release pull request from `dev` into `main`, so no other pull request
-# waits for it.
+# when a release pull request from `dev` into `main` is opened, reopened or
+# marked ready. That pull request stays open between releases, so later pushes
+# to it do not start the job; run it by hand on `dev` to check them.
 
 on:
   schedule:
@@ -12,14 +13,14 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, reopened, ready_for_review]
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
       - 'LICENSE'
 
 concurrency:
-  # A new push cancels the older run on the same pull request.
+  # A new run cancels the older one on the same pull request.
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 

@@ -180,10 +180,12 @@ Change `_AD_BACKENDS` and all of these regenerate on the next sync.
 
 `ad.yaml` runs the per-backend matrix on pushes to `main`, pull requests and merge queues.
 It skips only AD-irrelevant changes such as prose docs.
-`ad-floor.yaml` runs Enzyme reverse on the oldest supported Julia, once a week, on demand and on pull requests from `dev` into `main`.
-It is written only when `enzyme_reverse` is one of the package's backends.
 Each backend uploads coverage under its own flag, and the coverage gate waits until every flag has reported.
 The README has one AD status badge for the whole matrix, with a coverage badge per backend in the table below it.
+
+`ad-floor.yaml` runs Enzyme reverse on the oldest supported Julia, once a week, by hand, and when a pull request from `dev` into `main` is opened, reopened or marked ready.
+Later pushes to that pull request do not start it.
+It is written only when `enzyme_reverse` is one of the package's backends.
 
 ### Giving a slow backend more time
 
