@@ -513,6 +513,40 @@ end
 # test output.
 _readme_label(file::AbstractString) = basename(dirname(abspath(file)))
 
+# The text between the badges (or the title, without a badge block) and the
+# first section, as one line. Code, comments, quotes, tables, images and HTML
+# are not part of the opening.
+function _readme_lead(body::AbstractString)
+    start = findfirst(BADGES_END, body)
+    rest = start === nothing ? body :
+        SubString(body, nextind(body, last(start)))
+    kept = String[]
+    in_fence = in_comment = false
+    for line in split(rest, '\n')
+        s = strip(line)
+        startswith(s, "```") && (in_fence = !in_fence; continue)
+        startswith(s, "<!--") && (in_comment = true)
+        if in_comment
+            occursin("-->", s) && (in_comment = false)
+            continue
+        end
+        in_fence && continue
+        startswith(s, r"##+\s") && break
+        (isempty(s) || startswith(s, r"#|<|\||>|!|\[!")) && continue
+        push!(kept, String(s))
+    end
+    return join(kept, " ")
+end
+
+# Whether `lead` reads "Name is a ...", for the package the title names.
+function _opens_with_is_a(body::AbstractString, lead::AbstractString)
+    title = match(r"(?m)^#[ \t]+([A-Za-z0-9_]+)", body)
+    title === nothing && return false
+    name = _regex_escape(something(title.captures[1]))
+    pattern = "^[`*_]*" * name * "(\\.jl)?[`*_]*\\s+is\\s+an?\\b"
+    return occursin(Regex(pattern), lead)
+end
+
 # Extract the ordered `##`-level (or deeper) Markdown heading texts from a
 # README body, ignoring the H1 title and fenced code blocks (so a `#` inside a
 # ```code``` block is not mistaken for a heading).
@@ -576,6 +610,10 @@ The H1 title and the managed badge block are checked here too: the README must
 open with a single `#` title and contain the badge markers the scaffolder
 manages (see [`scaffold`](@ref)).
 
+The opening, the text between the badges and the first section, fails when it
+runs to more than one sentence or reads "PackageName is a ...". A heading that
+asks "Why PackageName.jl?" fails too; write it without the `.jl`.
+
 The README standards this check exists to hold a package to, and the ones no
 check covers, are listed in [Package standards](@ref standards).
 
@@ -613,6 +651,28 @@ function test_readme_sections(
         @test occursin(BADGES_END, body)
 
         headings = _readme_headings(body)
+        @testset "opening" begin
+            lead = _readme_lead(body)
+            sentences = length(_sentences(_scrub_markup(lead)))
+            sentences > 1 && @error(
+                "The README opening is one sentence, straight before \"Why\"",
+                file, sentences, lead
+            )
+            @test sentences <= 1
+            is_a = _opens_with_is_a(body, lead)
+            is_a && @error(
+                "The README opening starts with a verb and says what a " *
+                    "reader can do, not what the package is", file, lead
+            )
+            @test !is_a
+        end
+        @testset "why heading" begin
+            suffixed = filter(h -> occursin(r"^Why\s.*\.jl\b"i, h), headings)
+            isempty(suffixed) || @error(
+                "Write the heading without `.jl`", file, headings = suffixed
+            )
+            @test isempty(suffixed)
+        end
         for group in required
             @testset "$(_section_label(group))" begin
                 @test _has_section(headings, group)
@@ -1328,13 +1388,15 @@ end
     test_docs_logo(root)
 
 Assert the package at `root` ships a logo of its own at
-`docs/src/assets/logo.svg`.
+`docs/src/assets/logo.svg`, with `favicon.svg` and `favicon.ico` beside it.
 
 The docs navbar, the home page and the README title all read that file, so a
 package without it builds a site with a broken logo. `update` seeds a
 placeholder, so a missing file means it was deleted or never synced. The
 placeholder fails too, by its `logo placeholder` title, in a new package as in
-an old one. A package may add `docs/src/assets/logo-dark.svg` for dark backgrounds, which the docs
+an old one.
+A package may add `docs/src/assets/logo-dark.svg` for dark backgrounds, which
+the docs
 and the README title then pick up.
 
 ```julia
@@ -1359,6 +1421,14 @@ function test_docs_logo(root::AbstractString)
                 root = abspath(root)
             )
             @test !seeded
+        end
+        for name in ("favicon.svg", "favicon.ico")
+            present = isfile(joinpath(root, "docs", "src", "assets", name))
+            present || @error(
+                "docs/src/assets/$name is missing; add the package's favicon",
+                root = abspath(root)
+            )
+            @test present
         end
     end
 end

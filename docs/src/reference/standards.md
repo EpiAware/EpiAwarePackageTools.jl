@@ -11,7 +11,15 @@ The README checks ([`test_readme_placeholders`](@ref), [`test_readme_prose`](@re
 Turn one off with `placeholders = false`, `prose = false` or `bullets = false` in the `readme` field of `qa_config.jl`.
 A new README fails the placeholders check until its placeholder text is filled in.
 
-### 1. The "Why" section is a list of motivation bullets
+### 1. The README opens with one sentence, then a "Why" list of motivation bullets
+
+One sentence stands straight before "Why", starts with a verb, and says what a reader can do with the package.
+
+- Good: "Fit delay distributions when event times are only known to within a window."
+- Bad: "Wastewater is a Julia package for wastewater modelling."
+
+[`test_readme_sections`](@ref) fails an opening of more than one sentence or of the form "X is a ...", and a heading written "Why X.jl?".
+The verb is reviewed by hand.
 
 Write bullets saying why a user needs the package, not a feature inventory (`**Name**: does X`) or paragraphs.
 [`test_readme_bullets`](@ref) checks shape, count (3 to 6 by default) and one sentence per bullet.
