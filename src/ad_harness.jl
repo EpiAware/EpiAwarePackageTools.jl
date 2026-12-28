@@ -473,11 +473,13 @@ end
 # is left out, as a zero scale or rate has no gradient to compare with.
 function _default_replay_points(x)
     base = float.(x)
-    points = [base .+ d for d in (0.4, -0.4, 1.2, -1.2, 2.5, -2.5)]
-    append!(points, [base .* m for m in (0.1, 0.3, 3, 10)])
+    # The steps take the type of `x`, so that a `Float32` point stays one.
+    T = real(eltype(base))
+    points = [base .+ T(d) for d in (0.4, -0.4, 1.2, -1.2, 2.5, -2.5)]
+    append!(points, [base .* T(m) for m in (0.1, 0.3, 3, 10)])
     for i in Iterators.take(eachindex(base), 6), d in (1.5, -1.5, 0.3, -0.3)
         y = copy(base)
-        y[i] += d
+        y[i] += T(d)
         push!(points, y)
     end
     atol = 100 * eps(float(real(eltype(x))))

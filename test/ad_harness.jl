@@ -1044,4 +1044,7 @@ end
     @test any(p -> iszero(p[3]), points)
     @test any(p -> p[1] < 0, points)
     @test !isempty(_default_replay_points(Float32[0.3, 2.5]))
+    for x in (Float32[0.3, 2.5], Float32[0.3 1.0; 2.5 0.1])
+        @test all(p -> eltype(p) == Float32, _default_replay_points(x))
+    end
 end
