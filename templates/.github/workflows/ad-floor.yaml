@@ -1,0 +1,36 @@
+# MANAGED by EpiAwarePackageTools.scaffold — do not edit by hand.
+name: AD (oldest Julia)
+
+# Enzyme reverse on the oldest Julia `[compat] julia` allows, where it can fail
+# while the AD jobs on the current release pass. It runs weekly, by hand, and
+# on a release pull request from `dev` into `main`, so no other pull request
+# waits for it.
+
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE'
+
+concurrency:
+  # A new push cancels the older run on the same pull request.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  ad:
+    if: github.event_name != 'pull_request' || github.head_ref == 'dev'
+    uses: EpiAware/.github/.github/workflows/ad.yml@221c2a744d46cf23f81ca3e93f96e3e7a06cb49c
+    with:
+      backends: '{{AD_FLOOR_BACKENDS_JSON}}'
+      julia_versions: '["min"]'
+      # The AD workflow uploads each backend's coverage.
+      coverage: false
+{{AD_SHARDS_LINE}}{{AD_TIMEOUT_LINE}}{{AD_JULIA_THREADS_LINE}}    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}

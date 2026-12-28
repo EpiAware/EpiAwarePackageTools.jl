@@ -94,6 +94,11 @@ const SCAFFOLD_TEMPLATES = Template[
         ".github/workflows/ad.yaml",
         ".github/workflows/ad.yaml", true, true, :ad_only
     ),
+    # Enzyme reverse on the oldest supported Julia, off the pull request path.
+    Template(
+        ".github/workflows/ad-floor.yaml",
+        ".github/workflows/ad-floor.yaml", true, true, :ad_only
+    ),
     Template(
         ".github/workflows/document.yaml",
         ".github/workflows/document.yaml", true, true
@@ -1607,6 +1612,9 @@ function scaffold_inputs(
         TUTORIALS_SUBDIR = tutorials_subdir, AD_BUILD_COUNT = ad_build_count,
         AD_CODECOV_FLAGS = _ad_codecov_flags(target_dir, ad_bs),
         AD_BACKENDS_JSON = _ad_backends_json(ad_bs),
+        AD_FLOOR_BACKENDS_JSON = _ad_backends_json(
+            filter(b -> b.tag == _AD_FLOOR_BACKEND, ad_bs)
+        ),
         AD_BACKEND_PACKAGES = _ad_backend_packages(ad_bs),
         AD_BACKEND_DEPS = _ad_backend_deps(ad_bs),
         AD_ADTYPES_IMPORTS = _ad_adtypes_imports(ad_bs),
@@ -6220,6 +6228,10 @@ function _apply_agent_file(target_dir::AbstractString, template, inputs)
     return (:injected, true)
 end
 
+# The managed workflow that runs one backend on the oldest supported Julia.
+const _AD_FLOOR_DEST = ".github/workflows/ad-floor.yaml"
+const _AD_FLOOR_BACKEND = "enzyme_reverse"
+
 # Whether a template is emitted for the requested `ad` value: `:always` always,
 # `:ad_only` when `ad = true`, `:noad_only` when `ad = false`.
 function _ad_selected(t::Template, ad::Bool)
@@ -7319,6 +7331,9 @@ function _apply_templates!(
         _ad_selected(t, ad) || continue
         _bench_selected(t, benchmarks) || continue
         _authorship_selected(t, authorship_labels) || continue
+        # A package without the floor's backend has nothing to run there.
+        t.dest == _AD_FLOOR_DEST &&
+            inputs.AD_FLOOR_BACKENDS_JSON == "[]" && continue
         to = _dest_path(target_dir, t.dest)
         exists = isfile(to)
         # `update` writes no package-owned file, except two kinds when
