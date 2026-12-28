@@ -515,7 +515,7 @@ md"""
 ### Per scenario
 
 The same data with one point per scenario, so individual outliers show rather than being summarised.
-Scenarios are on the horizontal axis and relative cost is on the vertical axis (log scale).
+Scenarios are on the vertical axis and relative cost is on the horizontal axis (log scale).
 Backends are coloured, and the plot is faceted by metric.
 """
 

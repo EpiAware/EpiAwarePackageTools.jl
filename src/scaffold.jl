@@ -3122,10 +3122,14 @@ end;
 const _AD_PLOT_SCENARIOS_CAIRO = raw"""
 palette = Makie.wong_colors()
 marker_shapes = [:circle, :utriangle, :rect, :diamond, :star5]
+## Scenarios run down the vertical axis, so long names stay readable, and the
+## figure grows with their number.
+scenario_order = sort(unique(plot_df.scenario))
+scenario_height = max(500, 150 + 20 * length(scenario_order))
 
 ## As above, the axes are skipped entirely when nothing was measured -- here a
 ## `Legend` built from an axis carrying no series would fail outright.
-fig_scenarios = Figure(size = (1600, 800))
+fig_scenarios = Figure(size = (1400, scenario_height))
 if have_data
     families = sort(unique(plot_df.family))
     modes = sort(unique(plot_df.mode))
@@ -3133,34 +3137,28 @@ if have_data
     ## loop below) so a top-level `@example` block -- which runs each
     ## statement in global scope -- can't hit Julia's soft-scope "ambiguous
     ## assignment in a for loop" trap.
-    scenario_orders = [
-        sort(unique((@rsubset plot_df :metric == m).scenario))
-            for m in metric_order
-    ]
     axes_scenarios = [
         Axis(
             fig_scenarios[1, col];
             title = metric_order[col],
-            ylabel = col == 1 ? "Cost relative to $baseline" : "",
-            yscale = log10,
-            xticks = (
-                1:length(scenario_orders[col]),
-                scenario_orders[col],
-            ),
-            xticklabelrotation = pi / 4
+            xlabel = "Cost relative to $baseline",
+            xscale = log10,
+            yticks = (1:length(scenario_order), scenario_order),
+            yreversed = true,
+            yticklabelsvisible = col == 1
         )
             for col in eachindex(metric_order)
     ]
+    linkyaxes!(axes_scenarios...)
     for (col, metric) in enumerate(metric_order)
         sub = @rsubset plot_df :metric == metric
-        scenario_order = scenario_orders[col]
         ax = axes_scenarios[col]
         for (fi, fam) in enumerate(families), (mi, mode) in enumerate(modes)
             grp = @rsubset sub :family == fam && :mode == mode
             isempty(grp) && continue
-            xs = [findfirst(==(s), scenario_order) for s in grp.scenario]
+            ys = [findfirst(==(s), scenario_order) for s in grp.scenario]
             scatter!(
-                ax, xs, grp.value;
+                ax, grp.value, ys;
                 color = palette[mod1(fi, length(palette))],
                 marker = marker_shapes[mod1(mi, length(marker_shapes))],
                 markersize = 11,
@@ -3205,24 +3203,28 @@ end;
 """
 
 const _AD_PLOT_SCENARIOS_AOG = raw"""
+## Scenarios run down the vertical axis, so long names stay readable, and the
+## figure grows with their number.
+scenario_height = max(500, 150 + 20 * length(unique(plot_df.scenario)))
+
 ## As above, the axes are skipped entirely when nothing was measured.
 fig_scenarios = if have_data
     draw(
         data(plot_df) *
             mapping(
-            :scenario => "",
             :value => "Cost relative to $baseline",
+            :scenario => "",
             color = :family => "Backend family",
             marker = :mode => "Mode",
             col = :metric => sorter(metric_order)
         ) *
             visual(Scatter, markersize = 11);
-        figure = (size = (1600, 800),),
-        axis = (yscale = log10, xticklabelrotation = pi / 4),
-        facet = (; linkyaxes = :none)
+        figure = (size = (1400, scenario_height),),
+        axis = (xscale = log10, yreversed = true),
+        facet = (; linkxaxes = :none)
     )
 else
-    fig = Figure(size = (1600, 800))
+    fig = Figure(size = (1400, scenario_height))
     Label(fig[1, 1], no_data_text; tellwidth = false)
     fig
 end;
