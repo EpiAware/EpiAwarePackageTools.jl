@@ -2572,6 +2572,10 @@ end
         mkpath(assets)
         write(joinpath(assets, "logo.svg"), "<svg/>")
         @test !check_flags(() -> test_docs_logo(dir))
+        # The placeholder a fresh scaffold seeds fails, until it is replaced.
+        fresh = joinpath(dir, "Fresh")
+        scaffold_generate(fresh, "Fresh"; ad = false)
+        @test check_flags(() -> test_docs_logo(fresh))
         rm(joinpath(assets, "logo.svg"))
         @test check_flags(() -> test_docs_logo(dir))
     end

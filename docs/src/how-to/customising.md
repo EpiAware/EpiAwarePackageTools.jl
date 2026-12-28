@@ -38,7 +38,8 @@ The docs navbar shows `logo.svg` on the light theme and `logo-dark.svg` on the d
 `update` writes the README title as a `<picture>` with a `prefers-color-scheme: dark` source.
 It rewrites only the kit's own `<img>` tag, so a `<picture>` you wrote stays as it is.
 The home page is built from the README without the logo, whichever form it takes.
-[`test_docs_logo`](@ref) fails if `logo.svg` is missing.
+[`test_docs_logo`](@ref) fails if `logo.svg` is missing or is still the seeded placeholder.
+A new package fails it until it has a logo.
 
 ## [Documenting extensions](@id documenting-extensions)
 
