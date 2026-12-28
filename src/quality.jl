@@ -31,11 +31,13 @@ function _run_isolated_env(env::AbstractString, runner::AbstractString)
     return result.exitcode == 0
 end
 
-# Resolve and instantiate `env`, returning `nothing` on success or the
-# resolver failure message (for example a dependency that does not yet support
-# this Julia). Any other error rethrows. The active project is always
-# restored.
-function _instantiate_isolated_env(env::AbstractString)
+# Resolve and, unless `instantiate = false`, instantiate `env`, returning
+# `nothing` on success or the resolver failure message (for example a dependency
+# that does not yet support this Julia). Any other error rethrows. The active
+# project is always restored.
+function _instantiate_isolated_env(
+        env::AbstractString; instantiate::Bool = true
+    )
     Pkg = _require_pkg("44cfe95a-1eb2-52ea-b672-e2afdf69b78f", "Pkg")
     current = Base.active_project()
     return try
@@ -46,7 +48,7 @@ function _instantiate_isolated_env(env::AbstractString)
         # records the package's dependencies in its manifest, and `instantiate`
         # alone keeps a manifest from before the package gained a dependency.
         Base.invokelatest(Pkg.resolve)
-        Base.invokelatest(Pkg.instantiate)
+        instantiate && Base.invokelatest(Pkg.instantiate)
         nothing
     catch e
         # Only an unsatisfiable resolve (a dependency not yet supporting this
@@ -1651,13 +1653,25 @@ function _jet_skip_reason(;
     return nothing
 end
 
-# Whether a resolver failure is JET itself having no usable version, as on a
-# Julia it does not support yet. Any other failure, such as a missing source
-# pin, is the package's to fix.
-function _jet_unsupported(err::AbstractString)
-    # The resolver colours package names when colour is on, as in CI.
-    plain = replace(err, r"\e\[[0-9;]*m" => "")
-    return occursin("requirements detected for package JET [", plain)
+# Whether JET has no version that resolves on this Julia under the bound `env`
+# gives it. It is resolved on its own, since the wording of a resolver error
+# differs between Julia versions. If JET does resolve alone, the failure in
+# `env`, such as a missing source pin, is the package's to fix.
+function _jet_unsupported(env::AbstractString)
+    project = Pkg.TOML.parsefile(joinpath(env, "Project.toml"))
+    alone = Dict{String, Any}()
+    for table in ("deps", "compat")
+        entries = get(project, table, Dict{String, Any}())
+        haskey(entries, "JET") &&
+            (alone[table] = Dict("JET" => entries["JET"]))
+    end
+    haskey(alone, "deps") || return false
+    return mktempdir() do dir
+        open(joinpath(dir, "Project.toml"), "w") do io
+            Pkg.TOML.print(io, alone)
+        end
+        return _instantiate_isolated_env(dir; instantiate = false) !== nothing
+    end
 end
 
 @doc raw"""
@@ -1733,7 +1747,7 @@ function test_jet(
             err = _instantiate_isolated_env(env)
             if err === nothing
                 @test _run_isolated_env(env, runner)
-            elseif _jet_unsupported(err)
+            elseif _jet_unsupported(env)
                 @warn "JET has no version for this Julia" env err
                 @test_skip "JET env cannot be instantiated on Julia " *
                     "$VERSION: $err"
