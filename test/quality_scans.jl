@@ -48,11 +48,16 @@ end
 @testitem "test_jet skips only when JET has no version" setup = [Tally] begin
     using Test
     using EpiAwarePackageTools
-    function jet_env(name, uuid)
+    const JET_UUID = "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"
+    const JSON_UUID = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
+    # An environment with each `(name, uuid, bound)` as a dependency.
+    function jet_env(deps...)
         dir = mktempdir()
         write(
             joinpath(dir, "Project.toml"),
-            "[deps]\n$name = \"$uuid\"\n[compat]\n$name = \"999\"\n"
+            "[deps]\n" * join("$n = \"$u\"\n" for (n, u, _) in deps) *
+                "[compat]\n" *
+                join("$n = \"$b\"\n" for (n, _, b) in deps if b != "")
         )
         write(joinpath(dir, "runtests.jl"), "exit(0)\n")
         return dir
@@ -67,19 +72,21 @@ end
             end
         end
     end
-    unsupported = EpiAwarePackageTools._jet_unsupported
-    message = "Unsatisfiable requirements detected for package "
-    @test unsupported(message * "JET [c3a54625]:")
-    @test unsupported(message * "\e[38;5;1mJET [c3a54625]\e[39m:")
-    @test !unsupported(message * "JSON [682c06a0]:")
     # No JET version: skipped (broken), not failed or errored.
-    ts = run_jet(jet_env("JET", "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"))
+    ts = run_jet(jet_env(("JET", JET_UUID, "999")))
     @test ts.passes == 0
     @test ts.fails == 0
     # Another dependency that cannot resolve is an error.
-    ts = run_jet(jet_env("JSON", "682c06a0-de6a-54ab-a142-c8b1cf79cde6"))
+    ts = run_jet(jet_env(("JSON", JSON_UUID, "999")))
     @test ts.passes == 0
     @test ts.fails == 1
+    # So it is beside a JET that resolves on its own, on a Julia that has one.
+    unsupported = EpiAwarePackageTools._jet_unsupported
+    if !unsupported(jet_env(("JET", JET_UUID, "")))
+        @test !unsupported(
+            jet_env(("JET", JET_UUID, ""), ("JSON", JSON_UUID, "999"))
+        )
+    end
 end
 
 @testitem "README scans skip git-ignored files" setup = [Tally] begin
