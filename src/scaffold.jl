@@ -8082,8 +8082,9 @@ function _emit_package_skeleton(
 end
 
 @doc """
-    scaffold_generate(target_dir, package; authors = String[], uuid = <fresh>,
-        ad = true, benchmarks = false, unregistered_sources = false, kwargs...)
+    scaffold_generate(target_dir, package;
+        authors = ["\$package contributors"], uuid = <fresh>, ad = true,
+        benchmarks = false, unregistered_sources = false, kwargs...)
 
 Generate a fresh package at `target_dir` and adopt the standard tooling.
 
@@ -8096,7 +8097,8 @@ source module, so it works from an empty or non-existent directory.
 
   - `package` — the package name (no `.jl` suffix).
   - `authors` — author entries (a `Vector{String}`); written to the new
-    `Project.toml` and used for `{{AUTHORS}}`/`{{HOLDER}}` substitution.
+    `Project.toml` and used for `{{AUTHORS}}`/`{{HOLDER}}` substitution. An
+    empty list is an error.
   - `uuid` — the package UUID; a fresh `uuid4()` by default.
   - `ad` — forwarded to [`scaffold`](@ref): `true` (default) scaffolds the AD
     infra, `false` opts out. See [`scaffold`](@ref) for the full AD-opt-in
@@ -8115,11 +8117,15 @@ the Apache licence. Returns the `scaffold` manifest.
 """
 function scaffold_generate(
         target_dir::AbstractString, package::AbstractString;
-        authors::AbstractVector{<:AbstractString} = String[],
+        authors::AbstractVector{<:AbstractString} = [
+            "$package contributors",
+        ],
         uuid::AbstractString = string(UUIDs.uuid4()),
         ad::Bool = true, benchmarks::Bool = false,
         unregistered_sources::Bool = false, kwargs...
     )
+    isempty(authors) &&
+        throw(ArgumentError("authors must name at least one author"))
     mkpath(target_dir)
     authors_array = "[" * join(("\"" * a * "\"" for a in authors), ", ") * "]"
     _emit_package_skeleton(

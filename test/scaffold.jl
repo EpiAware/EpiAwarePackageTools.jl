@@ -3316,6 +3316,20 @@
             end
         end
 
+        @testset "scaffold_generate without authors names contributors" begin
+            mktempdir() do base
+                dir = joinpath(base, "NoAuthors")
+                scaffold_generate(dir, "NoAuthors")
+                proj = read(joinpath(dir, "Project.toml"), String)
+                @test occursin("\"NoAuthors contributors\"", proj)
+                other = joinpath(base, "EmptyAuthors")
+                @test_throws ArgumentError scaffold_generate(
+                    other, "EmptyAuthors"; authors = String[]
+                )
+                @test !ispath(other)
+            end
+        end
+
         @testset "scaffold_generate seeds a passing ad = true AD suite out of the box (#217)" begin
             mktempdir() do base
                 dir = joinpath(base, "FreshAdPkg")

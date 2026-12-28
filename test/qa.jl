@@ -100,6 +100,26 @@
 
     end # module _Conforming
 
+    # Arguments are documented, the keyword is not.
+    module _NoKeywordSection
+    export f
+    @doc raw"""
+        f(value; scale = 1)
+
+    Scale `value`.
+
+    # Arguments
+      - `value`: the input.
+
+    # Examples
+
+    ```julia
+    f(1)
+    ```
+    """
+    f(value; scale = 1) = scale * value
+    end # module _NoKeywordSection
+
     # Exported functions whose Examples are a plain julia fence (accepted), a
     # Documenter `@example` fence (never expanded in a docstring, so flagged),
     # a fence outside an Examples section, and no example at all.
@@ -265,6 +285,9 @@
             # The check runs as its own top-level testset and throws on failure;
             # assert it flagged at least one problem (missing sections/fields).
             @test check_flags(() -> test_docstring_format(_NonConforming))
+            @test check_flags(
+                () -> test_docstring_format(_NoKeywordSection)
+            )
         end
 
         @testset "test_docstring_format example rule" begin
