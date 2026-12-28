@@ -45,20 +45,20 @@ end
     @test skip(; version = v"1.12.1", experimental = "true") isa String
 end
 
-@testitem "test_jet skips when the JET env is unbuildable" setup = [Tally] begin
+@testitem "test_jet skips only when JET has no version" setup = [Tally] begin
     using Test
     using EpiAwarePackageTools
-    mktempdir() do dir
+    function jet_env(name, uuid)
+        dir = mktempdir()
         write(
             joinpath(dir, "Project.toml"),
-            "[deps]\nJSON = \"682c06a0-de6a-54ab-a142-c8b1cf79cde6\"\n" *
-                "[compat]\nJSON = \"999\"\n"
+            "[deps]\n$name = \"$uuid\"\n[compat]\n$name = \"999\"\n"
         )
         write(joinpath(dir, "runtests.jl"), "exit(0)\n")
-        err = EpiAwarePackageTools._instantiate_isolated_env(dir)
-        @test err isa String
-        # Skipped (broken), not failed or errored.
-        ts = withenv("JULIA_CI_EXPERIMENTAL" => "false") do
+        return dir
+    end
+    function run_jet(dir)
+        return withenv("JULIA_CI_EXPERIMENTAL" => "false") do
             tally() do
                 test_jet(
                     EpiAwarePackageTools; env = dir,
@@ -66,9 +66,15 @@ end
                 )
             end
         end
-        @test ts.passes == 0
-        @test ts.fails == 0
     end
+    # No JET version: skipped (broken), not failed or errored.
+    ts = run_jet(jet_env("JET", "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"))
+    @test ts.passes == 0
+    @test ts.fails == 0
+    # Another dependency that cannot resolve is an error.
+    ts = run_jet(jet_env("JSON", "682c06a0-de6a-54ab-a142-c8b1cf79cde6"))
+    @test ts.passes == 0
+    @test ts.fails == 1
 end
 
 @testitem "README scans skip git-ignored files" setup = [Tally] begin

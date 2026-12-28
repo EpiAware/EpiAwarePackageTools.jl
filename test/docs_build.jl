@@ -2574,6 +2574,32 @@ end
     @test !occursin("Pkg290.mean\r\n", pub)
 end
 
+@testitem "build_api_pages: an operator method is quoted" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    # `Pkg.*(::T, ::T)` is a broadcast, not a method, so Documenter cannot
+    # resolve it.
+    module PkgOperator
+    struct OwnType end
+    "PkgOperator's own product."
+    Base.:*(::OwnType, ::OwnType) = OwnType()
+    "PkgOperator's own equality."
+    Base.:(==)(::OwnType, ::OwnType) = true
+    export OwnType
+    end
+
+    lib = joinpath(mktempdir(), "lib")
+    @test_logs match_mode = :any min_level = Base.CoreLogging.Warn begin
+        DB.build_api_pages(PkgOperator, lib)
+    end
+    text = join(read.(readdir(lib; join = true), String), "\n")
+    @test occursin("PkgOperator.:(*)(::", text)
+    @test occursin("PkgOperator.:(==)(::", text)
+    @test !occursin("PkgOperator.*", text)
+end
+
 @testitem "build_api_pages: a UnionAll signature stays qualified" begin
     using Test
     using EpiAwarePackageTools
