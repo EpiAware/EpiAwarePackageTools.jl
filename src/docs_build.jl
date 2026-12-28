@@ -1902,6 +1902,13 @@ function _owns_binding(mod::Module, name::Symbol)
     return _within(b.mod, mod)
 end
 
+# `name` as `@docs` can parse it after a module. `Pkg.*` reads as a broadcast,
+# so an operator is quoted.
+function _dotted(mod::Module, name::Symbol)
+    Base.isoperator(name) && return string(mod, ".:(", name, ")")
+    return string(mod, ".", name)
+end
+
 # Construct a signature-qualified `@docs` entry (e.g.
 # `Pkg.mean(::Pkg.SomeType)`) for one method `mod` documents, so Documenter
 # resolves an exact typesig match instead of the bleed-prone bare form.
@@ -1923,7 +1930,7 @@ function _qualified_docs_entry(mod::Module, name::Symbol, sig::Type)
     try
         params = Base.unwrap_unionall(sig).parameters
         entry = if isempty(params)
-            string(mod, ".", name, "()")
+            string(_dotted(mod, name), "()")
         else
             # Types are named as `mod` sees them, so that a name it imports,
             # such as `AbstractRNG` from `using Random: AbstractRNG`, is not
@@ -1934,7 +1941,7 @@ function _qualified_docs_entry(mod::Module, name::Symbol, sig::Type)
                         for p in params
                 ), ", "
             )
-            string(mod, ".", name, "(", args, ")")
+            string(_dotted(mod, name), "(", args, ")")
         end
         sig_expr = Base.Docs.signature(Meta.parse(entry))
         Core.eval(mod, sig_expr) == sig || return nothing
@@ -1951,7 +1958,7 @@ end
 # `MultiDoc` is missing or a signature fails the round-trip check: that
 # re-risks the bleed, but an unresolvable `@docs` block is worse.
 function _docs_entries(mod::Module, name::Symbol)
-    bare = string(mod, ".", name)
+    bare = _dotted(mod, name)
     _owns_binding(mod, name) && return [bare]
     b = Base.Docs.aliasof(Base.Docs.Binding(mod, name))
     own_md = get(Base.Docs.meta(mod), b, nothing)
