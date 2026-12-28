@@ -3152,6 +3152,39 @@
                     @test keysof(dir) == ["forwarddiff", "mooncake_forward"]
                 end
             end
+            @testset "Enzyme reverse also runs on the oldest Julia (#784)" begin
+                floor = ".github/workflows/ad-floor.yaml"
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "AdFloor")
+                    scaffold(dir; ad_shards = Dict("enzyme_reverse" => 2))
+                    yaml = read(_dest(dir, floor), String)
+                    tags = [
+                        m.captures[1]
+                            for m in eachmatch(r"\"tag\":\"([^\"]+)\"", yaml)
+                    ]
+                    @test tags == ["enzyme_reverse"]
+                    @test occursin("julia_versions: '[\"min\"]'", yaml)
+                    @test occursin("coverage: false", yaml)
+                    @test occursin("shards: '{\"enzyme_reverse\":2}'", yaml)
+                    # Pull requests into `dev` do not wait for it.
+                    @test occursin("branches: [main]", yaml)
+                    @test occursin("github.head_ref == 'dev'", yaml)
+                    # A push to the open release pull request does not start it.
+                    @test !occursin("synchronize", yaml)
+                    @test !occursin("{{AD_", yaml)
+                end
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "NoEnzyme")
+                    scaffold(dir; ad_backends = ["forwarddiff"])
+                    @test !isfile(_dest(dir, floor))
+                end
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "NoADFloor")
+                    scaffold(dir; ad = false)
+                    @test !isfile(_dest(dir, floor))
+                end
+            end
+
             @testset "ad_shards renders only when set and is recovered" begin
                 mktempdir() do dir
                     _fake_pkg(dir; name = "AdShard")
