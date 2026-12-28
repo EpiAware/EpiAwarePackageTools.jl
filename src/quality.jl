@@ -1655,7 +1655,9 @@ end
 # Julia it does not support yet. Any other failure, such as a missing source
 # pin, is the package's to fix.
 function _jet_unsupported(err::AbstractString)
-    return occursin("requirements detected for package JET [", err)
+    # The resolver colours package names when colour is on, as in CI.
+    plain = replace(err, r"\e\[[0-9;]*m" => "")
+    return occursin("requirements detected for package JET [", plain)
 end
 
 @doc raw"""
