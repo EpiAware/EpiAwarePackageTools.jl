@@ -5176,7 +5176,7 @@ end
 
 # The placeholder for the one plain sentence that opens a README.
 function _readme_opening(pkg::AbstractString)
-    return "One sentence saying what a reader can do with $pkg."
+    return "Say in one sentence what a reader can do with $pkg."
 end
 
 # A starter README body for a package that has none yet, in the standard

@@ -880,7 +880,7 @@
             filled = replace(
                 fresh,
                 r"_[^_\n]+_" => "real package-specific wording",
-                r"One sentence saying what a reader can do with [^\n]+" =>
+                r"Say in one sentence what a reader can do with [^\n]+" =>
                     "Fit delay distributions to line lists."
             )
             mktempdir() do dir
@@ -894,7 +894,7 @@
             # branch are the live case this check is for; each is caught on its
             # own, so filling one and forgetting the other still fails.
             for stray in (
-                    "One sentence saying what a reader can do with MyPkg.",
+                    "Say in one sentence what a reader can do with MyPkg.",
                     "- _List the package's key features here._",
                 )
                 mktempdir() do dir
@@ -2571,6 +2571,10 @@ end
         assets = joinpath(dir, "docs", "src", "assets")
         mkpath(assets)
         write(joinpath(assets, "logo.svg"), "<svg/>")
+        @test check_flags(() -> test_docs_logo(dir))
+        write(joinpath(assets, "favicon.svg"), "<svg/>")
+        @test check_flags(() -> test_docs_logo(dir))
+        write(joinpath(assets, "favicon.ico"), "")
         @test !check_flags(() -> test_docs_logo(dir))
         # The placeholder a fresh scaffold seeds fails, until it is replaced.
         fresh = joinpath(dir, "Fresh")
@@ -2678,4 +2682,21 @@ end
         )
         @test check_flags(() -> test_docs_prose(dir))
     end
+end
+
+@testitem "README opening and Why heading" begin
+    using Test
+    using EpiAwarePackageTools: _readme_lead, _opens_with_is_a, _sentences
+
+    readme(lead) = "# Wombat.jl\n\n<!-- badges:start -->\n| a |\n" *
+        "<!-- badges:end -->\n\n" * lead * "\n\n## Why Wombat?\n\nx. y.\n"
+    bad(lead) = _opens_with_is_a(readme(lead), _readme_lead(readme(lead)))
+    @test bad("Wombat is a Julia package for digging.")
+    @test bad("`Wombat.jl` is an engine for digging.")
+    @test !bad("Dig burrows of any depth.")
+    @test !bad("See what Wombat is allowed to dig.")
+    @test _readme_lead(readme("> [!NOTE]\n> Aside.\n\nDig\nburrows.")) ==
+        "Dig burrows."
+    two = _readme_lead(readme("Dig burrows. Then rest."))
+    @test length(_sentences(two)) == 2
 end
