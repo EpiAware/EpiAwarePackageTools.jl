@@ -123,7 +123,8 @@ md"""
 md"""
 ## Benchmark
 
-`DifferentiationInterfaceTest.benchmark_differentiation` measures every (backend, scenario) pair the registry supports.
+`DifferentiationInterfaceTest.benchmark_differentiation` measures each backend on each timed scenario it supports.
+A package may time only a selection of its scenarios, which this page then says, while the gradient tests still cover them all.
 Where the package's benchmark suite already measures those pairs, this page renders that run's published results.
 Otherwise it measures them itself while the docs build runs.
 Combinations declared broken or skipped in the registry are excluded from their backend's rows.
