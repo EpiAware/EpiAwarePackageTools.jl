@@ -113,8 +113,9 @@ The match is on the whole gradient vector, so a loose `rtol` lets one large coor
 
 ## Boxed captures
 
-A captured variable that is assigned again is held in a `Core.Box`, and Enzyme can then give a zero gradient with no error.
-`test_working_backend` fails a scenario whose function captures one.
+A captured variable that is assigned again is held in a `Core.Box`.
+The function then sees the last value assigned, and Enzyme can give it a zero gradient with no error.
+The harness fails a scenario that holds one, in its function or in anything the function captures.
 
 ## Replaying a compiled tape
 

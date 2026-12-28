@@ -965,8 +965,28 @@ end
     plain = let scale = 2.0
         θ -> scale * θ[1]
     end
-    scenarios = [(; name = "boxed", f = boxed()), (; name = "plain", f = plain)]
-    @test _boxed_scenarios(scenarios) == ["boxed"]
+    # The box sits under a captured function, a struct field or an array.
+    nested = let g = boxed()
+        θ -> g(θ)
+    end
+    field = Base.Fix1(map, boxed())
+    held = let fs = Any[plain, boxed()]
+        θ -> fs[1](θ)
+    end
+    # A function that holds itself through an array is walked once.
+    cycle = let fs = Any[]
+        f = θ -> length(fs) * θ[1]
+        push!(fs, f)
+        f
+    end
+    scenarios = [
+        (; name, f) for (name, f) in (
+                ("boxed", boxed()), ("plain", plain), ("nested", nested),
+                ("field", field), ("held", held), ("cycle", cycle),
+            )
+    ]
+    @test _boxed_scenarios(scenarios) ==
+        ["boxed", "nested", "field", "held"]
 end
 
 @testitem "AD harness flags a gradient that changes a constant input" begin

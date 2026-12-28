@@ -624,16 +624,34 @@ end
 
 # --- boxed captures -----------------------------------------------------------
 
-# A captured variable that is assigned again is held in a `Core.Box`, and Enzyme
-# can then give a zero gradient with no error.
+# A captured variable that is assigned again is held in a `Core.Box`. The
+# function then sees the last value assigned, which may not be the one the
+# scenario is named for, and Enzyme can give it a zero gradient with no error.
+# The box can sit under a captured function or a field, so those are followed.
+function _holds_box(x, seen = Base.IdSet{Any}())
+    x isa Core.Box && return true
+    (isbits(x) || x isa Union{Module, Type, Symbol, String} || x in seen) &&
+        return false
+    push!(seen, x)
+    if x isa AbstractArray
+        eltype(x) <: Union{Number, Symbol, String} && return false
+        return any(
+            i -> isassigned(x, i) && _holds_box(x[i], seen), eachindex(x)
+        )
+    end
+    return any(
+        i -> isdefined(x, i) && _holds_box(getfield(x, i), seen), 1:nfields(x)
+    )
+end
+
 _boxed_scenarios(scenarios) =
-    [String(s.name) for s in scenarios if Core.Box in fieldtypes(typeof(s.f))]
+    [String(s.name) for s in scenarios if _holds_box(s.f)]
 
 function _check_boxed_captures(scenarios)
     boxed = _boxed_scenarios(scenarios)
     isempty(boxed) || @error(
-        "A scenario's function captures a boxed variable, which Enzyme can " *
-            "give a zero gradient for. Do not reassign a captured variable.",
+        "A scenario's function, or something it captures, holds a boxed " *
+            "variable. Do not reassign a captured variable.",
         scenarios = boxed
     )
     @test isempty(boxed)
@@ -1214,6 +1232,7 @@ function test_partial_backend(
     scens = _scenarios(
         reg; with_reference = true, scenario_kwargs = scenario_kwargs
     )
+    _check_boxed_captures(scens)
     check_broken(scens, backend; rtol = rtol, atol = atol)
     return nothing
 end
