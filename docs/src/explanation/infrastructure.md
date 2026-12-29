@@ -205,6 +205,19 @@ A `julia_versions` value you committed is kept, with one exception.
 `update` drops each entry up to the lowest Julia that `[compat] julia` admits, which the `minimum` job tests or which cannot resolve, and drops `lts` once 1.10 is out of range.
 The downgrade job's `julia_version` is raised to that version if it sits below it.
 
+## Tests with their own environment
+
+Some test dependencies can't be installed beside the others.
+Put those tests in a folder under `test/` with its own `Project.toml` and `runtests.jl`, and name it once:
+
+```julia
+EpiAwarePackageTools.update("."; test_folders = ["algebraic_petri"])
+```
+
+`test.yaml` then has a job for each folder, shown as `algebraic_petri / Tests`, on the current Julia release.
+Later syncs keep the jobs, and `test_folders = String[]` removes them.
+The main test run finds the `@testitem`s of every folder, so tag these and leave the tag out in `test/runtests.jl`.
+
 ## Upgrading to 0.6
 
 Run `update(".")` and commit the result.

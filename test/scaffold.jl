@@ -3185,6 +3185,86 @@
                 end
             end
 
+            @testset "test_folders adds a job per folder (opt-in)" begin
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "OwnEnv")
+                    scaffold(dir)
+                    yaml() = read(
+                        _dest(dir, ".github/workflows/test.yaml"), String
+                    )
+                    codecov() = read(joinpath(dir, "codecov.yml"), String)
+                    before = (yaml(), codecov())
+                    @test !occursin("ad-backend.yml", before[1])
+                    # Empty, the default, changes nothing.
+                    res = update(dir; test_folders = String[])
+                    @test (yaml(), codecov()) == before
+                    @test !(".github/workflows/test.yaml" in res.updated) ||
+                        yaml() == before[1]
+
+                    env = joinpath(dir, "test", "petri")
+                    mkpath(env)
+                    @test_throws "test/petri/Project.toml" update(
+                        dir; test_folders = ["petri"]
+                    )
+                    write(
+                        joinpath(env, "Project.toml"),
+                        "[deps]\nOwnEnv = " *
+                            "\"00000000-0000-0000-0000-000000000000\"\n"
+                    )
+                    write(joinpath(env, "runtests.jl"), "")
+                    update(dir; test_folders = ["petri"])
+                    job = yaml()
+                    @test count("ad-backend.yml@", job) == 1
+                    @test occursin("\n  petri:\n", job)
+                    @test occursin("name: Tests\n", job)
+                    @test occursin("test_project: test/petri\n", job)
+                    @test occursin("flag: petri\n", job)
+                    n = length(EpiAwarePackageTools._ad_default_backends())
+                    @test occursin("after_n_builds: $(n + 2)", codecov())
+                    # A bare resync keeps the job.
+                    update(dir)
+                    @test yaml() == job
+                    # An empty list removes it.
+                    update(dir; test_folders = String[])
+                    @test yaml() == before[1]
+                    @test codecov() == before[2]
+                end
+            end
+
+            @testset "test_folders names are checked and pins mirrored" begin
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "OwnEnv")
+                    for name in ("ad", "jet", "minimum", "test/petri", "a b")
+                        @test_throws "test_folders" scaffold_inputs(
+                            dir; test_folders = [name]
+                        )
+                    end
+                    proj = joinpath(dir, "Project.toml")
+                    open(proj, "a") do io
+                        print(
+                            io, "\n[deps]\nSib = ",
+                            "\"11111111-1111-1111-1111-111111111111\"\n",
+                            "[sources]\nSib = {url = ",
+                            "\"https://github.com/EpiAware/Sib.jl\", ",
+                            "rev = \"abc\"}\n"
+                        )
+                    end
+                    env = joinpath(dir, "test", "petri")
+                    mkpath(env)
+                    write(
+                        joinpath(env, "Project.toml"),
+                        "[deps]\nOwnEnv = " *
+                            "\"00000000-0000-0000-0000-000000000000\"\n"
+                    )
+                    write(joinpath(env, "runtests.jl"), "")
+                    scaffold(dir; test_folders = ["petri"])
+                    held = Pkg.TOML.parsefile(joinpath(env, "Project.toml"))
+                    @test held["sources"]["Sib"]["rev"] == "abc"
+                    @test EpiAwarePackageTools._detect_test_folders(dir) ==
+                        ["petri"]
+                end
+            end
+
             @testset "ad_shards renders only when set and is recovered" begin
                 mktempdir() do dir
                     _fake_pkg(dir; name = "AdShard")
@@ -4729,7 +4809,8 @@
             )
             # No stale entry: every seed recorded is one a caller wraps.
             @test issetequal(
-                union(seen, ["downgrade.yml"]), keys(_REUSABLE_SEED_REFS)
+                union(seen, ["ad-backend.yml", "downgrade.yml"]),
+                keys(_REUSABLE_SEED_REFS)
             )
         end
 
