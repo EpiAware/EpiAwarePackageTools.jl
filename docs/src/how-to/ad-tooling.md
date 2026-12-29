@@ -259,14 +259,6 @@ An `ad = true` package gets one managed page, `AD comparison`, in its Benchmarks
 It reports what each backend costs on the package's scenarios and has a short section on choosing a backend.
 Link to that section with `@ref ad-backends`.
 
-::: details The retired `AD backends` page
-
-The separate `AD backends` page is retired and no longer carries the anchor.
-A sync deletes its source.
-It warns when the package-owned `docs/docs_config.jl` still registers it, since the sync cannot edit that file.
-
-:::
-
 ### [Where the page's numbers come from](@id ad-benchmark-numbers)
 
 The page reads the gradient timings the benchmark suite already published to the `benchmarks` branch.
