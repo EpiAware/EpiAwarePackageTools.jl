@@ -8501,10 +8501,10 @@ end
         @test any(
             w -> occursin("downgrade-compat is not written", w), res.warnings
         )
-        # The pre-commit hook skips `rev = "<40 hex>"` lines.
+        # The pre-commit hook skips `rev = "<hex>"` lines, short commits too.
         hook = read(_p(dir, ".pre-commit-config.yaml"), String)
         @test occursin("--exclude-lines", hook)
-        @test occursin("[0-9a-f]{40}", hook)
+        @test occursin("[0-9a-f]{7,40}", hook)
     end
 end
 
