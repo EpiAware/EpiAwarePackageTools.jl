@@ -761,7 +761,8 @@ const _REUSABLE_SEED_REF =
 
 # The workflow files in `<org>/.github` that the managed callers wrap.
 const _REUSABLE_WORKFLOWS = (
-    "ad-backend.yml", "ad.yml", "cancel-on-close.yml", "docs-preview-cleanup.yml",
+    "ad-backend.yml", "ad.yml",
+    "cancel-on-close.yml", "docs-preview-cleanup.yml",
     "documentation.yml", "downgrade.yml", "downstream.yml",
     "registrability.yml", "release-nudge.yml", "runic-check.yml",
     "template-sync.yml", "tagbot.yml", "tests.yml", "version-pr-reaper.yml",
