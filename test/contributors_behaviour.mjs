@@ -40,6 +40,12 @@ check("org: seabbs-bot", excluded(who("seabbs-bot"), []), true);
 check("org: epiaware-agent", excluded(who("epiaware-agent[bot]"), []), true);
 check("org: dependabot", excluded(who("dependabot[bot]"), []), true);
 check("org: actions", excluded(who("github-actions[bot]"), []), true);
+for (const ai of ["claude", "Claude", "actions-user", "codex", "cursoragent",
+  "openhands-agent"]) {
+  check("AI or automation: " + ai, excluded(who(ai), []), true);
+}
+check("a name that only starts like one", excluded(who("claudette"), []),
+  false);
 check("listed login", excluded(who("Ada"), ["ada"]), true);
 check("not listed", excluded(who("ada"), ["bob"]), false);
 check("no login", excluded({ login: null, type: null }, []), true);
@@ -72,6 +78,13 @@ check("a found type is added once", merged[1].contributions,
   ["doc", "code", "review"]);
 check("the input is not changed", listed[1].contributions, ["doc", "code"]);
 check("nothing found", merge([], {}, []), []);
+// A list written before an account was excluded is cleaned, and may be left
+// with one person.
+check("an old list cleans itself", merge(
+  [{ login: "ada", contributions: ["code"] },
+    { login: "claude", contributions: ["code"] }],
+  { code: [who("claude"), who("ada")] }, []
+), [{ login: "ada", contributions: ["code"] }]);
 
 // Rendering, in the all-contributors format.
 const person = (login, extra = {}) => ({
