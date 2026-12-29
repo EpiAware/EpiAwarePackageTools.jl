@@ -2324,7 +2324,8 @@ Pkg reads `[sources]` from the dependencies of an environment, but a pin in the
 environment itself wins. A package that only a dependency pins therefore takes
 that dependency's rev, and with two such dependencies one of them wins
 silently. For the root, `test`, `test/ad`, `test/jet`, `docs`, `benchmark` and
-`test/ADFixtures` environments that have a `Project.toml`, the check reads the
+`test/ADFixtures` environments that have a `Project.toml`, and each folder the
+package names in `test_folders`, the check reads the
 git sources of the `EpiAware` org in the project and in each dependency of its
 `Manifest.toml`.
 
@@ -2358,7 +2359,9 @@ EpiAwarePackageTools.test_source_pins(pkgdir(MyPackage); envs = ("docs",))
 """
 function test_source_pins(
         root::AbstractString; ignore::AbstractVector = String[],
-        envs = _PIN_ENVS
+        envs = (
+            _PIN_ENVS..., ("test/$f" for f in _detect_test_folders(root))...,
+        )
     )
     return @testset "Source pins: $(basename(abspath(root)))" begin
         for env in envs
