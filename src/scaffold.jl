@@ -761,7 +761,7 @@ const _REUSABLE_SEED_REF =
 
 # The workflow files in `<org>/.github` that the managed callers wrap.
 const _REUSABLE_WORKFLOWS = (
-    "ad.yml", "cancel-on-close.yml", "docs-preview-cleanup.yml",
+    "ad-backend.yml", "ad.yml", "cancel-on-close.yml", "docs-preview-cleanup.yml",
     "documentation.yml", "downgrade.yml", "downstream.yml",
     "registrability.yml", "release-nudge.yml", "runic-check.yml",
     "template-sync.yml", "tagbot.yml", "tests.yml", "version-pr-reaper.yml",
@@ -1474,6 +1474,17 @@ into a template:
     The committed value is recovered on a bare resync. To remove sharding,
     delete the `shards:` line from `ad.yaml`. The reusable ref must declare a
     `shards` input.
+  - `test_folders` — names of folders under `test/` that have their own
+    environment, for tests whose dependencies can't be installed beside the
+    main test ones, for example `["algebraic_petri"]`. Each folder holds a
+    `Project.toml` and a `runtests.jl`, and gets its own job in `test.yaml`
+    that runs on the current Julia release, with coverage uploaded under a flag
+    of the same name. `update` copies the root's git `[sources]` pins into the
+    folder's `Project.toml` and `test_source_pins` checks it. The main test run
+    finds `@testitem`s in every folder under `test/`, so tag the folder's items
+    and leave that tag out of the filters in `test/runtests.jl`. The committed
+    jobs are kept on a resync, and `test_folders = String[]` removes them.
+    Default none.
   - `ad_backends` — the AD backends to turn on, a vector of keys (or a
     comma-separated string) from the kit's catalogue: `forwarddiff`,
     `reversediff`, `reversediff_compiled`, `enzyme_forward`, `enzyme_reverse`,
@@ -1531,8 +1542,11 @@ function scaffold_inputs(
         benchmark_regression_threshold::Union{Nothing, Real} = nothing,
         benchmark_history_max_samples::Union{Nothing, Integer} = nothing,
         ad_backends::Union{Nothing, AbstractString, AbstractVector} = nothing,
-        ad_shards::Union{Nothing, AbstractDict} = nothing
+        ad_shards::Union{Nothing, AbstractDict} = nothing,
+        test_folders::Union{Nothing, AbstractVector} = nothing
     )
+    folders = test_folders === nothing ? _detect_test_folders(target_dir) :
+        _check_test_folders(target_dir, test_folders)
     # The AD backends the package turns on. With none passed, the
     # committed set is recovered from `ad.yaml` so a bare sync is idempotent;
     # a never-scaffolded target gets the default set.
@@ -1586,7 +1600,7 @@ function scaffold_inputs(
         ad_bs; explicit = ad_shards !== nothing
     )
     ad_build_count = string(
-        1 + sum(get(ad_shard_map, b.tag, 1) for b in ad_bs)
+        1 + length(folders) + sum(get(ad_shard_map, b.tag, 1) for b in ad_bs)
     )
     return (
         PACKAGE = pkg, UUID = uuid, ADFIXTURES_UUID = adfix_uuid,
@@ -1600,6 +1614,7 @@ function scaffold_inputs(
         AD_TIMEOUT_LINE = _ad_timeout_line(ad_timeout),
         DOWNGRADE_TIMEOUT_LINE = _downgrade_timeout_line(downgrade_timeout),
         TEST_TIMEOUT_LINE = _test_timeout_line(test_timeout),
+        TEST_FOLDER_JOBS = _test_folder_jobs(folders),
         TEST_OS_LINE = _test_os_line("os", test_os),
         TEST_OS_PULL_REQUEST_LINE = _test_os_line(
             "os_pull_request", test_os_pull_request
@@ -5850,8 +5865,15 @@ end
 
 # `_mirror_env_sources!` over every environment that may need it.
 function _mirror_all_env_sources!(target_dir::AbstractString)
+    folders = (
+        "test/$f/Project.toml" for f in _detect_test_folders(target_dir)
+    )
     return reduce(
-        vcat, (_mirror_env_sources!(target_dir, rel) for rel in _MIRRORED_ENVS);
+        vcat,
+        (
+            _mirror_env_sources!(target_dir, rel)
+                for rel in (_MIRRORED_ENVS..., folders...)
+        );
         init = String[]
     )
 end
@@ -6583,6 +6605,71 @@ function _downgrade_compat_job(keep::Bool, timeout_line::AbstractString = "")
         # why this job runs on the current release instead.
         "      julia_version: ", _JULIA_DOWNGRADE_VERSION, timeout_line, "\n",
         "    secrets: inherit  # pragma: allowlist secret"
+    )
+end
+
+# Folders under `test/` that are not for `test_folders`, and job ids already
+# taken or flags already used.
+const _RESERVED_TEST_FOLDERS = (
+    "ad", "ADFixtures", "downgrade-compat", "formatter", "jet", "minimum",
+    "package", "test", "unit",
+)
+
+# The line of a `test.yaml` folder job that names its folder.
+const _TEST_FOLDER_LINE =
+    r"(?m)^[ \t]+test_project:[ \t]*test/([A-Za-z0-9_-]+)[ \t]*\r?$"
+
+# The `test_folders` committed in the managed `test.yaml`.
+function _detect_test_folders(target_dir::AbstractString)
+    f = joinpath(target_dir, ".github", "workflows", "test.yaml")
+    isfile(f) || return String[]
+    return String[
+        String(something(m.captures[1]))
+            for m in eachmatch(_TEST_FOLDER_LINE, read(f, String))
+    ]
+end
+
+# A folder name is also a job id and a Codecov flag, which bounds what it may
+# hold.
+function _check_test_folders(target_dir::AbstractString, folders)
+    names = unique(String[string(f) for f in folders])
+    for name in names
+        occursin(r"^[A-Za-z_][A-Za-z0-9_-]{0,44}$", name) || error(
+            "`test_folders` takes folder names under `test/` of up to 45 " *
+                "letters, digits, `_` or `-`, got " * repr(name)
+        )
+        name in _RESERVED_TEST_FOLDERS && error(
+            "`test_folders` cannot name " * repr(name) * "; it is taken by " *
+                "the kit"
+        )
+        for file in ("Project.toml", "runtests.jl")
+            isfile(joinpath(target_dir, "test", name, file)) || error(
+                "`test_folders` names " * repr(name) * " but test/" * name *
+                    "/" * file * " does not exist"
+            )
+        end
+    end
+    return names
+end
+
+# One `test.yaml` job per folder. `ad-backend.yml` runs any environment's
+# `runtests.jl`: the job id and `name` make the check read `<folder> / Tests`,
+# and the `tag` it requires reaches `runtests.jl` as an argument.
+function _test_folder_jobs(folders)
+    return join(
+        string(
+            "\n\n  ", name, ":\n",
+            "    uses: ", WORKFLOWS_ORG,
+            "/.github/.github/workflows/ad-backend.yml@",
+            _seed_ref("ad-backend.yml"), "\n",
+            "    with:\n",
+            "      name: Tests\n",
+            "      tag: ", name, "\n",
+            "      flag: ", name, "\n",
+            "      test_project: test/", name, "\n",
+            "    secrets:\n",
+            "      CODECOV_TOKEN: \${{ secrets.CODECOV_TOKEN }}"
+        ) for name in folders
     )
 end
 

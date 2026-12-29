@@ -40,4 +40,4 @@ jobs:
       os: '["ubuntu-latest"]'
       os_pull_request: ''
 {{TEST_TIMEOUT_LINE}}{{TEST_JULIA_THREADS_LINE}}    secrets:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}{{DOWNGRADE_COMPAT_JOB}}
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}{{DOWNGRADE_COMPAT_JOB}}{{TEST_FOLDER_JOBS}}
