@@ -1452,8 +1452,8 @@ end
 # A line that installs from the git repository of an org package or of the
 # package itself: `url = "..."` in a `Pkg` call or on its own line, or the
 # address after `add`, `dev` or `develop` in package mode.
-function _git_install_pattern(name)
-    own = name === nothing ? "" : "|[^/\"\\s]+/" * name * raw"(?:\.jl)?\b"
+function _git_install_pattern(name::String)
+    own = isempty(name) ? "" : "|[^/\"\\s]+/" * name * raw"(?:\.jl)?\b"
     address = "https://github\\.com/(?:" * WORKFLOWS_ORG * "/" * own * ")"
     return Regex(
         "(?:(?:Pkg\\.(?:add|develop)|PackageSpec)\\b.*\\burl\\s*=\\s*\"|" *
@@ -1488,8 +1488,8 @@ function test_install_instructions(
     )
     return @testset "Install instructions: $(basename(abspath(root)))" begin
         proj = joinpath(root, "Project.toml")
-        name = isfile(proj) ?
-            get(Pkg.TOML.parsefile(proj), "name", nothing) : nothing
+        name::String = isfile(proj) ?
+            get(Pkg.TOML.parsefile(proj), "name", "") : ""
         pattern = _git_install_pattern(name)
         hits = 0
         for file in _install_pages(root)
