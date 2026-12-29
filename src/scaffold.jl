@@ -5196,7 +5196,8 @@ function _readme_opening(pkg::AbstractString)
 end
 
 # A starter README body for a package that has none yet, in the standard
-# EpiAware section order (Why / Getting started / Related packages / Where to
+# EpiAware section order (Why / Installation / Getting started / Related
+# packages / Where to
 # learn more); `_apply_standard_sections` then appends Contributing / How to
 # cite / Code of conduct. Only seeded when no README exists; thereafter the
 # body is package-owned.
@@ -5222,8 +5223,11 @@ function _seed_readme_body(
         "- _List the package's key features here._\n",
         "- _Say which problem $pkg removes for its users._\n",
         "- _Say what a user gains over writing it by hand._\n\n",
+        # Written as for a registered package, whether or not it is yet.
+        "## Installation\n\n",
+        "```julia\nusing Pkg\nPkg.add(\"$pkg\")\n```\n\n",
         "## Getting started\n\n",
-        "The $docs_link has the install steps and worked examples.\n\n",
+        "The $docs_link has worked examples.\n\n",
         "```julia\nusing $pkg\n```\n\n",
         "## Related packages\n\n",
         "- _One bullet per sibling package with a real relationship to " *

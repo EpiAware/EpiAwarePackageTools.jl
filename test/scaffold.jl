@@ -3562,6 +3562,10 @@
                 # The package-owned seed carries the body sections.
                 @test occursin("## Why Fresh?", txt)
                 @test occursin("## Getting started", txt)
+                # The install step reads as for a registered package.
+                @test occursin("Pkg.add(\"Fresh\")", txt)
+                @test findfirst("## Installation", txt)[1] <
+                    findfirst("## Getting started", txt)[1]
                 # Seeded in the slot #292 puts it in: after Getting started,
                 # before the Documentation section.
                 @test occursin("## Related packages", txt)
