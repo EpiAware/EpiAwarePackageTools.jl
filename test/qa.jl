@@ -2700,3 +2700,64 @@ end
     two = _readme_lead(readme("Dig burrows. Then rest."))
     @test length(_sentences(two)) == 2
 end
+
+@testitem "test_install_instructions fails on an install from a repository" begin
+    using Test
+    using EpiAwarePackageTools: test_install_instructions
+
+    # The number of failing checks, without failing this testset.
+    function failures(f)
+        ts = Test.DefaultTestSet("probe")
+        Test.@with_testset ts try
+            f()
+        catch
+        end
+        return Test.get_test_counts(ts).cumulative_fails
+    end
+
+    git = "https://github.com/EpiAware"
+    bad = [
+        "Pkg.add(url = \"$git/Demo.jl\")",
+        "Pkg.add(url=\"$git/Other.jl\", rev = \"abc1234\")",
+        "#     PackageSpec(url = \"$git/Other.jl\", rev = \"abc1234\"),",
+        "    url = \"$git/Other.jl\",",
+        "pkg> add $git/Demo.jl",
+        "] add $git/Demo.jl#main",
+        "Pkg.develop(url = \"https://github.com/someone/Demo.jl\")",
+    ]
+    fine = [
+        "Pkg.add(\"Demo\")",
+        "pkg> add Demo",
+        "Pkg.add(url = \"https://github.com/Else/Thing.jl\")",
+        "See [the source]($git/Demo.jl) to add a method.",
+        "git clone $git/Demo.jl",
+        "Other = {url = \"$git/Other.jl\", rev = \"abc1234\"}",
+    ]
+    mktempdir() do root
+        write(joinpath(root, "Project.toml"), "name = \"Demo\"\n")
+        docs = joinpath(root, "docs", "src")
+        mkpath(joinpath(docs, "developer"))
+        mkpath(joinpath(docs, "tutorials"))
+        # Developer pages are not read.
+        write(joinpath(docs, "developer", "setup.md"), join(bad, "\n"))
+        for line in fine
+            write(joinpath(root, "README.md"), line * "\n")
+            @test (line, failures(() -> test_install_instructions(root))) ==
+                (line, 0)
+        end
+        for line in bad
+            write(joinpath(root, "README.md"), line * "\n")
+            @test (line, failures(() -> test_install_instructions(root))) ==
+                (line, 1)
+        end
+        write(joinpath(root, "README.md"), "# Demo\n")
+        page = joinpath(docs, "tutorials", "first.jl")
+        write(page, "# " * bad[1] * "\n")
+        @test failures(() -> test_install_instructions(root)) == 1
+        @test failures(
+            () -> test_install_instructions(
+                root; ignore = ["docs/src/tutorials/first.jl"]
+            )
+        ) == 0
+    end
+end
