@@ -2866,7 +2866,7 @@ const _AD_PKG_UUIDS = Dict(
 const _AD_PKG_COMPAT = Dict(
     "ForwardDiff" => "0.10, 1",
     "ReverseDiff" => "1",
-    "Enzyme" => "0.13",
+    "Enzyme" => "0.13.239",
     "Mooncake" => "0.5",
     "Reactant" => "0.2",
 )
