@@ -111,11 +111,16 @@ gradient_tolerance() = Dict("Enzyme reverse" => (; rtol = 1e-4, atol = 1e-6))
 Loosen it only for the backend that needs it, with a comment saying why.
 The match is on the whole gradient vector, so a loose `rtol` lets one large coordinate hide a wrong small one.
 
+## Writing fixtures
+
+Define what a scenario calls as a user's model would, with functions and types at module level.
+A function defined inside `scenarios()` can fail in one backend for reasons a user's model never meets.
+
 ## Boxed captures
 
 A captured variable that is assigned again is held in a `Core.Box`.
 The function then sees the last value assigned, and Enzyme can give it a zero gradient with no error.
-The harness fails a scenario that holds one, in its function or in anything the function captures.
+The harness fails a scenario that holds one, in its function, its contexts or anything they hold.
 
 ## Replaying a compiled tape
 

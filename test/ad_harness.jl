@@ -980,13 +980,14 @@ end
         f
     end
     scenarios = [
-        (; name, f) for (name, f) in (
+        (; name, f, contexts = ()) for (name, f) in (
                 ("boxed", boxed()), ("plain", plain), ("nested", nested),
                 ("field", field), ("held", held), ("cycle", cycle),
             )
     ]
-    @test _boxed_scenarios(scenarios) ==
-        ["boxed", "nested", "field", "held"]
+    context = (; name = "context", f = plain, contexts = (boxed(),))
+    @test _boxed_scenarios([scenarios; context]) ==
+        ["boxed", "nested", "field", "held", "context"]
 end
 
 @testitem "AD harness flags a gradient that changes a constant input" begin

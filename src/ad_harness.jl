@@ -644,14 +644,15 @@ function _holds_box(x, seen = Base.IdSet{Any}())
     )
 end
 
+# The contexts are searched too, as a law or function may be passed as one.
 _boxed_scenarios(scenarios) =
-    [String(s.name) for s in scenarios if _holds_box(s.f)]
+    [String(s.name) for s in scenarios if _holds_box((s.f, s.contexts))]
 
 function _check_boxed_captures(scenarios)
     boxed = _boxed_scenarios(scenarios)
     isempty(boxed) || @error(
-        "A scenario's function, or something it captures, holds a boxed " *
-            "variable. Do not reassign a captured variable.",
+        "A scenario's function or contexts, or something they hold, has a " *
+            "boxed variable. Do not reassign a captured variable.",
         scenarios = boxed
     )
     @test isempty(boxed)
