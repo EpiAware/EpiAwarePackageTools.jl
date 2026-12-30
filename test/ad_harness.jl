@@ -980,13 +980,39 @@ end
         f
     end
     scenarios = [
-        (; name, f) for (name, f) in (
+        (; name, f, contexts = ()) for (name, f) in (
                 ("boxed", boxed()), ("plain", plain), ("nested", nested),
                 ("field", field), ("held", held), ("cycle", cycle),
             )
     ]
-    @test _boxed_scenarios(scenarios) ==
-        ["boxed", "nested", "field", "held"]
+    context = (; name = "context", f = plain, contexts = (boxed(),))
+    @test _boxed_scenarios([scenarios; context]) ==
+        ["boxed", "nested", "field", "held", "context"]
+end
+
+@testitem "run_selected reports a boxed capture as a mismatch" begin
+    using EpiAwarePackageTools: run_selected
+    using ADTypes: AutoForwardDiff
+    using DifferentiationInterface: DifferentiationInterface
+    using DifferentiationInterfaceTest: DifferentiationInterfaceTest as DIT
+    using ForwardDiff: ForwardDiff
+
+    function boxed()
+        scale = 1.0
+        scale = 2.0
+        return θ -> scale * θ[1]
+    end
+    reg = (
+        scenarios = (; with_reference = true) -> [
+            DIT.Scenario{:gradient, :out}(
+                boxed(), [1.0]; name = "boxed", res1 = [2.0]
+            ),
+        ],
+        backends = () -> [(name = "FD", backend = AutoForwardDiff())],
+    )
+    result = only(run_selected(reg; verbose = false))
+    @test result.status == :mismatch
+    @test result.detail == "MISMATCH (boxed variable); was PASS"
 end
 
 @testitem "AD harness flags a gradient that changes a constant input" begin
