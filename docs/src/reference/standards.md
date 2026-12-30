@@ -254,7 +254,18 @@ These are not deviations: `_resolve_docs_subdomain`, which dispatches on type; `
 
 :::
 
-### 19. Package hygiene has one implementation
+### 19. Docs install a package by name
+
+The README and docs pages say `Pkg.add("PackageName")`, as for a registered package, with no git URL or commit.
+Enforced by [`test_install_instructions`](@ref), where `install = (; ignore = [...])` in `qa_config.jl` skips a page.
+
+::: details Why
+
+A reader copies the install line as written, and a pinned address goes stale.
+
+:::
+
+### 20. Package hygiene has one implementation
 
 The kit is the only implementation of the shared checks and templates.
 A package differs through `qa_config.jl` and its docs config, not by forking a managed file.

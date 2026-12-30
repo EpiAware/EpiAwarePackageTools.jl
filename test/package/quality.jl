@@ -191,6 +191,15 @@ end
     )
 end
 
+@testitem "Quality: install instructions" tags = [:quality] begin
+    using EpiAwarePackageTools
+    include(joinpath(@__DIR__, "qa_config.jl"))
+    # `install` is an optional `QA_CONFIG` field: `(; ignore = [...])` names
+    # pages, relative to the package root, to skip.
+    cfg = hasproperty(QA_CONFIG, :install) ? QA_CONFIG.install : (;)
+    test_install_instructions(joinpath(@__DIR__, "..", ".."); cfg...)
+end
+
 @testitem "Quality: no release-notes file" tags = [:quality] begin
     using EpiAwarePackageTools
     test_no_news_file(joinpath(@__DIR__, "..", ".."))

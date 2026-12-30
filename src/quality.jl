@@ -1433,6 +1433,81 @@ function test_docs_logo(root::AbstractString)
     end
 end
 
+# The pages a reader installs from: the README and the docs sources, rendered
+# tutorials included. Developer pages are for contributors, who work from a
+# clone.
+function _install_pages(root::AbstractString, ignore::AbstractVector)
+    pages = _docs_prose_files(root, ("docs/src",), ignore)
+    developer = joinpath("docs", "src", "developer")
+    filter!(page -> !startswith(first(page), developer), pages)
+    readme = joinpath(root, "README.md")
+    isfile(readme) && !_git_ignored(readme) &&
+        !("README.md" in normpath.(ignore)) &&
+        pushfirst!(pages, ("README.md", readme))
+    return pages
+end
+
+# A line that installs from the git repository of an org package or of the
+# package itself: `url = "..."` in a `Pkg` call or on its own line, or the
+# address after `add`, `dev` or `develop` in package mode.
+function _git_install_pattern(name::String)
+    own = isempty(name) ? "" : "|[^/\"\\s]+/" * name * raw"(?:\.jl)?\b"
+    address = "https://github\\.com/(?:" * WORKFLOWS_ORG * "/" * own * ")"
+    return Regex(
+        "(?:(?:Pkg\\.(?:add|develop)|PackageSpec)\\b.*\\burl\\s*=\\s*\"|" *
+            "^[\\s#]*url\\s*=\\s*\"|" *
+            "^[\\s#]*(?:(?:\\([^)]*\\)\\s*)?pkg>|julia>\\s*\\]|\\]|pkg\")?" *
+            "\\s*(?:add|dev|develop)\\s+)" *
+            address
+    )
+end
+
+@doc raw"""
+    test_install_instructions(root; ignore = String[])
+
+Assert that the README and the docs pages install packages by name.
+Docs are written as for a registered package, so `Pkg.add("PackageName")`
+rather than a git URL or a commit.
+
+A line fails when it installs an `EpiAware` package, or the package itself,
+from its repository: a `url` given to `Pkg.add`, `Pkg.develop` or
+`PackageSpec` or on a line of its own, as in a multi-line call, or an address
+after `add` in package mode. Commented lines in a
+tutorial count, as the reader sees them. Developer pages are not read, and
+`[sources]` pins in `Project.toml` files are not install instructions.
+
+# Keyword Arguments
+  - `ignore`: pages to skip, as paths relative to `root`.
+
+```julia
+EpiAwarePackageTools.test_install_instructions(pkgdir(MyPackage))
+```
+"""
+function test_install_instructions(
+        root::AbstractString; ignore::AbstractVector = String[]
+    )
+    return @testset "Install instructions: $(basename(abspath(root)))" begin
+        proj = joinpath(root, "Project.toml")
+        name::String = isfile(proj) ?
+            get(Pkg.TOML.parsefile(proj), "name", "") : ""
+        pattern = _git_install_pattern(name)
+        hits = 0
+        for (rel, file) in _install_pages(root, ignore)
+            page = replace(rel, '\\' => '/')
+            for (line, text) in enumerate(eachline(file))
+                occursin(pattern, text) || continue
+                hits += 1
+                @error(
+                    "Install the package by name, such as " *
+                        "`Pkg.add(\"PackageName\")`, not from its repository",
+                    page, line, text
+                )
+            end
+        end
+        @test hits == 0
+    end
+end
+
 @doc raw"""
     test_docs_prose(root; dirs = ("docs/src",), banned = BANNED_README_WORDS,
         max_sentence_words = 40, ignore = String[])
