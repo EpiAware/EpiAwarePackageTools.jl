@@ -2235,7 +2235,7 @@ function _stale_manifest_problems(
         root, manifest, rel, direct, reachable, skip
     )
     problems = String[]
-    shown = relpath(manifest, root)
+    shown = replace(relpath(manifest, root), '\\' => '/')
     for (name, resolved) in _resolved_org_revs(manifest)
         name in skip && continue
         mine = [rev_who for (n, rev_who) in direct if n == name]
