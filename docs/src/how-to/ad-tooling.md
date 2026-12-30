@@ -121,6 +121,7 @@ A function defined inside `scenarios()` can fail in one backend for reasons a us
 A captured variable that is assigned again is held in a `Core.Box`.
 The function then sees the last value assigned, and Enzyme can give it a zero gradient with no error.
 The harness fails a scenario that holds one, in its function, its contexts or anything they hold.
+`run_selected` reports it as a mismatch.
 
 ## Replaying a compiled tape
 

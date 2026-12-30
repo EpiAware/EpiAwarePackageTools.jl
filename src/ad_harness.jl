@@ -1266,6 +1266,7 @@ own checks (see [`ADRegistry`](@ref)). The result is classified
 result `:pass` when the gradient is a finite vector matching `scen.res1`
 within tolerance, `:mismatch` when it is not or when the gradient changed the
 point or a constant context, and `:error` on an exception.
+A scenario that holds a boxed variable is a `:mismatch` whatever its gradient.
 
 Returns a `Vector{<:NamedTuple}` of `(scenario, backend, status, detail)`
 so a caller can assert on results directly; the padded PASS/MISMATCH/
@@ -1345,6 +1346,10 @@ function run_selected(
             catch e
                 msg = replace(sprint(showerror, e), '\n' => ' ')
                 (:error, "ERROR: " * first(msg, 90))
+            end
+            # Over the gradient's own result, as a box can be its cause.
+            if _holds_box((s.f, s.contexts))
+                status, detail = :mismatch, "MISMATCH (boxed variable)"
             end
             push!(
                 results,
