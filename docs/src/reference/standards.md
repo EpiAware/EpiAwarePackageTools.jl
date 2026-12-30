@@ -389,7 +389,7 @@ It fails for a direct dependency of the environment that dependencies pin and th
 It also fails for a transitive dependency that dependencies pin at different revs, since Pkg takes one silently.
 It warns for a transitive dependency that dependencies pin at one rev, since Pkg accepts no `[sources]` entry for it.
 It also warns when the environment's pin differs from a dependency's.
-An environment with no `Manifest.toml` is logged and skipped, so run the check after the environments are instantiated.
+An environment with no `Manifest.toml` cannot be read, and counts as `Broken` rather than as a pass, so run the check after the environments are instantiated.
 
 ::: details Why
 
