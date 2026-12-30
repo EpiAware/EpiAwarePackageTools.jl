@@ -2705,14 +2705,28 @@ end
     using Test
     using EpiAwarePackageTools: test_install_instructions
 
-    # The number of failing checks, without failing this testset.
+    # A testset that counts failures without failing this one.
+    mutable struct ProbeTestSet <: Test.AbstractTestSet
+        fails::Int
+    end
+    ProbeTestSet(desc::String; kwargs...) = ProbeTestSet(0)
+    function Test.record(ts::ProbeTestSet, child::ProbeTestSet)
+        ts.fails += child.fails
+        return child
+    end
+    function Test.record(ts::ProbeTestSet, res::Test.Result)
+        (res isa Test.Fail || res isa Test.Error) && (ts.fails += 1)
+        return res
+    end
+    function Test.finish(ts::ProbeTestSet)
+        Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
+        return ts
+    end
     function failures(f)
-        ts = Test.DefaultTestSet("probe")
-        Test.@with_testset ts try
+        ts = @testset ProbeTestSet "failures" begin
             f()
-        catch
         end
-        return Test.get_test_counts(ts).cumulative_fails
+        return ts.fails
     end
 
     git = "https://github.com/EpiAware"
@@ -2722,6 +2736,9 @@ end
         "#     PackageSpec(url = \"$git/Other.jl\", rev = \"abc1234\"),",
         "    url = \"$git/Other.jl\",",
         "pkg> add $git/Demo.jl",
+        "(@v1.12) pkg> add $git/Demo.jl",
+        "(Demo) pkg> add $git/Demo.jl",
+        "pkg\"add $git/Demo.jl\"",
         "] add $git/Demo.jl#main",
         "Pkg.develop(url = \"https://github.com/someone/Demo.jl\")",
     ]
@@ -2756,7 +2773,7 @@ end
         @test failures(() -> test_install_instructions(root)) == 1
         @test failures(
             () -> test_install_instructions(
-                root; ignore = ["docs/src/tutorials/first.jl"]
+                root; ignore = ["./docs/src/tutorials/first.jl"]
             )
         ) == 0
     end

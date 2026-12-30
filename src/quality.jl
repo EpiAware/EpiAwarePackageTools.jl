@@ -1435,18 +1435,16 @@ end
 
 # The pages a reader installs from: the README and the docs sources, rendered
 # tutorials included. Developer pages are for contributors, who work from a
-# clone, and git-ignored pages are generated from these.
-function _install_pages(root::AbstractString)
-    pages = [joinpath(root, "README.md")]
-    src = joinpath(root, "docs", "src")
-    if isdir(src)
-        for (dir, _, files) in walkdir(src), f in files
-            startswith(relpath(dir, src), "developer") && continue
-            (endswith(f, ".md") || endswith(f, ".jl")) || continue
-            push!(pages, joinpath(dir, f))
-        end
-    end
-    return filter(f -> isfile(f) && !_git_ignored(f), sort!(pages))
+# clone.
+function _install_pages(root::AbstractString, ignore::AbstractVector)
+    pages = _docs_prose_files(root, ("docs/src",), ignore)
+    developer = joinpath("docs", "src", "developer")
+    filter!(page -> !startswith(first(page), developer), pages)
+    readme = joinpath(root, "README.md")
+    isfile(readme) && !_git_ignored(readme) &&
+        !("README.md" in normpath.(ignore)) &&
+        pushfirst!(pages, ("README.md", readme))
+    return pages
 end
 
 # A line that installs from the git repository of an org package or of the
@@ -1458,7 +1456,8 @@ function _git_install_pattern(name::String)
     return Regex(
         "(?:(?:Pkg\\.(?:add|develop)|PackageSpec)\\b.*\\burl\\s*=\\s*\"|" *
             "^[\\s#]*url\\s*=\\s*\"|" *
-            "^[\\s#]*(?:pkg>|julia>\\s*\\]|\\])?\\s*(?:add|dev|develop)\\s+)" *
+            "^[\\s#]*(?:(?:\\([^)]*\\)\\s*)?pkg>|julia>\\s*\\]|\\]|pkg\")?" *
+            "\\s*(?:add|dev|develop)\\s+)" *
             address
     )
 end
@@ -1472,7 +1471,8 @@ rather than a git URL or a commit.
 
 A line fails when it installs an `EpiAware` package, or the package itself,
 from its repository: a `url` given to `Pkg.add`, `Pkg.develop` or
-`PackageSpec`, or an address after `add` in package mode. Commented lines in a
+`PackageSpec` or on a line of its own, as in a multi-line call, or an address
+after `add` in package mode. Commented lines in a
 tutorial count, as the reader sees them. Developer pages are not read, and
 `[sources]` pins in `Project.toml` files are not install instructions.
 
@@ -1492,9 +1492,8 @@ function test_install_instructions(
             get(Pkg.TOML.parsefile(proj), "name", "") : ""
         pattern = _git_install_pattern(name)
         hits = 0
-        for file in _install_pages(root)
-            page = replace(relpath(file, root), '\\' => '/')
-            page in ignore && continue
+        for (rel, file) in _install_pages(root, ignore)
+            page = replace(rel, '\\' => '/')
             for (line, text) in enumerate(eachline(file))
                 occursin(pattern, text) || continue
                 hits += 1

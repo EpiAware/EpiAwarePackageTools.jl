@@ -87,8 +87,8 @@ A new README fails the placeholders check until you fill in its placeholder text
 - [`test_docs_prose`](@ref) applies the same three rules to each page under `docs/src` and to the comment lines of each tutorial source.
   Set `docs = (; ignore = [...])` or `docs = (; enabled = false)` in `qa_config.jl` to skip files or switch it off.
 - [`test_docs_logo`](@ref) fails when `docs/src/assets/logo.svg` is missing or is still the placeholder the kit seeds, or when a favicon is missing.
-- [`test_install_instructions`](@ref) fails when the README or a docs page installs a package from its git repository rather than by name.
   Set `docs_logo = false` in `qa_config.jl` to switch it off.
+- [`test_install_instructions`](@ref) fails when the README or a docs page installs a package from its git repository rather than by name.
 - [`test_readme_bullets`](@ref) fails on Why-section bullets that open with a bold label and a colon, that run to more than one sentence, or that number outside 3 to 6.
 
 ::: details Check details

@@ -62,6 +62,10 @@ const QA_CONFIG = (
     # `false`, with a comment saying why, to switch it off.
     docs_pages_in_sync = true,
 
+    # Installs are written by name (`test_install_instructions`). To skip a
+    # page, give its path from the package root, with a comment saying why:
+    #   install = (; ignore = ["docs/src/how-to/from-source.md"]),
+
     # Package extensions to ambiguity-check. Each entry:
     #   (; name = :MyPkgSomeTriggerExt,
     #      triggers = ("SomeTrigger",),       # packages to load first
