@@ -2343,8 +2343,10 @@ git sources of the `EpiAware` org in the project and in each dependency of its
 
 An environment with no `Manifest.toml`, and a dependency whose checkout is not
 on the machine, cannot be read. Each is logged with its environment and the
-reason, and does not fail. Run the check after the environments are
-instantiated. The package itself is never reported.
+reason, and counts as `Broken` in the test summary rather than as a pass, so a
+passing check is one that read the pins. It does not fail. Run the check after
+the environments are instantiated. A folder with no `Project.toml` has nothing
+to check, and the package itself is never reported.
 
 # Keyword Arguments
   - `ignore`: package names to leave out of the check.
@@ -2365,6 +2367,7 @@ function test_source_pins(
     )
     return @testset "Source pins: $(basename(abspath(root)))" begin
         for env in envs
+            isfile(joinpath(root, env, "Project.toml")) || continue
             report = _source_pin_report(root, env, ignore)
             where_ = isempty(env) ? "." : env
             for warning in report.warnings
@@ -2373,14 +2376,20 @@ function test_source_pins(
                     env = where_, warning
                 )
             end
-            report.skipped === nothing || @info(
-                "Source pins not fully checked", env = where_,
-                reason = report.skipped
-            )
             for problem in report.problems
                 @error "Source pin" env = where_ problem
             end
-            @test isempty(report.problems)
+            if report.skipped === nothing
+                @test isempty(report.problems)
+            else
+                @info(
+                    "Source pins not checked", env = where_,
+                    reason = report.skipped
+                )
+                # What could be read still fails; a clean part is no pass.
+                isempty(report.problems) || @test isempty(report.problems)
+                @test_skip :source_pins_read
+            end
         end
     end
 end

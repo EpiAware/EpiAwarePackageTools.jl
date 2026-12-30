@@ -2539,6 +2539,57 @@ end
     end
 end
 
+@testitem "test_source_pins does not pass what it could not read" begin
+    using Test
+    using EpiAwarePackageTools: test_source_pins
+
+    # Passes, failures and skips recorded by `f`, without recording them here.
+    mutable struct TallyTestSet <: Test.AbstractTestSet
+        passes::Int
+        fails::Int
+        skips::Int
+    end
+    TallyTestSet(desc::String; kwargs...) = TallyTestSet(0, 0, 0)
+    Test.record(ts::TallyTestSet, ::Test.Pass) = (ts.passes += 1)
+    Test.record(ts::TallyTestSet, ::Union{Test.Fail, Test.Error}) =
+        (ts.fails += 1)
+    Test.record(ts::TallyTestSet, ::Test.Broken) = (ts.skips += 1)
+    function Test.record(ts::TallyTestSet, child::TallyTestSet)
+        ts.passes += child.passes
+        ts.fails += child.fails
+        ts.skips += child.skips
+        return child
+    end
+    function Test.finish(ts::TallyTestSet)
+        Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
+        return ts
+    end
+    function tally(root, envs)
+        ts = @testset TallyTestSet "tally" begin
+            test_source_pins(root; envs)
+        end
+        return (ts.passes, ts.fails, ts.skips)
+    end
+
+    mktempdir() do root
+        mkpath(joinpath(root, "test"))
+        write(joinpath(root, "test", "Project.toml"), "[deps]\n")
+        # No manifest: nothing was read, so it is no pass.
+        @test tally(root, ("test",)) == (0, 0, 1)
+        # No project: there is nothing to check.
+        @test tally(root, ("docs",)) == (0, 0, 0)
+        write(joinpath(root, "test", "Manifest.toml"), "[deps]\n")
+        @test tally(root, ("test",)) == (1, 0, 0)
+        # A dependency that is not installed leaves the check part done.
+        write(
+            joinpath(root, "test", "Manifest.toml"),
+            "[deps]\n\n[[deps.Gone]]\npath = \"../gone\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000002\"\n"
+        )
+        @test tally(root, ("test",)) == (0, 0, 1)
+    end
+end
+
 @testitem "test_docs_logo fails visibly when logo.svg is missing" begin
     using Test
     using EpiAwarePackageTools
