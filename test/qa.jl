@@ -2751,3 +2751,74 @@ end
     two = _readme_lead(readme("Dig burrows. Then rest."))
     @test length(_sentences(two)) == 2
 end
+
+@testitem "a manifest holding an old rev fails until it is deleted" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: _source_pin_report
+
+    function git(dir, args...)
+        cmd = `git -C $dir -c user.name=t -c user.email=t@t $args`
+        return readchomp(cmd)
+    end
+    uuid(n) = "00000000-0000-0000-0000-00000000000$n"
+    function instantiate(env)
+        julia = `$(Base.julia_cmd()) --startup-file=no --project=$env`
+        return run(`$julia -e "using Pkg; Pkg.instantiate()"`)
+    end
+
+    mktempdir() do tmp
+        # A git repo whose URL sits under the org, with two commits.
+        repo = joinpath(tmp, "EpiAware", "Shared.jl")
+        mkpath(joinpath(repo, "src"))
+        write(
+            joinpath(repo, "Project.toml"),
+            "name = \"Shared\"\nuuid = \"$(uuid(1))\"\nversion = \"0.1.0\"\n"
+        )
+        write(joinpath(repo, "src", "Shared.jl"), "module Shared\nend\n")
+        git(repo, "init", "-q")
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "first")
+        old = git(repo, "rev-parse", "HEAD")
+        git(repo, "commit", "-qm", "second", "--allow-empty")
+        new = git(repo, "rev-parse", "HEAD")
+
+        # A package that pins it, and a docs environment that only reaches it
+        # through that package, as a tutorial's environment does.
+        root = joinpath(tmp, "Wombat")
+        mkpath(joinpath(root, "src"))
+        write(joinpath(root, "src", "Wombat.jl"), "module Wombat\nend\n")
+        url = "file://" * replace(repo, '\\' => '/')
+        pin(rev) = write(
+            joinpath(root, "Project.toml"),
+            "name = \"Wombat\"\nuuid = \"$(uuid(2))\"\nversion = \"0.1.0\"\n" *
+                "[deps]\nShared = \"$(uuid(1))\"\n" *
+                "[sources]\nShared = {url = \"$url\", rev = \"$rev\"}\n"
+        )
+        env = "docs/environments/tutorial"
+        mkpath(joinpath(root, env))
+        write(
+            joinpath(root, env, "Project.toml"),
+            "[deps]\nWombat = \"$(uuid(2))\"\n" *
+                "[sources]\nWombat = {path = \"../../..\"}\n"
+        )
+
+        pin(old)
+        instantiate(joinpath(root, env))
+        @test isempty(_source_pin_report(root, env, String[]).problems)
+
+        pin(new)
+        problem = only(_source_pin_report(root, env, String[]).problems)
+        manifest = "$env/Manifest.toml"
+        for part in ("Shared", manifest, old, new)
+            @test occursin(part, problem)
+        end
+
+        # Doing what the message says clears it.
+        named = match(r"delete (\S+) and instantiate", problem)[1]
+        rm(joinpath(root, named))
+        instantiate(joinpath(root, env))
+        @test isempty(_source_pin_report(root, env, String[]).problems)
+        @test EpiAwarePackageTools._doc_envs(root) == [env]
+    end
+end

@@ -100,6 +100,7 @@ The path is relative to `docs/` unless absolute.
 Use one directory per tutorial under `environments/`, so tutorials can hold conflicting versions.
 Each resolves on its own, outside the root `[workspace]`.
 The managed Dependabot config watches `docs/environments/*`, so an environment elsewhere still builds but never gets dependency updates.
+After a `[sources]` pin moves, delete the `Manifest.toml` files under `docs/environments`, as `Pkg.resolve` keeps the old revision.
 The kit never writes this environment.
 The build does not fall back to the shared environment, which would show a fast-build stub in place of the tutorial.
 Each extra environment costs a resolve and precompile on every build.

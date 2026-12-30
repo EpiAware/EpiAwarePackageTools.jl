@@ -2206,6 +2206,73 @@ function _dependency_pins(manifest::AbstractString)
     return pins
 end
 
+# `name => rev` for each entry a manifest resolved from a git repo of the org.
+function _resolved_org_revs(manifest::AbstractString)
+    revs = Pair{String, String}[]
+    parsed = Pkg.TOML.tryparse(read(manifest, String))
+    parsed isa AbstractDict || return revs
+    deps = get(parsed, "deps", parsed)
+    deps isa AbstractDict || return revs
+    for name in sort!(collect(keys(deps)))
+        entries = deps[name]
+        entries isa AbstractVector || continue
+        for entry in entries
+            entry isa AbstractDict || continue
+            url = get(entry, "repo-url", nothing)
+            rev = get(entry, "repo-rev", nothing)
+            (url isa AbstractString && rev isa AbstractString) || continue
+            occursin(string("/", WORKFLOWS_ORG, "/"), url) || continue
+            push!(revs, String(name) => String(rev))
+        end
+    end
+    return revs
+end
+
+# A problem for each org package a manifest holds at a rev its pins no longer
+# name, which `Pkg.resolve` keeps without saying. The environment's own pin is
+# the one that counts where it has one, and otherwise any dependency's.
+function _stale_manifest_problems(
+        root, manifest, rel, direct, reachable, skip
+    )
+    problems = String[]
+    shown = relpath(manifest, root)
+    for (name, resolved) in _resolved_org_revs(manifest)
+        name in skip && continue
+        mine = [rev_who for (n, rev_who) in direct if n == name]
+        pins = isempty(mine) ?
+            [rev_who for (n, rev_who) in reachable if n == name] : mine
+        isempty(pins) && continue
+        # A pin with no rev follows a branch, which no rev here can name.
+        any(
+            ((r, _),) -> r == "(default branch)" || _same_rev(resolved, r),
+            pins
+        ) && continue
+        named = join((string(r, " (", w, ")") for (r, w) in pins), ", ")
+        push!(
+            problems,
+            string(
+                name, ": ", shown, " resolved ", resolved,
+                ", but the pin for ", rel, " is ", named, "; delete ", shown,
+                " and instantiate the environment again"
+            )
+        )
+    end
+    return problems
+end
+
+# The environments under `docs/environments` that have been instantiated. One
+# with no manifest holds nothing that could be out of date.
+function _doc_envs(root::AbstractString)
+    dir = joinpath(root, "docs", "environments")
+    isdir(dir) || return String[]
+    envs = ("docs/environments/" * name for name in sort!(readdir(dir)))
+    return String[
+        env for env in envs
+            if isfile(joinpath(root, env, "Project.toml")) &&
+            isfile(_workspace_manifest_path(root, env))
+    ]
+end
+
 # The names of the dependencies in a manifest whose checkout is not on this
 # machine, so their `[sources]` could not be read.
 function _unread_dependencies(manifest::AbstractString)
@@ -2258,7 +2325,9 @@ function _source_pin_report(
     )
     reachable = _dependency_pins(manifest)
     skip = Set{String}(vcat(String[get(project, "name", "")], String.(ignore)))
-    problems = String[]
+    problems = _stale_manifest_problems(
+        root, manifest, rel, direct, reachable, skip
+    )
     warnings = String[]
     for name in sort!(unique(first.(reachable)))
         name in skip && continue
@@ -2336,6 +2405,9 @@ git sources of the `EpiAware` org in the project and in each dependency of its
     environment, when dependencies pin it at different revs, since Pkg takes
     one silently. The message names the package, each rev and the dependency
     that pins it.
+  - It fails for a package the `Manifest.toml` resolved from git at a rev that
+    its pins no longer name, as `Pkg.resolve` keeps the old rev without saying.
+    The message names the manifest, the package, the resolved rev and the pins.
   - It warns for a package that is only a transitive dependency of the
     environment and that dependencies all pin at one rev, since Pkg accepts no
     `[sources]` entry for it. It also warns when the environment's own pin
@@ -2352,6 +2424,7 @@ to check, and the package itself is never reported.
   - `ignore`: package names to leave out of the check.
   - `envs`: the environments to check, as paths relative to `root` (the root
     itself is `""`). The default is every environment the kit manages.
+    `docs` brings the instantiated environments under `docs/environments`.
 
 ```julia
 EpiAwarePackageTools.test_source_pins(pkgdir(MyPackage))
@@ -2366,7 +2439,8 @@ function test_source_pins(
         )
     )
     return @testset "Source pins: $(basename(abspath(root)))" begin
-        for env in envs
+        all_envs = "docs" in envs ? (envs..., _doc_envs(root)...) : envs
+        for env in all_envs
             isfile(joinpath(root, env, "Project.toml")) || continue
             report = _source_pin_report(root, env, ignore)
             where_ = isempty(env) ? "." : env
