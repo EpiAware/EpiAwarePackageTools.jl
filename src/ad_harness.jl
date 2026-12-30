@@ -1120,6 +1120,7 @@ function test_reference_gradients(
         for s in scens
             (String(s.name) in skipped || s.res1 === nothing) && continue
             @testset "$(s.name)" begin
+                failure = nothing
                 derivatives = try
                     f = get(overrides, String(s.name), s.f)
                     Base.invokelatest(_reference_derivatives, s, f, max_dim)
@@ -1128,9 +1129,12 @@ function test_reference_gradients(
                         "Finite differences failed for a scenario",
                         scenario = s.name, exception = err
                     )
+                    # In the tested value, so the failure says why on its own.
+                    failure = "no finite-difference reference for " *
+                        "\"$(s.name)\": $(sprint(showerror, err))"
                     nothing
                 end
-                @test derivatives !== nothing
+                @test failure === nothing
                 if derivatives !== nothing
                     want, got = derivatives
                     # Single precision cannot hold `1e-4` against differences.

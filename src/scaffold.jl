@@ -1637,6 +1637,7 @@ function scaffold_inputs(
         AD_BACKEND_ENTRIES = _ad_backend_entries(ad_bs),
         AD_SCENARIO_TESTITEMS = _ad_scenario_testitems(ad_bs),
         AD_BACKEND_TAGS = join((b.tag for b in ad_bs), _AD_BACKEND_KEYS_SEP),
+        AD_ALL_BACKEND_TAGS = _ad_all_backend_tags(),
         AD_FIRST_BACKEND_TAG = _ad_first_backend_tag(ad_bs),
         CODEOWNERS_LINE = owner.codeowners_line,
         DEPENDABOT_REVIEWERS = owner.dependabot_reviewers,
@@ -3036,7 +3037,13 @@ function _ad_scenario_testitems(bs = _ad_default_backends())
     return join(blocks, "\n\n")
 end
 
-# The tag of the first selected backend, whose job runs the checks that belong
+# Every backend's tag, whether or not the package runs it, one to a line. An
+# item tagged for a backend the package has turned off is not an unclaimed one.
+function _ad_all_backend_tags()
+    return join(("    :" * b.tag * "," for b in _AD_BACKENDS), "\n")
+end
+
+# The tag of the first selected backend, whose job runs the items that belong
 # to no one backend (such as the extension load check).
 function _ad_first_backend_tag(bs)
     return isempty(bs) ? "forwarddiff" : String(first(bs).tag)
