@@ -645,8 +645,10 @@ function _holds_box(x, seen = Base.IdSet{Any}())
 end
 
 # The contexts are searched too, as a law or function may be passed as one.
+_boxed_scenario(s) = _holds_box((s.f, s.contexts))
+
 _boxed_scenarios(scenarios) =
-    [String(s.name) for s in scenarios if _holds_box((s.f, s.contexts))]
+    [String(s.name) for s in scenarios if _boxed_scenario(s)]
 
 function _check_boxed_captures(scenarios)
     boxed = _boxed_scenarios(scenarios)
@@ -1266,7 +1268,8 @@ own checks (see [`ADRegistry`](@ref)). The result is classified
 result `:pass` when the gradient is a finite vector matching `scen.res1`
 within tolerance, `:mismatch` when it is not or when the gradient changed the
 point or a constant context, and `:error` on an exception.
-A scenario that holds a boxed variable is a `:mismatch` whatever its gradient.
+A pair that is not skipped is a `:mismatch` if its scenario holds a boxed
+variable, with the result of the gradient kept in `detail`.
 
 Returns a `Vector{<:NamedTuple}` of `(scenario, backend, status, detail)`
 so a caller can assert on results directly; the padded PASS/MISMATCH/
@@ -1348,8 +1351,9 @@ function run_selected(
                 (:error, "ERROR: " * first(msg, 90))
             end
             # Over the gradient's own result, as a box can be its cause.
-            if _holds_box((s.f, s.contexts))
-                status, detail = :mismatch, "MISMATCH (boxed variable)"
+            if _boxed_scenario(s)
+                status, detail = :mismatch,
+                    "MISMATCH (boxed variable); was " * detail
             end
             push!(
                 results,

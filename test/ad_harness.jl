@@ -1012,7 +1012,7 @@ end
     )
     result = only(run_selected(reg; verbose = false))
     @test result.status == :mismatch
-    @test result.detail == "MISMATCH (boxed variable)"
+    @test result.detail == "MISMATCH (boxed variable); was PASS"
 end
 
 @testitem "AD harness flags a gradient that changes a constant input" begin
