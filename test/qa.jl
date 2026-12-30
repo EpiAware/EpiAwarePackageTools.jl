@@ -2830,7 +2830,9 @@ end
         root = joinpath(tmp, "Wombat")
         mkpath(joinpath(root, "src"))
         write(joinpath(root, "src", "Wombat.jl"), "module Wombat\nend\n")
-        url = "file://" * replace(repo, '\\' => '/')
+        # A Windows path starts with a drive, so its URL needs a third slash.
+        url = "file://" * (Sys.iswindows() ? "/" : "") *
+            replace(repo, '\\' => '/')
         pin(rev) = write(
             joinpath(root, "Project.toml"),
             "name = \"Wombat\"\nuuid = \"$(uuid(2))\"\nversion = \"0.1.0\"\n" *
