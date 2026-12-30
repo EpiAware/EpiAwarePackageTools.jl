@@ -143,6 +143,7 @@ replay_points() = Dict("my scenario" => [[0.2], [1.8]])
 ## Checking that package extensions load
 
 The managed `test/ad/setup.jl` carries an "AD extensions load" test item, which runs once, in the first backend's job.
+Any other item with no backend tag runs there too.
 It checks that each package extension whose trigger packages are all in the `test/ad` environment loads.
 Julia only logs a warning when an extension fails to load, and the package then falls back to its generic path, which the gradient tests can pass.
 A failure names the extension and the error from loading it.

@@ -9468,6 +9468,47 @@ end
     end
 end
 
+@testitem "AD items with no backend tag run in the first backend's job" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true)
+        entry = read(joinpath(dir, "test", "ad", "runtests.jl"), String)
+        rules = match(r"backend_tags = .*?\nwanted[^\n]*"s, entry).match
+
+        # Which of the items a job given `args` runs.
+        function ran(args)
+            job = Module()
+            Core.eval(job, :(selected = $(Symbol.(args))))
+            include_string(job, rules)
+            wanted = Base.invokelatest(getglobal, job, :wanted)
+            items = (
+                plain = [:ad],
+                extensions = [:ad, :ad_extensions],
+                mistagged = [:ad, :reversediff_tape],
+                reverse = [:ad, :reversediff],
+                enzyme = [:ad, :enzyme, :enzyme_reverse],
+            )
+            return [
+                k for (k, tags) in pairs(items)
+                    if Base.invokelatest(wanted, (; tags))
+            ]
+        end
+
+        @test ran(["forwarddiff"]) == [:plain, :extensions, :mistagged]
+        @test ran(["reversediff"]) == [:reverse]
+        @test ran(["enzyme_reverse"]) == [:enzyme]
+        @test length(ran(String[])) == 5
+    end
+end
+
 @testitem "a scaffolded package has no unfilled template placeholder" begin
     using Test
     using EpiAwarePackageTools
