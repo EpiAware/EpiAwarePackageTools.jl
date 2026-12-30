@@ -2752,7 +2752,47 @@ end
     @test length(_sentences(two)) == 2
 end
 
-@testitem "a manifest holding an old rev fails until it is deleted" begin
+@testitem "a manifest holding a rev its pins no longer name fails" begin
+    using Test
+    using EpiAwarePackageTools: _source_pin_report
+
+    uuid(n) = "00000000-0000-0000-0000-00000000000$n"
+    url = "https://github.com/EpiAware/Shared.jl"
+    pin(rev) = "[sources]\nShared = {url = \"$url\", rev = \"$rev\"}\n"
+    entry(rev) = "[[deps.Shared]]\nuuid = \"$(uuid(1))\"\n" *
+        "repo-url = \"$url\"\nrepo-rev = \"$rev\"\n"
+    old, new = "aaaaaaaaaa", "bbbbbbbbbb"
+
+    mktempdir() do root
+        write(
+            joinpath(root, "Project.toml"),
+            "name = \"Wombat\"\nuuid = \"$(uuid(2))\"\n" * pin(new)
+        )
+        env = "docs/environments/tutorial"
+        mkpath(joinpath(root, env))
+        write(
+            joinpath(root, env, "Project.toml"),
+            "[deps]\nWombat = \"$(uuid(2))\"\n"
+        )
+        # Written by hand, so this needs no Pkg support for `[sources]`.
+        manifest(rev) = write(
+            joinpath(root, env, "Manifest.toml"),
+            "[deps]\n\n" * entry(rev) * "\n[[deps.Wombat]]\n" *
+                "uuid = \"$(uuid(2))\"\npath = \"../../..\"\n"
+        )
+        problems() = _source_pin_report(root, env, String[]).problems
+
+        manifest(new)
+        @test isempty(problems())
+        manifest(old)
+        problem = only(problems())
+        for part in ("Shared", "$env/Manifest.toml", old, new)
+            @test occursin(part, problem)
+        end
+    end
+end
+
+@testitem "doing what the stale manifest message says clears it" begin
     using Test
     using EpiAwarePackageTools
     using EpiAwarePackageTools: _source_pin_report
@@ -2767,7 +2807,9 @@ end
         return run(`$julia -e "using Pkg; Pkg.instantiate()"`)
     end
 
-    mktempdir() do tmp
+    # Pkg reads `[sources]` from Julia 1.11, so before that there is no
+    # instantiate to follow.
+    VERSION >= v"1.11" && mktempdir() do tmp
         # A git repo whose URL sits under the org, with two commits.
         repo = joinpath(tmp, "EpiAware", "Shared.jl")
         mkpath(joinpath(repo, "src"))
