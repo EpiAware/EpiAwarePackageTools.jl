@@ -3174,6 +3174,21 @@
                     @test !occursin("{{AD_", yaml)
                 end
                 mktempdir() do dir
+                    _fake_pkg(dir; name = "AdFloorBranch")
+                    scaffold(dir; integration_branch = "next/release")
+                    head = "github.head_ref == 'next/release'"
+                    @test occursin(head, read(_dest(dir, floor), String))
+                    # A sync with nothing passed keeps the branch.
+                    update(dir)
+                    @test occursin(head, read(_dest(dir, floor), String))
+                    update(dir; integration_branch = "dev")
+                    yaml = read(_dest(dir, floor), String)
+                    @test occursin("github.head_ref == 'dev'", yaml)
+                    @test_throws ErrorException update(
+                        dir; integration_branch = "it's"
+                    )
+                end
+                mktempdir() do dir
                     _fake_pkg(dir; name = "NoEnzyme")
                     scaffold(dir; ad_backends = ["forwarddiff"])
                     @test !isfile(_dest(dir, floor))

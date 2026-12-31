@@ -3,9 +3,10 @@ name: AD (oldest Julia)
 
 # Enzyme reverse on the oldest Julia `[compat] julia` allows, where it can fail
 # while the AD jobs on the current release pass. It runs weekly, by hand, and
-# when a release pull request from `dev` into `main` is opened, reopened or
-# marked ready. That pull request stays open between releases, so later pushes
-# to it do not start the job; run it by hand on `dev` to check them.
+# when a release pull request into `main` from the integration branch,
+# `{{INTEGRATION_BRANCH}}`, is opened, reopened or marked ready.
+# That pull request stays open between releases, so later pushes to it do not
+# start the job; run it by hand on that branch to check them.
 
 on:
   schedule:
@@ -26,7 +27,7 @@ concurrency:
 
 jobs:
   ad:
-    if: github.event_name != 'pull_request' || github.head_ref == 'dev'
+    if: github.event_name != 'pull_request' || github.head_ref == '{{INTEGRATION_BRANCH}}'
     uses: EpiAware/.github/.github/workflows/ad.yml@221c2a744d46cf23f81ca3e93f96e3e7a06cb49c
     with:
       backends: '{{AD_FLOOR_BACKENDS_JSON}}'
