@@ -497,6 +497,13 @@
                     _dest(dir, "docs/src/.vitepress/theme/index.ts"), String
                 )
                 @test occursin("StarUs", theme)
+                # Without these, displayed maths is not centred and a citation
+                # has no hover preview.
+                @test occursin("import 'virtual:mathjax-styles.css'", theme)
+                for marker in ("IMPORTS", "REGISTRATIONS")
+                    line = "// __DV_PLUGIN_COMPONENT_$(marker)__"
+                    @test occursin(line, theme)
+                end
                 @test occursin(
                     "d3-format",
                     read(_dest(dir, "docs/package.json"), String)
