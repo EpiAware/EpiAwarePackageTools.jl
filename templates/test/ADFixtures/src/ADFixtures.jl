@@ -45,7 +45,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # Placeholder: a plain differentiable function so the harness runs out of
     # the box. Swap for a real log density, e.g.
     #   f = (θ, obs) -> sum(x -> logpdf(SomeDist(θ...), x), obs)
-    θ = [1.0, 2.0]
+    θ = collect(1.0:20.0)
     f = θ -> sum(abs2, θ)
     push!(
         out,
