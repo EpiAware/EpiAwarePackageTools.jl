@@ -657,6 +657,10 @@ function _check_boxed_captures(scenarios)
             "boxed variable. Do not reassign a captured variable.",
         scenarios = boxed
     )
+    @info(
+        "Scenarios checked for boxed captures",
+        checked = length(scenarios), boxed = length(boxed)
+    )
     @test isempty(boxed)
     return nothing
 end
@@ -1106,6 +1110,8 @@ A scenario that holds part of its computation out of differentiation names the
 function to difference instead in `reference_function_overrides()`.
 [`test_working_backend`](@ref) runs this on the ForwardDiff entry; pass
 `check_reference = false` there to turn it off.
+
+It logs how many scenarios it compared, and names those it did not compare.
 """
 function test_reference_gradients(
         reg; max_dim::Integer = 20, rtol = 1.0e-4, atol = 1.0e-6,
@@ -1116,9 +1122,21 @@ function test_reference_gradients(
     scens = _scenarios(
         reg; with_reference = true, scenario_kwargs = scenario_kwargs
     )
+    unchecked = [String(s.name) for s in scens if s.res1 === nothing]
+    compared = [
+        s for s in scens
+            if !(String(s.name) in skipped || s.res1 === nothing)
+    ]
+    # Passes fold into the item's total, so say what was and was not compared.
+    @info(
+        "Reference gradients compared with finite differences",
+        compared = length(compared),
+        in_reference_skip_scenarios =
+            sort!([String(s.name) for s in scens if String(s.name) in skipped]),
+        without_a_reference = unchecked
+    )
     return @testset "ForwardDiff reference against finite differences" begin
-        for s in scens
-            (String(s.name) in skipped || s.res1 === nothing) && continue
+        for s in compared
             @testset "$(s.name)" begin
                 failure = nothing
                 derivatives = try
