@@ -382,12 +382,24 @@ function _gradient_tolerance(reg, name, rtol, atol)
     )
 end
 
+# The gradient at `scen.x` from a preparation at `scen.prep_args`, as
+# `DifferentiationInterfaceTest` takes it.
+function _prepared_gradient(DI, scen, backend)
+    prep_x, prep_contexts = _prep_args(scen)
+    prep = DI.prepare_gradient(scen.f, backend, prep_x, prep_contexts...)
+    return DI.gradient(scen.f, prep, backend, scen.x, scen.contexts...)
+end
+
 @doc raw"""
     check_broken(scenarios_list, backend; rtol = 1e-6, atol = 1e-6,
-        strict = false, label = "")
+        strict = false, label = "", reg = nothing)
 
-Run each scenario through plain `DifferentiationInterface.gradient` and record
-whether it matches its reference.
+Run each scenario as the correctness tests do and record whether it matches
+its reference.
+The gradient is prepared at `prep_args` (by default `zero(x)`) and taken at
+`x`.
+With the registry as `reg`, a compiled ReverseDiff tape must also pass the
+replay check away from `x`.
 
 A scenario passes (`@test true`) when the gradient is a finite vector matching
 `scen.res1` within tolerance, and is marked `@test_broken` otherwise. This lets
@@ -401,7 +413,7 @@ what [`test_working_backend`](@ref) uses for its broken entries.
 function check_broken(
         scenarios_list, backend;
         rtol = DEFAULT_GRADIENT_RTOL, atol = DEFAULT_GRADIENT_ATOL,
-        strict::Bool = false, label::AbstractString = ""
+        strict::Bool = false, label::AbstractString = "", reg = nothing
     )
     DI = _require_pkg(
         "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63",
@@ -409,14 +421,15 @@ function check_broken(
     )
     for scen in scenarios_list
         ok = try
-            g = Base.invokelatest(
-                DI.gradient, scen.f, backend, scen.x, scen.contexts...
-            )
+            g = Base.invokelatest(_prepared_gradient, DI, scen, backend)
             ref = scen.res1
             g isa AbstractVector && all(isfinite, g) && ref !== nothing &&
                 isapprox(g, ref; rtol = rtol, atol = atol)
         catch
             false
+        end
+        if ok && reg !== nothing
+            ok = isempty(_replay_failures(reg, [scen], backend, atol))
         end
         if strict && ok
             @error(
@@ -838,7 +851,7 @@ function test_working_backend(
     _check_inputs_intact(name, backend, ok)
     check_broken(
         broken_scens, backend; rtol = rtol, atol = atol, strict = true,
-        label = name
+        label = name, reg
     )
     key = (hash(reg), String(name))
     if first_shard && !(key in _REPORTED_AD)
@@ -1258,7 +1271,7 @@ function test_partial_backend(
         reg; with_reference = true, scenario_kwargs = scenario_kwargs
     )
     _check_boxed_captures(scens)
-    check_broken(scens, backend; rtol = rtol, atol = atol)
+    check_broken(scens, backend; rtol = rtol, atol = atol, reg)
     return nothing
 end
 
