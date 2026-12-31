@@ -1386,6 +1386,9 @@ into a template:
     measures each backend in its own process. A package-owned
     `with:` block hand-added to `document.yaml` survives a resync (see
     `_preserve_caller_with_inputs`).
+  - `integration_branch` — the branch whose pull requests into `main` also
+    run `ad-floor.yaml`. Default `nothing`, which keeps the branch already in
+    that workflow, or `"dev"`. A package without the workflow ignores it.
   - `ad_timeout` — an optional per-backend job timeout in minutes for the
     managed `ad.yaml` caller. Default `nothing`, which passes no
     `timeout_minutes` so the reusable's own cap applies. Set it when a
@@ -1519,6 +1522,7 @@ function scaffold_inputs(
         zenodo_badge::Union{Nothing, AbstractString} = nothing,
         docs_timeout::Union{Nothing, Integer} = nothing,
         ad_timeout::Union{Nothing, Integer} = nothing,
+        integration_branch::Union{Nothing, AbstractString} = nothing,
         downgrade_timeout::Union{Nothing, Integer} = nothing,
         test_timeout::Union{Nothing, Integer} = nothing,
         test_os::Union{
@@ -1613,6 +1617,9 @@ function scaffold_inputs(
             committed = _docs_timeout_committed(target_dir)
         ),
         AD_TIMEOUT_LINE = _ad_timeout_line(ad_timeout),
+        INTEGRATION_BRANCH = _integration_branch(
+            target_dir, integration_branch
+        ),
         DOWNGRADE_TIMEOUT_LINE = _downgrade_timeout_line(downgrade_timeout),
         TEST_TIMEOUT_LINE = _test_timeout_line(test_timeout),
         TEST_FOLDER_JOBS = _test_folder_jobs(folders),
@@ -6267,6 +6274,21 @@ end
 # The managed workflow that runs one backend on the oldest supported Julia.
 const _AD_FLOOR_DEST = ".github/workflows/ad-floor.yaml"
 const _AD_FLOOR_BACKEND = "enzyme_reverse"
+
+# `branch`, else the one the committed `ad-floor.yaml` names, else `dev`.
+function _integration_branch(target_dir::AbstractString, branch)
+    if branch === nothing
+        path = _dest_path(target_dir, _AD_FLOOR_DEST)
+        isfile(path) || return "dev"
+        found = match(r"github\.head_ref == '([^']*)'", read(path, String))
+        branch = found === nothing ? "dev" : found[1]
+    end
+    occursin(r"^[\w./-]+$", branch) || error(
+        "integration_branch must be a branch name of letters, digits, " *
+            "`.`, `_`, `-` or `/`, got " * repr(branch)
+    )
+    return String(branch)
+end
 
 # Whether a template is emitted for the requested `ad` value: `:always` always,
 # `:ad_only` when `ad = true`, `:noad_only` when `ad = false`.
