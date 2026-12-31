@@ -31,18 +31,24 @@ function _run_isolated_env(env::AbstractString, runner::AbstractString)
     return result.exitcode == 0
 end
 
-# Instantiate `env`, returning `nothing` on success or the resolver failure
-# message (for example a dependency that does not yet support this Julia).
-# Any other error rethrows. The active
+# Resolve and, unless `instantiate = false`, instantiate `env`, returning
+# `nothing` on success or the resolver failure message (for example a dependency
+# that does not yet support this Julia). Any other error rethrows. The active
 # project is always restored.
-function _instantiate_isolated_env(env::AbstractString)
+function _instantiate_isolated_env(
+        env::AbstractString; instantiate::Bool = true
+    )
     Pkg = _require_pkg("44cfe95a-1eb2-52ea-b672-e2afdf69b78f", "Pkg")
     current = Base.active_project()
     return try
         # See `test_aqua` for why this goes through `invokelatest`; masks
         # locally if Pkg was already loaded, but reproduces on a clean CI run.
         Base.invokelatest(Pkg.activate, env)
-        Base.invokelatest(Pkg.instantiate)
+        # Resolve first: an environment that sources the package by path
+        # records the package's dependencies in its manifest, and `instantiate`
+        # alone keeps a manifest from before the package gained a dependency.
+        Base.invokelatest(Pkg.resolve)
+        instantiate && Base.invokelatest(Pkg.instantiate)
         nothing
     catch e
         # Only an unsatisfiable resolve (a dependency not yet supporting this
@@ -507,6 +513,40 @@ end
 # test output.
 _readme_label(file::AbstractString) = basename(dirname(abspath(file)))
 
+# The text between the badges (or the title, without a badge block) and the
+# first section, as one line. Code, comments, quotes, tables, images and HTML
+# are not part of the opening.
+function _readme_lead(body::AbstractString)
+    start = findfirst(BADGES_END, body)
+    rest = start === nothing ? body :
+        SubString(body, nextind(body, last(start)))
+    kept = String[]
+    in_fence = in_comment = false
+    for line in split(rest, '\n')
+        s = strip(line)
+        startswith(s, "```") && (in_fence = !in_fence; continue)
+        startswith(s, "<!--") && (in_comment = true)
+        if in_comment
+            occursin("-->", s) && (in_comment = false)
+            continue
+        end
+        in_fence && continue
+        startswith(s, r"##+\s") && break
+        (isempty(s) || startswith(s, r"#|<|\||>|!|\[!")) && continue
+        push!(kept, String(s))
+    end
+    return join(kept, " ")
+end
+
+# Whether `lead` reads "Name is a ...", for the package the title names.
+function _opens_with_is_a(body::AbstractString, lead::AbstractString)
+    title = match(r"(?m)^#[ \t]+([A-Za-z0-9_]+)", body)
+    title === nothing && return false
+    name = _regex_escape(something(title.captures[1]))
+    pattern = "^[`*_]*" * name * "(\\.jl)?[`*_]*\\s+is\\s+an?\\b"
+    return occursin(Regex(pattern), lead)
+end
+
 # Extract the ordered `##`-level (or deeper) Markdown heading texts from a
 # README body, ignoring the H1 title and fenced code blocks (so a `#` inside a
 # ```code``` block is not mistaken for a heading).
@@ -570,6 +610,10 @@ The H1 title and the managed badge block are checked here too: the README must
 open with a single `#` title and contain the badge markers the scaffolder
 manages (see [`scaffold`](@ref)).
 
+The opening, the text between the badges and the first section, fails when it
+runs to more than one sentence or reads "PackageName is a ...". A heading that
+asks "Why PackageName.jl?" fails too; write it without the `.jl`.
+
 The README standards this check exists to hold a package to, and the ones no
 check covers, are listed in [Package standards](@ref standards).
 
@@ -607,6 +651,28 @@ function test_readme_sections(
         @test occursin(BADGES_END, body)
 
         headings = _readme_headings(body)
+        @testset "opening" begin
+            lead = _readme_lead(body)
+            sentences = length(_sentences(_scrub_markup(lead)))
+            sentences > 1 && @error(
+                "The README opening is one sentence, straight before \"Why\"",
+                file, sentences, lead
+            )
+            @test sentences <= 1
+            is_a = _opens_with_is_a(body, lead)
+            is_a && @error(
+                "The README opening starts with a verb and says what a " *
+                    "reader can do, not what the package is", file, lead
+            )
+            @test !is_a
+        end
+        @testset "why heading" begin
+            suffixed = filter(h -> occursin(r"^Why\s.*\.jl\b"i, h), headings)
+            isempty(suffixed) || @error(
+                "Write the heading without `.jl`", file, headings = suffixed
+            )
+            @test isempty(suffixed)
+        end
         for group in required
             @testset "$(_section_label(group))" begin
                 @test _has_section(headings, group)
@@ -889,9 +955,11 @@ function _seed_readme_placeholders()
         "EpiAware/" * _README_SENTINEL * ".jl",
         _README_SENTINEL, nothing
     )
+    placeholders = [m.match for m in eachmatch(r"_[^_\n]+_", body)]
+    push!(placeholders, _readme_opening(_README_SENTINEL))
     patterns = Regex[]
-    for m in eachmatch(r"_[^_\n]+_", body)
-        parts = split(m.match, _README_SENTINEL)
+    for placeholder in placeholders
+        parts = split(placeholder, _README_SENTINEL)
         push!(patterns, Regex(join(map(_regex_escape, parts), ".+")))
     end
     return unique(patterns)
@@ -904,13 +972,15 @@ Assert the README at `path` carries no unfilled scaffold placeholder text.
 
 `path` is a README file or the directory containing a `README.md`. A freshly
 scaffolded README is a skeleton with the package-specific wording left as
-italic placeholders (`_One-line description of MyPkg._` and friends); shipping
+placeholders: an opening sentence and italic spans such as
+`_List the package's key features here._`. Shipping
 one unfilled publishes the template rather than the package, which is what
 this check catches.
 
 The patterns are derived from the seeded skeleton itself rather than listed
-here, so adding a placeholder to the scaffold extends the check with it. A
-placeholder must therefore be written as an italic `_..._` span to be tracked.
+here, so adding a placeholder to the scaffold extends the check with it. Apart
+from the opening sentence, a placeholder must be written as an italic `_..._`
+span to be tracked.
 
 # Keyword Arguments
   - `patterns`: the placeholder regexes to search for; default the ones
@@ -960,6 +1030,10 @@ stem instead, where the general one either overreaches (`novel` must not match
 `novelist`) or falls short (`synergy` has to reach `synergies` and
 `synergistic`, `current approaches` the singular `current approach`).
 
+`describe what this extension adds` is the placeholder that older kit versions
+seeded into each extension page, so a page that still has it fails the docs
+prose check.
+
 `framework` and `harness` are the two context-sensitive entries: both are
 legitimate when they name a specific thing (a test harness, a named framework)
 and padding when they stand in for one. A package that uses either as a domain
@@ -967,7 +1041,8 @@ term drops it from its own `banned` list rather than dropping the check.
 """
 const BANNED_README_WORDS = [
     "comprehensive", "cornerstone", "crucial",
-    "current approaches", "effortless", "facilitate", "foster", "framework",
+    "current approaches", "describe what this extension adds", "effortless",
+    "facilitate", "foster", "framework",
     "full walkthrough", "harness", "in one place", "in various fields",
     "landscape", "leverage", "multifaceted", "novel", "nuanced", "overarching",
     "pivotal", "plays a role", "practitioner", "ready to", "robust",
@@ -1198,7 +1273,7 @@ A line holding more than one sentence also fails: write one sentence per line.
 
 # Keyword Arguments
   - `banned`: the words and phrases to reject; default
-    [`BANNED_README_WORDS`](@ref). Each is matched case-insensitively at a word
+    `BANNED_README_WORDS`. Each is matched case-insensitively at a word
     boundary with any suffix allowed.
   - `max_sentence_words`: the longest sentence accepted, in words.
 
@@ -1310,6 +1385,55 @@ function _docs_prose_files(root::AbstractString, dirs, ignore::AbstractVector)
 end
 
 @doc raw"""
+    test_docs_logo(root)
+
+Assert the package at `root` ships a logo of its own at
+`docs/src/assets/logo.svg`, with `favicon.svg` and `favicon.ico` beside it.
+
+The docs navbar, the home page and the README title all read that file, so a
+package without it builds a site with a broken logo. `update` seeds a
+placeholder, so a missing file means it was deleted or never synced. The
+placeholder fails too, by its `logo placeholder` title, in a new package as in
+an old one.
+A package may add `docs/src/assets/logo-dark.svg` for dark backgrounds, which
+the docs
+and the README title then pick up.
+
+```julia
+test_docs_logo(pkgdir(MyPackage))
+```
+"""
+function test_docs_logo(root::AbstractString)
+    return @testset "Docs logo: $(basename(abspath(root)))" begin
+        logo = joinpath(root, "docs", "src", "assets", "logo.svg")
+        found = isfile(logo)
+        found || @error(
+            "docs/src/assets/logo.svg is missing; run `update` to seed " *
+                "a placeholder or add the package logo",
+            root = abspath(root)
+        )
+        @test found
+        if found
+            seeded = occursin("logo placeholder</title>", read(logo, String))
+            seeded && @error(
+                "docs/src/assets/logo.svg is still the scaffold's " *
+                    "placeholder; replace the file with the package's logo",
+                root = abspath(root)
+            )
+            @test !seeded
+        end
+        for name in ("favicon.svg", "favicon.ico")
+            present = isfile(joinpath(root, "docs", "src", "assets", name))
+            present || @error(
+                "docs/src/assets/$name is missing; add the package's favicon",
+                root = abspath(root)
+            )
+            @test present
+        end
+    end
+end
+
+@doc raw"""
     test_docs_prose(root; dirs = ("docs/src",), banned = BANNED_README_WORDS,
         max_sentence_words = 40, ignore = String[])
 
@@ -1324,7 +1448,7 @@ files, such as the generated index and release notes, are skipped.
 # Keyword Arguments
   - `dirs`: directories under `root` to scan.
   - `banned`: the words and phrases to reject; default
-    [`BANNED_README_WORDS`](@ref).
+    `BANNED_README_WORDS`.
   - `max_sentence_words`: the longest sentence accepted, in words.
   - `ignore`: file paths, relative to `root`, to skip.
 
@@ -1610,6 +1734,27 @@ function _jet_skip_reason(;
     return nothing
 end
 
+# Whether JET has no version that resolves on this Julia under the bound `env`
+# gives it. It is resolved on its own, since the wording of a resolver error
+# differs between Julia versions. If JET does resolve alone, the failure in
+# `env`, such as a missing source pin, is the package's to fix.
+function _jet_unsupported(env::AbstractString)
+    project = Pkg.TOML.parsefile(joinpath(env, "Project.toml"))
+    alone = Dict{String, Any}()
+    for table in ("deps", "compat")
+        entries = get(project, table, Dict{String, Any}())
+        haskey(entries, "JET") &&
+            (alone[table] = Dict("JET" => entries["JET"]))
+    end
+    haskey(alone, "deps") || return false
+    return mktempdir() do dir
+        open(joinpath(dir, "Project.toml"), "w") do io
+            Pkg.TOML.print(io, alone)
+        end
+        return _instantiate_isolated_env(dir; instantiate = false) !== nothing
+    end
+end
+
 @doc raw"""
     test_jet(mod; target_modules = (mod,), env = nothing,
         skip_experimental = true, report_filter = nothing)
@@ -1636,9 +1781,10 @@ the whole check. For a DynamicPPL `@model` package, pass
 By default JET is skipped on pre-release Julia (`VERSION.prerelease` is not
 empty) and when `JULIA_CI_EXPERIMENTAL=true`, where JET often lags the
 compiler. There is no fixed version bound, so JET runs on whichever stable
-Julia is current. In `env` mode, if the isolated environment cannot be
-instantiated on this Julia (for example JET does not yet support a new
-release), the test is skipped with the reason rather than failing.
+Julia is current. In `env` mode, the test is skipped with the reason if JET has
+no version that resolves in the isolated environment, as on a new release it
+does not support yet. Any other resolve failure, such as a dependency with no
+`[sources]` pin, is an error.
 """
 function test_jet(
         mod::Module; target_modules = (mod,),
@@ -1682,10 +1828,12 @@ function test_jet(
             err = _instantiate_isolated_env(env)
             if err === nothing
                 @test _run_isolated_env(env, runner)
-            else
-                @warn "JET env could not be instantiated" env err
+            elseif _jet_unsupported(env)
+                @warn "JET has no version for this Julia" env err
                 @test_skip "JET env cannot be instantiated on Julia " *
                     "$VERSION: $err"
+            else
+                error("JET env $env cannot be resolved:\n$err")
             end
         end
     end
@@ -2058,6 +2206,73 @@ function _dependency_pins(manifest::AbstractString)
     return pins
 end
 
+# `name => rev` for each entry a manifest resolved from a git repo of the org.
+function _resolved_org_revs(manifest::AbstractString)
+    revs = Pair{String, String}[]
+    parsed = Pkg.TOML.tryparse(read(manifest, String))
+    parsed isa AbstractDict || return revs
+    deps = get(parsed, "deps", parsed)
+    deps isa AbstractDict || return revs
+    for name in sort!(collect(keys(deps)))
+        entries = deps[name]
+        entries isa AbstractVector || continue
+        for entry in entries
+            entry isa AbstractDict || continue
+            url = get(entry, "repo-url", nothing)
+            rev = get(entry, "repo-rev", nothing)
+            (url isa AbstractString && rev isa AbstractString) || continue
+            occursin(string("/", WORKFLOWS_ORG, "/"), url) || continue
+            push!(revs, String(name) => String(rev))
+        end
+    end
+    return revs
+end
+
+# A problem for each org package a manifest holds at a rev its pins no longer
+# name, which `Pkg.resolve` keeps without saying. The environment's own pin is
+# the one that counts where it has one, and otherwise any dependency's.
+function _stale_manifest_problems(
+        root, manifest, rel, direct, reachable, skip
+    )
+    problems = String[]
+    shown = replace(relpath(manifest, root), '\\' => '/')
+    for (name, resolved) in _resolved_org_revs(manifest)
+        name in skip && continue
+        mine = [rev_who for (n, rev_who) in direct if n == name]
+        pins = isempty(mine) ?
+            [rev_who for (n, rev_who) in reachable if n == name] : mine
+        isempty(pins) && continue
+        # A pin with no rev follows a branch, which no rev here can name.
+        any(
+            ((r, _),) -> r == "(default branch)" || _same_rev(resolved, r),
+            pins
+        ) && continue
+        named = join((string(r, " (", w, ")") for (r, w) in pins), ", ")
+        push!(
+            problems,
+            string(
+                name, ": ", shown, " resolved ", resolved,
+                ", but the pin for ", rel, " is ", named, "; delete ", shown,
+                " and instantiate the environment again"
+            )
+        )
+    end
+    return problems
+end
+
+# The environments under `docs/environments` that have been instantiated. One
+# with no manifest holds nothing that could be out of date.
+function _doc_envs(root::AbstractString)
+    dir = joinpath(root, "docs", "environments")
+    isdir(dir) || return String[]
+    envs = ("docs/environments/" * name for name in sort!(readdir(dir)))
+    return String[
+        env for env in envs
+            if isfile(joinpath(root, env, "Project.toml")) &&
+            isfile(_workspace_manifest_path(root, env))
+    ]
+end
+
 # The names of the dependencies in a manifest whose checkout is not on this
 # machine, so their `[sources]` could not be read.
 function _unread_dependencies(manifest::AbstractString)
@@ -2110,7 +2325,9 @@ function _source_pin_report(
     )
     reachable = _dependency_pins(manifest)
     skip = Set{String}(vcat(String[get(project, "name", "")], String.(ignore)))
-    problems = String[]
+    problems = _stale_manifest_problems(
+        root, manifest, rel, direct, reachable, skip
+    )
     warnings = String[]
     for name in sort!(unique(first.(reachable)))
         name in skip && continue
@@ -2176,7 +2393,8 @@ Pkg reads `[sources]` from the dependencies of an environment, but a pin in the
 environment itself wins. A package that only a dependency pins therefore takes
 that dependency's rev, and with two such dependencies one of them wins
 silently. For the root, `test`, `test/ad`, `test/jet`, `docs`, `benchmark` and
-`test/ADFixtures` environments that have a `Project.toml`, the check reads the
+`test/ADFixtures` environments that have a `Project.toml`, and each folder the
+package names in `test_folders`, the check reads the
 git sources of the `EpiAware` org in the project and in each dependency of its
 `Manifest.toml`.
 
@@ -2187,6 +2405,9 @@ git sources of the `EpiAware` org in the project and in each dependency of its
     environment, when dependencies pin it at different revs, since Pkg takes
     one silently. The message names the package, each rev and the dependency
     that pins it.
+  - It fails for a package the `Manifest.toml` resolved from git at a rev that
+    its pins no longer name, as `Pkg.resolve` keeps the old rev without saying.
+    The message names the manifest, the package, the resolved rev and the pins.
   - It warns for a package that is only a transitive dependency of the
     environment and that dependencies all pin at one rev, since Pkg accepts no
     `[sources]` entry for it. It also warns when the environment's own pin
@@ -2194,13 +2415,16 @@ git sources of the `EpiAware` org in the project and in each dependency of its
 
 An environment with no `Manifest.toml`, and a dependency whose checkout is not
 on the machine, cannot be read. Each is logged with its environment and the
-reason, and does not fail. Run the check after the environments are
-instantiated. The package itself is never reported.
+reason, and counts as `Broken` in the test summary rather than as a pass, so a
+passing check is one that read the pins. It does not fail. Run the check after
+the environments are instantiated. A folder with no `Project.toml` has nothing
+to check, and the package itself is never reported.
 
 # Keyword Arguments
   - `ignore`: package names to leave out of the check.
   - `envs`: the environments to check, as paths relative to `root` (the root
     itself is `""`). The default is every environment the kit manages.
+    `docs` brings the instantiated environments under `docs/environments`.
 
 ```julia
 EpiAwarePackageTools.test_source_pins(pkgdir(MyPackage))
@@ -2210,10 +2434,14 @@ EpiAwarePackageTools.test_source_pins(pkgdir(MyPackage); envs = ("docs",))
 """
 function test_source_pins(
         root::AbstractString; ignore::AbstractVector = String[],
-        envs = _PIN_ENVS
+        envs = (
+            _PIN_ENVS..., ("test/$f" for f in _detect_test_folders(root))...,
+        )
     )
     return @testset "Source pins: $(basename(abspath(root)))" begin
-        for env in envs
+        all_envs = "docs" in envs ? (envs..., _doc_envs(root)...) : envs
+        for env in all_envs
+            isfile(joinpath(root, env, "Project.toml")) || continue
             report = _source_pin_report(root, env, ignore)
             where_ = isempty(env) ? "." : env
             for warning in report.warnings
@@ -2222,14 +2450,20 @@ function test_source_pins(
                     env = where_, warning
                 )
             end
-            report.skipped === nothing || @info(
-                "Source pins not fully checked", env = where_,
-                reason = report.skipped
-            )
             for problem in report.problems
                 @error "Source pin" env = where_ problem
             end
-            @test isempty(report.problems)
+            if report.skipped === nothing
+                @test isempty(report.problems)
+            else
+                @info(
+                    "Source pins not checked", env = where_,
+                    reason = report.skipped
+                )
+                # What could be read still fails; a clean part is no pass.
+                isempty(report.problems) || @test isempty(report.problems)
+                @test_skip :source_pins_read
+            end
         end
     end
 end

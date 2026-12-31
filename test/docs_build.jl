@@ -79,6 +79,58 @@
         @test occursin("| 1 | 2 |", out)
     end
 
+    @testset "build_index: pasted output after a run block is dropped" begin
+        mktempdir() do dir
+            readme = joinpath(dir, "README.md")
+            dest = joinpath(dir, "index.md")
+            write(
+                readme, """
+                ```julia
+                1 + 1
+                ```
+
+                ```
+                pasted untagged
+                ```
+
+                ```julia
+                2 + 2
+                ```
+                ```text
+                pasted text
+                ```
+
+                ```julia
+                using Pkg
+                Pkg.add("Example")
+                ```
+
+                ```
+                kept after code that did not run
+                ```
+
+                The layout:
+
+                ```
+                kept listing
+                ```
+                """
+            )
+            DB.build_index(; readme = readme, dest = dest, repo = "Org/Pkg.jl")
+            page = read(dest, String)
+            @test !occursin("pasted", page)
+            @test occursin("kept after code that did not run", page)
+            @test occursin("kept listing", page)
+            @test count("```@example readme", page) == 2
+
+            DB.build_index(;
+                readme = readme, dest = dest, repo = "Org/Pkg.jl",
+                execute = false
+            )
+            @test occursin("pasted untagged", read(dest, String))
+        end
+    end
+
     @testset "build_index: named-section stripping" begin
         dir = mktempdir()
         readme = joinpath(dir, "README.md")
@@ -413,6 +465,26 @@
         # Fenced code survives verbatim, comment syntax and all.
         @test occursin("# not a heading", out)
         @test occursin("<!-- not a comment -->", out)
+    end
+
+    @testset "build_release_notes: an @ref in release text is not a link" begin
+        dir = mktempdir()
+        header = joinpath(dir, "header.jl")
+        write(header, _plain_header)
+        dest = joinpath(dir, "release-notes.md")
+        body = "- Fix [](@ref) links (#1)\n- [`f`](@ref Pkg.f) too\n" *
+            "- quoted `[](@ref)` stays\n\n```\n[](@ref)\n```\n"
+        DB.build_release_notes(;
+            repo = "Org/Pkg.jl", header_file = header, dest = dest,
+            releases = Any[
+                Dict{String, Any}("tag_name" => "v2.0.0", "body" => body),
+            ]
+        )
+        out = read(dest, String)
+        @test occursin("Fix [] (@ref) links", out)
+        @test occursin("[`f`] (@ref Pkg.f) too", out)
+        @test occursin("quoted `[](@ref)` stays", out)
+        @test occursin("```\n[](@ref)\n```", out)
     end
 
     @testset "build_release_notes: an open fence cannot swallow the page" begin
@@ -1379,6 +1451,43 @@
             empty_dir = joinpath(dir, "untouched")
             DB._write_tutorial_stubs(empty_dir, Pair{String, String}[])
             @test !isdir(empty_dir)
+        end
+    end
+
+    @testset "_write_tutorial_stubs keeps the source's section headings" begin
+        mktempdir() do dir
+            tdir = mkpath(joinpath(dir, "tutorials"))
+            write(
+                joinpath(tdir, "a.jl"),
+                """
+                # # [A](@id a)
+
+                ## a code comment, not a heading
+                x = 1
+
+                # ## Fitting the model
+
+                md\"\"\"
+                ### [Choosing](@id choosing)
+
+                ```
+                ## inside a fence
+                ```
+                \"\"\"
+
+                # ## [Retitled below](@id kept)
+                """
+            )
+            stub = "# [A](@id a)\n\n## [Kept](@id kept)"
+            DB._write_tutorial_stubs(tdir, ["a.md" => stub])
+            out = read(joinpath(tdir, "a.md"), String)
+            @test occursin("\n## Fitting the model\n", out)
+            @test occursin("\n### [Choosing](@id choosing)\n", out)
+            @test count("(@id a)", out) == 1
+            @test count("(@id kept)", out) == 1
+            @test !occursin("code comment", out)
+            @test !occursin("inside a fence", out)
+            @test !occursin("x = 1", out)
         end
     end
 
@@ -2465,6 +2574,58 @@ end
     @test !occursin("Pkg290.mean\r\n", pub)
 end
 
+@testitem "build_api_pages: an operator method is quoted" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    # `Pkg.*(::T, ::T)` is a broadcast, not a method, so Documenter cannot
+    # resolve it.
+    module PkgOperator
+    struct OwnType end
+    "PkgOperator's own product."
+    Base.:*(::OwnType, ::OwnType) = OwnType()
+    "PkgOperator's own equality."
+    Base.:(==)(::OwnType, ::OwnType) = true
+    export OwnType
+    end
+
+    lib = joinpath(mktempdir(), "lib")
+    @test_logs match_mode = :any min_level = Base.CoreLogging.Warn begin
+        DB.build_api_pages(PkgOperator, lib)
+    end
+    text = join(read.(readdir(lib; join = true), String), "\n")
+    @test occursin("PkgOperator.:(*)(::", text)
+    @test occursin("PkgOperator.:(==)(::", text)
+    @test !occursin("PkgOperator.*", text)
+end
+
+@testitem "build_api_pages: a UnionAll signature stays qualified" begin
+    using Test
+    using EpiAwarePackageTools
+    using Statistics: Statistics, mean
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    # `AbstractVector{>:Missing}` printed and evaluated again gives a type
+    # that is equal to the recorded signature but not identical to it.
+    module PkgUnionAll
+    using Statistics: Statistics, mean
+    struct OwnType end
+    "PkgUnionAll's own docstring."
+    Statistics.mean(::OwnType, ::AbstractVector{>:Missing}) = 0.0
+    export OwnType, mean
+    end
+
+    lib = joinpath(mktempdir(), "lib")
+    @test_logs match_mode = :any min_level = Base.CoreLogging.Warn begin
+        DB.build_api_pages(PkgUnionAll, lib)
+    end
+    pub = read(joinpath(lib, "public.md"), String)
+    @test occursin("PkgUnionAll.mean(::", pub)
+    @test occursin(">:Missing", pub)
+    @test !occursin("PkgUnionAll.mean\n", pub)
+end
+
 @testitem "build_api_pages: an optional-arg method falls back, not crashes" begin
     using Test
     using EpiAwarePackageTools
@@ -2669,8 +2830,9 @@ end
     # to be loaded as a real package rather than defined inline.
     push!(LOAD_PATH, root)
     try
-        @eval import NavProbe
-        mod = NavProbe
+        # In `Main`, as `using` in a `docs/make.jl` puts it.
+        @eval Main import NavProbe
+        mod = Base.invokelatest(getfield, Main, :NavProbe)
 
         # A nav that names both benchmark pages, but only `ad-comparison.md`
         # is ever registered for rendering (`benchmark_page = false` skips
@@ -2721,6 +2883,18 @@ end
         @test occursin("text: 'Benchmarks'", nav)
         @test occursin("link: '/benchmarks/ad-comparison'", nav)
         @test !occursin("over-time", nav)
+
+        # An unresolved `@ref` fails the build.
+        broken = "# [Guide](@id guide)\n\n[gone](@ref nowhere)"
+        @test_throws "cross_references" Base.invokelatest(
+            EpiAwarePackageTools.build_docs, mod;
+            repo = "Org/NavProbe.jl", authors = "Nobody",
+            pages = ["Guide" => "tutorials/guide.md"],
+            skip_notebooks = true, tutorials_subdir = "tutorials",
+            heavy_tutorials = ["guide.jl"],
+            tutorial_stubs = ["guide.md" => broken],
+            benchmark_page = false, build_vitepress = false, deploy = false
+        )
     finally
         filter!(!=(root), LOAD_PATH)
     end
@@ -4304,4 +4478,198 @@ end
             @test !occursin("never printed", err.msg)
         end
     end
+end
+
+@testitem "build_index strips a logo picture block whole" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    mktempdir() do dir
+        readme = joinpath(dir, "README.md")
+        write(
+            readme,
+            """
+            # Pkg
+
+            <picture>
+              <source media="(prefers-color-scheme: dark)"
+                srcset="docs/src/assets/logo-dark.svg">
+              <img src="docs/src/assets/logo.svg" width="150" alt="Pkg logo">
+            </picture>
+
+            Body text.
+
+            <picture><img src="other.png" alt="kept"></picture>
+            """
+        )
+        dest = joinpath(dir, "index.md")
+        DB.build_index(;
+            readme = readme, dest = dest, repo = "Org/Pkg.jl",
+            execute = false
+        )
+        out = read(dest, String)
+        @test !occursin("logo", out)
+        @test !occursin("<source", out)
+        @test occursin("Body text.", out)
+        # A picture that is not the logo stays.
+        @test occursin("other.png", out)
+    end
+end
+
+@testitem "build_index keeps the contributors table as raw HTML" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    mktempdir() do dir
+        readme = joinpath(dir, "README.md")
+        write(
+            readme,
+            """
+            # Pkg
+
+            ## Contributors
+
+            <!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify -->
+            <!-- prettier-ignore-start -->
+            <table>
+              <tbody><tr><td>ada</td></tr></tbody>
+            </table>
+            <!-- prettier-ignore-end -->
+
+            <!-- ALL-CONTRIBUTORS-LIST:END -->
+            """
+        )
+        dest = joinpath(dir, "index.md")
+        DB.build_index(;
+            readme = readme, dest = dest, repo = "Org/Pkg.jl",
+            execute = false
+        )
+        out = read(dest, String)
+        @test occursin("```@raw html\n<table>\n", out)
+        @test occursin("</table>\n```\n", out)
+        @test !occursin("<!--", out)
+    end
+end
+
+@testitem "build_index leaves environment-changing and REPL fences as code" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    mktempdir() do dir
+        readme = joinpath(dir, "README.md")
+        fence = "```"
+        write(
+            readme,
+            """
+            # Pkg
+
+            $(fence)julia
+            using Pkg
+            Pkg.add(url = "https://github.com/Org/Pkg.jl")
+            $(fence)
+
+            $(fence)julia
+            x = 1 + 1
+            $(fence)
+
+            $(fence)julia-repl
+            julia> 1 + 1
+            2
+            $(fence)
+
+            $(fence)julia
+            using Pkg
+            Pkg.status()
+            $(fence)
+            """
+        )
+        dest = joinpath(dir, "index.md")
+        DB.build_index(;
+            readme = readme, dest = dest, repo = "Org/Pkg.jl", execute = true
+        )
+        out = read(dest, String)
+        # Only the plain computation and the read-only Pkg call run.
+        @test count("```@example readme", out) == 2
+        @test occursin("x = 1 + 1", split(out, "```@example readme")[2])
+        @test occursin("Pkg.status()", split(out, "```@example readme")[3])
+        # The install snippet and the REPL transcript stay plain code.
+        @test occursin("```julia\nusing Pkg\nPkg.add(url", out)
+        @test occursin("```julia-repl\njulia> 1 + 1", out)
+        # Without `execute` nothing changes.
+        DB.build_index(;
+            readme = readme, dest = dest, repo = "Org/Pkg.jl", execute = false
+        )
+        @test !occursin("@example", read(dest, String))
+    end
+end
+
+@testitem "build_api_pages: signatures may name modules Main lacks" begin
+    using Test
+    using Documenter: Documenter
+    using EpiAwarePackageTools
+    using Random
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    module PkgSig
+    using Random: Random
+    "A thing."
+    struct OwnType end
+    "PkgSig's own docstring."
+    Random.rand(::Random.AbstractRNG, ::OwnType) = 1
+    export OwnType
+    end
+
+    dir = mktempdir()
+    src = joinpath(dir, "src")
+    DB.build_api_pages(PkgSig, joinpath(src, "lib"))
+    write(joinpath(src, "index.md"), "# Home\n\nHome.\n")
+    Documenter.makedocs(;
+        root = dir, sitename = "PkgSig", modules = [PkgSig],
+        pages = ["index.md", "lib/public.md", "lib/internals.md"],
+        remotes = nothing, doctest = false, warnonly = true,
+        format = Documenter.HTML(; prettyurls = false, edit_link = nothing)
+    )
+    html = read(joinpath(dir, "build", "lib", "internals.html"), String) *
+        read(joinpath(dir, "build", "lib", "public.html"), String)
+    @test occursin("own docstring", html)
+end
+
+@testitem "build_api_pages: a type imported by name, not its module" begin
+    using Test
+    using Documenter: Documenter
+    using EpiAwarePackageTools
+    using Random
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    module PkgNamed
+    using Random: AbstractRNG
+    "A thing."
+    struct OwnType end
+    "PkgNamed's own docstring."
+    Base.rand(::AbstractRNG, ::OwnType) = 1
+    export OwnType
+    end
+
+    dir = mktempdir()
+    src = joinpath(dir, "src")
+    @test_logs match_mode = :any min_level = Base.CoreLogging.Warn begin
+        DB.build_api_pages(PkgNamed, joinpath(src, "lib"))
+    end
+    pages = read(joinpath(src, "lib", "internals.md"), String) *
+        read(joinpath(src, "lib", "public.md"), String)
+    @test occursin("PkgNamed.rand(::AbstractRNG", pages)
+
+    write(joinpath(src, "index.md"), "# Home\n\nHome.\n")
+    Documenter.makedocs(;
+        root = dir, sitename = "PkgNamed", modules = [PkgNamed],
+        pages = ["index.md", "lib/public.md", "lib/internals.md"],
+        remotes = nothing, doctest = false, warnonly = true,
+        format = Documenter.HTML(; prettyurls = false, edit_link = nothing)
+    )
+    html = read(joinpath(dir, "build", "lib", "internals.html"), String) *
+        read(joinpath(dir, "build", "lib", "public.html"), String)
+    @test occursin("own docstring", html)
 end

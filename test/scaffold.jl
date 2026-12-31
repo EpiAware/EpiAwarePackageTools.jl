@@ -497,6 +497,13 @@
                     _dest(dir, "docs/src/.vitepress/theme/index.ts"), String
                 )
                 @test occursin("StarUs", theme)
+                # Without these, displayed maths is not centred and a citation
+                # has no hover preview.
+                @test occursin("import 'virtual:mathjax-styles.css'", theme)
+                for marker in ("IMPORTS", "REGISTRATIONS")
+                    line = "// __DV_PLUGIN_COMPONENT_$(marker)__"
+                    @test occursin(line, theme)
+                end
                 @test occursin(
                     "d3-format",
                     read(_dest(dir, "docs/package.json"), String)
@@ -516,6 +523,14 @@
                 @test !occursin("## Installation", gs)
                 @test occursin("epiawarepackagetools.epiaware.org", gs)
                 @test !occursin("{{", gs)
+                # One sentence per line, none wrapped, and no mention of
+                # GitHub Discussions, which the org does not use.
+                @test !occursin("discussion", lowercase(gs))
+                for line in split(gs, '\n')
+                    isempty(line) || startswith(line, "#") ||
+                        startswith(line, "```") || startswith(line, "using ") ||
+                        @test endswith(line, r"[.)_]")
+                end
                 # The nav opens Tutorials with the overview (#569).
                 pgs = read(_dest(dir, "docs/pages.jl"), String)
                 @test occursin("\"Overview\" => \"tutorials/index.md\"", pgs)
@@ -1538,12 +1553,14 @@
             # person/owner name. (The kit's own name `EpiAwarePackageTools` and
             # the `EpiAware` org appear only via the `{{ORG}}`/`using
             # EpiAwarePackageTools` references, which are checked separately.)
+            # `seabbs-bot` is the organisation's bot account, which the AI
+            # policy workflow exempts by login.
             forbidden = ("seabbs", "Sam Abbott")
             tdir = _templates_dir()
             for (root, _, files) in walkdir(tdir), f in files
 
                 path = joinpath(root, f)
-                content = read(path, String)
+                content = replace(read(path, String), "'seabbs-bot'" => "")
                 for bad in forbidden
                     @test !occursin(bad, content)
                 end
@@ -1901,7 +1918,7 @@
                 # The summary table is emitted through the wrapper, never as
                 # a bare DataFrame. Neither of the frames behind it is
                 # ever the emitted value of a cell either.
-                @test occursin("markdown_table(summarise(", txt)
+                @test occursin("markdown_table(with_crashes(summarise(", txt)
                 @test !occursin(r"(?m)^rel$", txt)
                 @test !occursin(r"(?m)^bench_long$", txt)
 
@@ -2200,7 +2217,7 @@
                 # string here would make this fixture track the wording.
                 txt = replace(
                     txt,
-                    r"const BENCHMARK_STUBS = Pair\{String, String\}\[.*?\]"s =>
+                    r"const BENCHMARK_STUBS = Pair[^=]*?\n\]"s =>
                         "const BENCHMARK_STUBS = Pair{String, String}[]"
                 )
                 write(cfg, txt)
@@ -3142,6 +3159,134 @@
                     @test keysof(dir) == ["forwarddiff", "mooncake_forward"]
                 end
             end
+            @testset "Enzyme reverse also runs on the oldest Julia (#784)" begin
+                floor = ".github/workflows/ad-floor.yaml"
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "AdFloor")
+                    scaffold(dir; ad_shards = Dict("enzyme_reverse" => 2))
+                    yaml = read(_dest(dir, floor), String)
+                    tags = [
+                        m.captures[1]
+                            for m in eachmatch(r"\"tag\":\"([^\"]+)\"", yaml)
+                    ]
+                    @test tags == ["enzyme_reverse"]
+                    @test occursin("julia_versions: '[\"min\"]'", yaml)
+                    @test occursin("coverage: false", yaml)
+                    @test occursin("shards: '{\"enzyme_reverse\":2}'", yaml)
+                    # Pull requests into `dev` do not wait for it.
+                    @test occursin("branches: [main]", yaml)
+                    @test occursin("github.head_ref == 'dev'", yaml)
+                    # A push to the open release pull request does not start it.
+                    @test !occursin("synchronize", yaml)
+                    @test !occursin("{{AD_", yaml)
+                end
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "AdFloorBranch")
+                    scaffold(dir; integration_branch = "next/release")
+                    head = "github.head_ref == 'next/release'"
+                    @test occursin(head, read(_dest(dir, floor), String))
+                    # A sync with nothing passed keeps the branch.
+                    update(dir)
+                    @test occursin(head, read(_dest(dir, floor), String))
+                    update(dir; integration_branch = "dev")
+                    yaml = read(_dest(dir, floor), String)
+                    @test occursin("github.head_ref == 'dev'", yaml)
+                    @test_throws ErrorException update(
+                        dir; integration_branch = "it's"
+                    )
+                end
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "NoEnzyme")
+                    scaffold(dir; ad_backends = ["forwarddiff"])
+                    @test !isfile(_dest(dir, floor))
+                end
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "NoADFloor")
+                    scaffold(dir; ad = false)
+                    @test !isfile(_dest(dir, floor))
+                end
+            end
+
+            @testset "test_folders adds a job per folder (opt-in)" begin
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "OwnEnv")
+                    scaffold(dir)
+                    yaml() = read(
+                        _dest(dir, ".github/workflows/test.yaml"), String
+                    )
+                    codecov() = read(joinpath(dir, "codecov.yml"), String)
+                    before = (yaml(), codecov())
+                    @test !occursin("ad-backend.yml", before[1])
+                    # Empty, the default, changes nothing.
+                    res = update(dir; test_folders = String[])
+                    @test (yaml(), codecov()) == before
+                    @test !(".github/workflows/test.yaml" in res.updated) ||
+                        yaml() == before[1]
+
+                    env = joinpath(dir, "test", "petri")
+                    mkpath(env)
+                    @test_throws "test/petri/Project.toml" update(
+                        dir; test_folders = ["petri"]
+                    )
+                    write(
+                        joinpath(env, "Project.toml"),
+                        "[deps]\nOwnEnv = " *
+                            "\"00000000-0000-0000-0000-000000000000\"\n"
+                    )
+                    write(joinpath(env, "runtests.jl"), "")
+                    update(dir; test_folders = ["petri"])
+                    job = yaml()
+                    @test count("ad-backend.yml@", job) == 1
+                    @test occursin("\n  petri:\n", job)
+                    @test occursin("name: Tests\n", job)
+                    @test occursin("test_project: test/petri\n", job)
+                    @test occursin("flag: petri\n", job)
+                    n = length(EpiAwarePackageTools._ad_default_backends())
+                    @test occursin("after_n_builds: $(n + 2)", codecov())
+                    # A bare resync keeps the job.
+                    update(dir)
+                    @test yaml() == job
+                    # An empty list removes it.
+                    update(dir; test_folders = String[])
+                    @test yaml() == before[1]
+                    @test codecov() == before[2]
+                end
+            end
+
+            @testset "test_folders names are checked and pins mirrored" begin
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "OwnEnv")
+                    for name in ("ad", "jet", "minimum", "test/petri", "a b")
+                        @test_throws "test_folders" scaffold_inputs(
+                            dir; test_folders = [name]
+                        )
+                    end
+                    proj = joinpath(dir, "Project.toml")
+                    open(proj, "a") do io
+                        print(
+                            io, "\n[deps]\nSib = ",
+                            "\"11111111-1111-1111-1111-111111111111\"\n",
+                            "[sources]\nSib = {url = ",
+                            "\"https://github.com/EpiAware/Sib.jl\", ",
+                            "rev = \"abc\"}\n"
+                        )
+                    end
+                    env = joinpath(dir, "test", "petri")
+                    mkpath(env)
+                    write(
+                        joinpath(env, "Project.toml"),
+                        "[deps]\nOwnEnv = " *
+                            "\"00000000-0000-0000-0000-000000000000\"\n"
+                    )
+                    write(joinpath(env, "runtests.jl"), "")
+                    scaffold(dir; test_folders = ["petri"])
+                    held = Pkg.TOML.parsefile(joinpath(env, "Project.toml"))
+                    @test held["sources"]["Sib"]["rev"] == "abc"
+                    @test EpiAwarePackageTools._detect_test_folders(dir) ==
+                        ["petri"]
+                end
+            end
+
             @testset "ad_shards renders only when set and is recovered" begin
                 mktempdir() do dir
                     _fake_pkg(dir; name = "AdShard")
@@ -3270,6 +3415,20 @@
                 @test !occursin("{{", qa)
                 # ad = true by default, so AD infra is present.
                 @test isfile(_dest(dir, ".github/workflows/ad.yaml"))
+            end
+        end
+
+        @testset "scaffold_generate without authors names contributors" begin
+            mktempdir() do base
+                dir = joinpath(base, "NoAuthors")
+                scaffold_generate(dir, "NoAuthors")
+                proj = read(joinpath(dir, "Project.toml"), String)
+                @test occursin("\"NoAuthors contributors\"", proj)
+                other = joinpath(base, "EmptyAuthors")
+                @test_throws ArgumentError scaffold_generate(
+                    other, "EmptyAuthors"; authors = String[]
+                )
+                @test !ispath(other)
             end
         end
 
@@ -3425,6 +3584,10 @@
                 # The package-owned seed carries the body sections.
                 @test occursin("## Why Fresh?", txt)
                 @test occursin("## Getting started", txt)
+                # The install step reads as for a registered package.
+                @test occursin("Pkg.add(\"Fresh\")", txt)
+                @test findfirst("## Installation", txt)[1] <
+                    findfirst("## Getting started", txt)[1]
                 # Seeded in the slot #292 puts it in: after Getting started,
                 # before the Documentation section.
                 @test occursin("## Related packages", txt)
@@ -3432,6 +3595,9 @@
                     findfirst("## Related packages", txt)[1] <
                     findfirst("## Where to learn more", txt)[1]
                 @test occursin("## Where to learn more", txt)
+                # The org does not use GitHub Discussions.
+                @test !occursin("discussions", lowercase(txt))
+                @test occursin("[GitHub Repository](https://github.com/", txt)
                 # The BibTeX citation is no longer inlined in the seed — the
                 # citation content lives in CITATION.cff (#67).
                 @test !occursin("```bibtex", txt)
@@ -3733,7 +3899,11 @@
                 overridden = replace(
                     before,
                     r"(?m)^      julia_versions: .*$" => "      " *
-                        "julia_versions: '[\"1.11\", \"1\"]'",
+                        "julia_versions: '[\"1.11\", \"1\"]'";
+                    count = 1
+                )
+                overridden = replace(
+                    overridden,
                     r"(?m)^      julia_version: .*$" =>
                         "      julia_version: '1.12'"
                 )
@@ -3981,7 +4151,8 @@
                         SubstitutionString(
                         "\\1\\2" * pkg_comment *
                             "\\1coverage_directories: 'src,ext'\n"
-                    )
+                    );
+                    count = 1
                 )
                 @test cov_overridden != cov_before
                 write(cov_caller, cov_overridden)
@@ -4594,7 +4765,7 @@
                 mkpath(stale)
                 write(
                     joinpath(stale, "Project.toml"), "name = " *
-                        "\"asv_comment\"\n"
+                        "\"benchmark_comment\"\n"
                 )
                 res = update(dir; benchmarks = true)
                 @test !ispath(stale)
@@ -4664,23 +4835,28 @@
             )
             # No stale entry: every seed recorded is one a caller wraps.
             @test issetequal(
-                union(seen, ["downgrade.yml"]), keys(_REUSABLE_SEED_REFS)
+                union(seen, ["ad-backend.yml", "downgrade.yml"]),
+                keys(_REUSABLE_SEED_REFS)
             )
         end
 
         @testset "docs_timeout sets the Documenter build timeout (#154)" begin
             using EpiAwarePackageTools: _docs_timeout_with
-            # No timeout -> no key (the reusable's own default applies).
-            @test _docs_timeout_with(nothing) == ""
+            # A committed timeout is kept and the kit adds none.
+            @test _docs_timeout_with(nothing; committed = true) == ""
+            @test _docs_timeout_with(nothing) ==
+                "    with:\n      timeout_minutes: 90\n"
+            # The kit default outlasts the reusable's 45 min.
             @test _docs_timeout_with(nothing; split_deploy = true) ==
-                "    with:\n      split_deploy: true\n"
+                "    with:\n      split_deploy: true\n" *
+                "      timeout_minutes: 90\n"
             @test occursin("timeout_minutes: 90", _docs_timeout_with(90))
             @test_throws ErrorException _docs_timeout_with(0)
             mktempdir() do dir
                 _fake_pkg(dir; name = "Wombat")
-                scaffold(dir)  # default: no explicit timeout
+                scaffold(dir)  # default: the kit's 90 minutes
                 doc = _dest(dir, ".github/workflows/document.yaml")
-                @test !occursin("timeout_minutes", read(doc, String))
+                @test occursin("timeout_minutes: 90", read(doc, String))
                 # Setting docs_timeout renders the with: block on the caller.
                 scaffold(dir; force = true, docs_timeout = 120)
                 txt = read(doc, String)
@@ -4692,17 +4868,29 @@
                 txt = read(doc, String)
                 @test occursin("timeout_minutes: 120", txt)
                 @test count("split_deploy: true", txt) == 1
-                # An older pinned reusable does not declare `split_deploy`,
-                # so a caller pinned there never gains it.
+                # A caller pinned at a ref the kit did not seed, whatever the
+                # ref, gains `split_deploy` and moves to the template's ref,
+                # because a reusable from before the input rejects it.
+                seed = EpiAwarePackageTools._seed_ref("documentation.yml")
+                stale = "documentation.yml@" * "0"^40
                 write(
                     doc, replace(
                         replace(txt, r"\n *split_deploy: true" => ""),
-                        r"documentation\.yml@\S+" =>
-                            "documentation.yml@" * "0"^40
+                        r"documentation\.yml@\S+" => stale
                     )
                 )
                 update(dir)
-                @test !occursin("split_deploy", read(doc, String))
+                moved = read(doc, String)
+                @test count("split_deploy: true", moved) == 1
+                @test occursin("documentation.yml@" * seed, moved)
+                @test !occursin(stale, moved)
+                # Once it passes the input, a newer pin is the package's.
+                newer = "documentation.yml@" * "1"^40
+                write(doc, replace(moved, r"documentation\.yml@\S+" => newer))
+                update(dir)
+                kept = read(doc, String)
+                @test occursin(newer, kept)
+                @test count("split_deploy: true", kept) == 1
             end
         end
 
@@ -4733,15 +4921,23 @@
         end
 
         @testset "test and AD runs on main are not cancelled" begin
-            for wf in ("test.yaml", "ad.yaml")
+            # A pull request shares a group per ref, so a new push cancels the
+            # older run; every other run has a group of its own. pre-commit
+            # also runs on `dev`, which shares a group the same way.
+            pr = "github.event_name == 'pull_request'"
+            groups = (
+                "test.yaml" => pr,
+                "ad.yaml" => pr,
+                "pre-commit.yaml" => "($pr || github.ref == 'refs/heads/dev')",
+            )
+            for (wf, shared) in groups
                 txt = read(
                     joinpath(_templates_dir(), ".github", "workflows", wf),
                     String
                 )
                 @test occursin(
-                    "group: \${{ github.workflow }}-" *
-                        "\${{ github.event_name == " *
-                        "'pull_request' && github.ref || github.run_id }}",
+                    "group: \${{ github.workflow }}-\${{ $shared && " *
+                        "github.ref || github.run_id }}",
                     txt
                 )
             end
@@ -4770,7 +4966,8 @@
                 overridden = replace(
                     overridden,
                     r"(?m)^      julia_versions: .*$" => "      " *
-                        "julia_versions: '[\"1.11\", \"1\", \"pre\"]'"
+                        "julia_versions: '[\"1.11\", \"1\", \"pre\"]'";
+                    count = 1
                 )
                 @test overridden != before
                 write(caller, overridden)
@@ -5111,6 +5308,14 @@
                 # Running what the sync runs leaves the owner untouched.
                 update(dir; org = "epiforecasts", ad = false)
                 @test read(joinpath(dir, "README.md"), String) == readme
+                # So does a bare `update`, which reads it from the sync caller.
+                @test scaffold_inputs(dir).ORG == "epiforecasts"
+                update(dir)
+                @test read(
+                    _dest(dir, ".github/workflows/template-sync.yaml"),
+                    String
+                ) == sync
+                @test read(joinpath(dir, "README.md"), String) == readme
             end
         end
 
@@ -5285,7 +5490,7 @@
                     )
                     @test isfile(joinpath(dir, f))
                 end
-                # The unwired asv_comment env is not scaffolded (#126): the PR
+                # No `benchmark/comment` env is scaffolded: the PR
                 # comment comes from the BenchmarkTools `benchmark/compare.jl`
                 # path, and the history workflow renders via benchpkg directly.
                 @test !ispath(_dest(dir, "benchmark/comment"))
@@ -5826,8 +6031,13 @@
                     res = scaffold(dir)
                     @test res.logo === :injected
                     txt = read(joinpath(dir, "README.md"), String)
+                    # The kit derives a dark logo, so the tag is a picture.
                     @test occursin(
-                        "# Wombat <img src=\"docs/src/assets/logo.svg\"", txt
+                        "# Wombat <picture><source media=\"(prefers-color-" *
+                            "scheme: dark)\" srcset=\"docs/src/assets/" *
+                            "logo-dark.svg\"><img src=\"docs/src/assets/" *
+                            "logo.svg\"",
+                        txt
                     )
                     # Idempotent: re-scaffolding does not duplicate the tag.
                     res2 = scaffold(dir)
@@ -5973,8 +6183,7 @@ end
 @testitem "Julia floors in the managed standard (#246)" begin
     using Test
     using EpiAwarePackageTools
-    using EpiAwarePackageTools: _JULIA_FLOOR, _JULIA_COMPAT,
-        _JULIA_TEST_VERSIONS, _julia_test_versions, update
+    using EpiAwarePackageTools: _JULIA_FLOOR, _JULIA_COMPAT, update
 
     function _fake_pkg(dir; name = "Wombat", julia = nothing)
         compat = julia === nothing ? "" : "\n[compat]\njulia = \"$(julia)\"\n"
@@ -5992,53 +6201,99 @@ end
         # The ecosystem floor is 1.12, where `[workspace]` loading starts.
         @test _JULIA_FLOOR == v"1.12"
         @test _JULIA_COMPAT == "1.12"
-        # No lts leg, whatever the package declares.
-        @test _JULIA_TEST_VERSIONS == "'[\"1.12\", \"1\", \"pre\"]'"
-        mktempdir() do dir
-            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
-            _fake_pkg(dir; julia = "1.10, 1.11, 1.12")
-            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
-            _fake_pkg(dir; julia = "1.12")
-            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
-            # A package declaring more than the floor tests that version.
-            _fake_pkg(dir; julia = "1.13")
-            @test _julia_test_versions(dir) ==
-                "'[\"1.13\", \"1\", \"pre\"]'"
-        end
     end
 
-    @testset "the test caller is seeded at the floor, without lts" begin
-        function vline(dir)
-            wf = read(_p(dir, ".github/workflows/test.yaml"), String)
-            # Asserted against the `julia_versions:` line itself, not the whole
-            # file: the block's own comment mentions the lts leg.
-            @test !occursin("{{JULIA_TEST_VERSIONS}}", wf)
-            return only(
-                filter(l -> occursin("julia_versions:", l), split(wf, '\n'))
-            )
-        end
-        for julia in (nothing, "1.10, 1.11, 1.12")
+    # The `test.yaml` job called `name`, up to the next job or the end.
+    function job(wf, name)
+        m = match(Regex("(?ms)^  $name:\n.*?(?=^  [\\w-]+:\n|\\z)"), wf)
+        return m === nothing ? nothing : String(m.match)
+    end
+    workflow(dir) = read(_p(dir, ".github/workflows/test.yaml"), String)
+
+    @testset "the floor has its own Linux job, read from compat" begin
+        for julia in (nothing, "1.10, 1.11, 1.12", "1.13")
             mktempdir() do dir
                 _fake_pkg(dir; julia)
                 scaffold(dir)
-                @test occursin("[\"1.12\", \"1\", \"pre\"]", vline(dir))
-                @test !occursin("lts", vline(dir))
+                wf = workflow(dir)
+                main, minimum = job(wf, "test"), job(wf, "minimum")
+                @test occursin("julia_versions: '[\"1\", \"pre\"]'", main)
+                @test occursin("julia_versions: '[\"min\"]'", minimum)
+                @test occursin("os: '[\"ubuntu-latest\"]'", minimum)
+                # No version is typed for the floor.
+                @test !occursin("1.1", main * minimum)
             end
         end
     end
 
-    @testset "workflow versions below the compat floor are raised" begin
+    @testset "update adds the job without the test job's settings" begin
+        mktempdir() do dir
+            _fake_pkg(dir; julia = "1.12")
+            scaffold(dir)
+            caller = _p(dir, ".github/workflows/test.yaml")
+            wf = workflow(dir)
+            old = replace(
+                wf, job(wf, "minimum") => "",
+                "      upload_coverage: true\n" =>
+                    "      upload_coverage: true\n" *
+                    "      os_pull_request: '[\"macOS-latest\"]'\n"
+            )
+            write(caller, old)
+            update(dir)
+            after = workflow(dir)
+            minimum = job(after, "minimum")
+            @test occursin("os_pull_request: ''", minimum)
+            @test !occursin("macOS", minimum)
+            update(dir)
+            @test workflow(dir) == after
+        end
+    end
+
+    @testset "the floor job takes the test job's limits" begin
+        mktempdir() do dir
+            _fake_pkg(dir; julia = "1.12")
+            scaffold(dir)
+            caller = _p(dir, ".github/workflows/test.yaml")
+            limits = "      timeout_minutes: 120\n" *
+                "      julia_threads: '4'\n"
+            # Set by hand on the `test` job, as a slow package does.
+            write(
+                caller, replace(
+                    workflow(dir),
+                    "      upload_coverage: true\n" =>
+                        "      upload_coverage: true\n" * limits;
+                    count = 1
+                )
+            )
+            update(dir)
+            after = workflow(dir)
+            @test occursin("timeout_minutes: 120", job(after, "minimum"))
+            @test occursin("julia_threads: '4'", job(after, "minimum"))
+            update(dir)
+            @test workflow(dir) == after
+            # A change to the `test` job's limit moves the floor job's.
+            write(caller, replace(after, "120" => "90"; count = 1))
+            update(dir)
+            floor = job(workflow(dir), "minimum")
+            @test occursin("timeout_minutes: 90", floor)
+            @test !occursin("timeout_minutes: 120", floor)
+        end
+    end
+
+    @testset "committed versions the floor job covers are dropped" begin
         using EpiAwarePackageTools: _raised_value
         low = v"1.13"
-        @test _raised_value("[\"1.12\", \"1\", \"pre\"]", low) ==
-            "[\"1.13\", \"1\", \"pre\"]"
-        # `lts` goes once 1.10 is out of range, and repeats collapse.
+        @test _raised_value("[\"1.13\", \"1\", \"pre\"]", low) ==
+            "[\"1\", \"pre\"]"
+        # `lts` goes once 1.10 is out of range, as does all below the floor.
         @test _raised_value("[\"1.11\", \"1.12\", \"lts\"]", low) ==
-            "[\"1.13\"]"
+            "[\"1\"]"
         @test _raised_value("1.12", low) == "1.13"
         # A single entry that is not `X.Y` is the package's own.
         @test _raised_value("1", low) == "1"
-        @test _raised_value("[\"1.13\", \"1\"]", low) == "[\"1.13\", \"1\"]"
+        @test _raised_value("[\"min\"]", low) == "[\"min\"]"
+        @test _raised_value("[\"1.14\", \"1\"]", low) ==
+            "[\"1.14\", \"1\"]"
     end
 
     @testset "the downgrade caller is pinned above the floor" begin
@@ -6132,7 +6387,8 @@ end
                     r"(?m)^      julia_versions: .*$" =>
                         "      # Pin the floor explicitly (Turing needs " *
                         "it).\n" *
-                        "      julia_versions: '[\"1.11\", \"1\", \"pre\"]'"
+                        "      julia_versions: '[\"1.11\", \"1\", \"pre\"]'";
+                    count = 1
                 )
             )
             res = update(dir)
@@ -7667,6 +7923,42 @@ end
         return caller
     end
 
+    # A docs caller that already passes `split_deploy` and `timeout_minutes`
+    # at a ref from before the input existed, as a repo that took the kit's
+    # input through an earlier `update` has it. Only freshening can move it
+    # without naming the ref, and it takes the workflow's newest commit.
+    @testset "a docs caller with split_deploy at a stale ref is advanced" begin
+        mktempdir() do dir
+            _fake_pkg(dir)
+            scaffold(dir)
+            caller = _dest(dir, ".github/workflows/document.yaml")
+            text = read(caller, String)
+            @test occursin("split_deploy: true", text)
+            pinned = replace(
+                text,
+                r"(documentation\.yml@)\S+" =>
+                    SubstitutionString("\\g<1>" * committed)
+            )
+            write(caller, pinned)
+            # Without freshening the pin is the package's and stays.
+            update(dir)
+            kept = read(caller, String)
+            @test occursin("documentation.yml@" * committed, kept)
+            source, _ = _stub_source(
+                Dict("documentation.yml" => newest),
+                Dict((committed, newest) => true)
+            )
+            with_logger(NullLogger()) do
+                update(dir; freshen_reusable_refs = true, ref_source = source)
+            end
+            moved = read(caller, String)
+            @test occursin("documentation.yml@" * newest, moved)
+            @test !occursin(committed, moved)
+            @test count("split_deploy: true", moved) == 1
+            @test occursin("timeout_minutes: 90", moved)
+        end
+    end
+
     @testset "a ref behind the workflow's newest commit is advanced" begin
         mktempdir() do dir
             _fake_pkg(dir)
@@ -8235,10 +8527,10 @@ end
         @test any(
             w -> occursin("downgrade-compat is not written", w), res.warnings
         )
-        # The pre-commit hook skips `rev = "<40 hex>"` lines.
+        # The pre-commit hook skips `rev = "<hex>"` lines, short commits too.
         hook = read(_p(dir, ".pre-commit-config.yaml"), String)
         @test occursin("--exclude-lines", hook)
-        @test occursin("[0-9a-f]{40}", hook)
+        @test occursin("[0-9a-f]{7,40}", hook)
     end
 end
 
@@ -8426,8 +8718,9 @@ end
         )
         path = _dest(dir, ".github/workflows/test.yaml")
         scaffold(dir)
-        # Omitting both keywords renders neither input.
-        @test !occursin(r"^\s*os(_pull_request)?:"m, read(path, String))
+        # Omitting both keywords renders neither input on the `test` job.
+        main(text) = first(split(text, "\n  minimum:\n"))
+        @test !occursin(r"^\s*os(_pull_request)?:"m, main(read(path, String)))
         scaffold(
             dir; force = true, test_timeout = 75,
             test_os = ["ubuntu-latest", "windows-latest", "macOS-latest"],
@@ -8449,8 +8742,13 @@ end
         @test occursin(
             "os_pull_request: '[\"ubuntu-latest\",\"windows-latest\"]'", t2
         )
-        @test count("os_pull_request:", t2) == 1
+        @test count("os_pull_request:", main(t2)) == 1
         @test occursin("\"macOS-latest\"]'", t2)
+        # The floor job stays on Linux, with the same time limit.
+        floor_job = split(t2, "\n  minimum:\n")[2]
+        @test occursin("os: '[\"ubuntu-latest\"]'", floor_job)
+        @test occursin("os_pull_request: ''", floor_job)
+        @test occursin("timeout_minutes: 75", floor_job)
         @test_throws ErrorException scaffold_inputs(dir; test_os = String[])
         @test_throws ErrorException scaffold_inputs(
             dir; test_os_pull_request = ["ubuntu latest"]
@@ -8874,9 +9172,16 @@ end
         )
         wf = joinpath(dir, ".github", "workflows")
         scaffold(dir)
-        for n in ("test", "ad", "pre-commit", "document", "registrability")
+        for n in ("pre-commit", "registrability")
             @test occursin(
                 "  push:\n    branches: [main, dev]\n",
+                read(joinpath(wf, n * ".yaml"), String)
+            )
+        end
+        # Test, AD and docs test `dev` through the pull request to `main`.
+        for n in ("test", "ad", "document")
+            @test occursin(
+                "  push:\n    branches: [main]\n",
                 read(joinpath(wf, n * ".yaml"), String)
             )
         end
@@ -8955,30 +9260,27 @@ end
     mktempdir() do dir
         write(joinpath(dir, "Project.toml"), proj("1.13"))
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
-        # A fresh scaffold tests the declared floor.
         scaffold(dir)
-        @test occursin(
-            "julia_versions: '[\"1.13\", \"1\", \"pre\"]'", read(wf, String)
-        )
-        # A workflow written for an older floor is raised on the next sync, the
+        # A workflow that types an older floor loses it on the next sync, the
         # package's own entries (no `pre` here) staying, `lts` dropped.
         text = read(wf, String)
         text = replace(
-            text, "julia_versions: '[\"1.13\", \"1\", \"pre\"]'" =>
+            text, "julia_versions: '[\"1\", \"pre\"]'" =>
                 "julia_versions: '[\"1.12\", \"1\", \"lts\"]'"
         )
         text = replace(text, "julia_version: '1'" => "julia_version: '1.12'")
         write(wf, text)
         update(dir)
         synced = read(wf, String)
-        @test occursin("julia_versions: '[\"1.13\", \"1\"]'", synced)
+        @test occursin("julia_versions: '[\"1\"]'", synced)
+        @test occursin("julia_versions: '[\"min\"]'", synced)
         @test occursin("julia_version: '1.13'", synced)
         update(dir)
         @test read(wf, String) == synced
     end
 
     # A list that needs no change stays as written, whatever its spacing, and
-    # an emptied list falls back to the floor.
+    # an emptied list falls back to the current release.
     mktempdir() do dir
         write(joinpath(dir, "Project.toml"), proj("1.13"))
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
@@ -8986,19 +9288,19 @@ end
         seeded = read(wf, String)
         function with_versions(v)
             return replace(
-                seeded, "julia_versions: '[\"1.13\", \"1\", \"pre\"]'" =>
+                seeded, "julia_versions: '[\"1\", \"pre\"]'" =>
                     "julia_versions: '$v'"
             )
         end
         write(wf, with_versions("[1.12, \"1\"]"))
         update(dir)
-        @test occursin("julia_versions: '[\"1.13\", \"1\"]'", read(wf, String))
-        write(wf, with_versions("[\"1.13\",\"1\"]"))
+        @test occursin("julia_versions: '[\"1\"]'", read(wf, String))
+        write(wf, with_versions("[\"1.14\",\"1\"]"))
         update(dir)
-        @test occursin("julia_versions: '[\"1.13\",\"1\"]'", read(wf, String))
+        @test occursin("julia_versions: '[\"1.14\",\"1\"]'", read(wf, String))
         write(wf, with_versions("[\"lts\"]"))
         update(dir)
-        @test occursin("julia_versions: '[\"1.13\"]'", read(wf, String))
+        @test occursin("julia_versions: '[\"1\"]'", read(wf, String))
     end
 
     # A package still at the ecosystem floor is left alone.
@@ -9007,7 +9309,7 @@ end
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
         scaffold(dir)
         @test occursin(
-            "julia_versions: '[\"1.12\", \"1\", \"pre\"]'", read(wf, String)
+            "julia_versions: '[\"1\", \"pre\"]'", read(wf, String)
         )
         before = read(wf, String)
         update(dir)
@@ -9104,6 +9406,36 @@ end
         end
     end
 
+    @testset "a manifest holding another kit rev is named" begin
+        using EpiAwarePackageTools: _stale_kit_manifests, update
+        manifest(held) = """
+        [[deps.EpiAwarePackageTools]]
+        repo-rev = "$held"
+        repo-url = "$KIT_URL"
+        uuid = "$KIT_UUID"
+        """
+        old = "f"^40
+        mktempdir() do dir
+            _fake_pkg(dir; name = "Wombat")
+            _with_kit_pin(pin) do
+                scaffold(dir; ad = true)
+                write(joinpath(dir, "Manifest.toml"), manifest(old))
+                write(joinpath(dir, "docs", "Manifest.toml"), manifest(rev))
+                jet = joinpath(dir, "test", "jet", "Manifest-v1.12.toml")
+                write(jet, manifest(old))
+                stale = filter(
+                    contains("instantiate again"), update(dir).warnings
+                )
+                @test length(stale) == 2
+                @test startswith(stale[1], "Manifest.toml holds")
+                @test startswith(stale[2], "test/jet/Manifest-v1.12.toml")
+                @test all(contains(old), stale)
+            end
+            # A release is wanted, so any git rev is stale.
+            @test length(_stale_kit_manifests(dir, nothing)) == 3
+        end
+    end
+
     @testset "a kit added by URL is pinned from Pkg's record of it" begin
         using EpiAwarePackageTools: _installed_pin
         info = (; git_revision = rev, git_source = KIT_URL)
@@ -9185,6 +9517,47 @@ end
         tags = strip.(split(m.captures[1], ','))
         @test ":ad" in tags
         @test ":ad_extensions" in tags
+    end
+end
+
+@testitem "AD items with no backend tag run in the first backend's job" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true)
+        entry = read(joinpath(dir, "test", "ad", "runtests.jl"), String)
+        rules = match(r"backend_tags = .*?\nwanted[^\n]*"s, entry).match
+
+        # Which of the items a job given `args` runs.
+        function ran(args)
+            job = Module()
+            Core.eval(job, :(selected = $(Symbol.(args))))
+            include_string(job, rules)
+            wanted = Base.invokelatest(getglobal, job, :wanted)
+            items = (
+                plain = [:ad],
+                extensions = [:ad, :ad_extensions],
+                mistagged = [:ad, :reversediff_tape],
+                reverse = [:ad, :reversediff],
+                enzyme = [:ad, :enzyme, :enzyme_reverse],
+            )
+            return [
+                k for (k, tags) in pairs(items)
+                    if Base.invokelatest(wanted, (; tags))
+            ]
+        end
+
+        @test ran(["forwarddiff"]) == [:plain, :extensions, :mistagged]
+        @test ran(["reversediff"]) == [:reverse]
+        @test ran(["enzyme_reverse"]) == [:enzyme]
+        @test length(ran(String[])) == 5
     end
 end
 
@@ -9378,6 +9751,11 @@ end
         # The page keeps the scenarios the accessor names, when it exists.
         @test occursin("isdefined(ADFixtures, :benchmark_scenario_names)", page)
         @test occursin("filter(s -> s.name in keep_names, scenario_list)", page)
+        # A selection is reported on the page, with a link to the registry.
+        @test occursin("if length(scenario_list) < n_registry", page)
+        @test occursin("/tree/main/test/ADFixtures)", page)
+        @test !occursin("{{REPO}}", page)
+        @test occursin("[selection_note, status_note]", page)
         # The seed leaves the accessor undefined, so the full registry runs.
         fixtures = read(
             joinpath(dir, "test", "ADFixtures", "src", "ADFixtures.jl"), String
@@ -9507,4 +9885,637 @@ end
         # The one-off coverage task uses the same flag.
         @test occursin("--code-coverage=@. test/ad/runtests.jl", taskfile)
     end
+end
+
+@testitem "the AD comparison page measures each backend in its own process" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true)
+        page = read(
+            joinpath(dir, "docs", "src", "benchmarks", "ad-comparison.jl"),
+            String
+        )
+        # One fresh process per backend, so an abort in one cannot end the
+        # build and its memory is returned between backends.
+        @test occursin("const BACKEND_WORKER = raw\"\"\"", page)
+        @test occursin("ignorestatus(cmd)", page)
+        # Each scenario's objective is compiled by one gradient before any
+        # timing, and that happens before the benchmark call.
+        worker = match(r"const BACKEND_WORKER = raw\"\"\"(.*?)\"\"\""s, page)
+        @test worker !== nothing
+        body = worker.captures[1]
+        call = "DIT.DI.gradient(s.f, entry.backend, s.x, s.contexts...)"
+        warm = findfirst(call, body)
+        bench = findfirst("DIT.benchmark_differentiation(", body)
+        @test warm !== nothing
+        @test bench !== nothing
+        @test first(warm) < first(bench)
+        # Collection is paused inside timed samples before anything is timed,
+        # and the page says so.
+        pause = findfirst("Chairmarks.DEFAULTS.gc = false", body)
+        @test pause !== nothing
+        @test first(pause) < first(bench)
+        @test occursin("paused inside each timed sample", page)
+        @test occursin("Bytes allocated are still reported.", page)
+        @test occursin("Base.julia_cmd()", page)
+        # Every backend is tried, then a backend that stopped fails the build,
+        # so a real crash is never hidden.
+        @test occursin("live_failures", page)
+        @test occursin("stopped while being measured:", page)
+        @test occursin("isempty(live_failures) || error(", page)
+        # The page no longer benchmarks in its own process: the only call is
+        # the worker's.
+        outside = replace(page, body => "")
+        @test !occursin("DIT.benchmark_differentiation(", outside)
+    end
+end
+
+@testitem "a new push cancels older Test, AD and pre-commit runs on a PR or dev" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true)
+        # One group per workflow and ref for a pull request, and for
+        # pre-commit on `dev` too, so a new push cancels the older run. Any
+        # other run (`main`, a tag, a release, a merge queue) has a group of
+        # its own and is never cancelled.
+        for name in ("test.yaml", "ad.yaml", "pre-commit.yaml")
+            wf = read(joinpath(dir, ".github", "workflows", name), String)
+            @test occursin("group: \${{ github.workflow }}-\${{ ", wf)
+            @test occursin("github.ref || github.run_id }}", wf)
+            @test occursin("cancel-in-progress: true", wf)
+        end
+        # The docs workflow cancels only a superseded pull request build, so a
+        # push to `main` is not cancelled by the next merge.
+        docs = read(
+            joinpath(dir, ".github", "workflows", "document.yaml"), String
+        )
+        @test occursin(
+            "group: \${{ github.workflow }}-\${{ github.ref }}", docs
+        )
+        @test occursin(
+            "cancel-in-progress: \${{ github.event_name == 'pull_request' }}",
+            docs
+        )
+        @test !occursin("cancel-in-progress: true", docs)
+    end
+end
+
+@testitem "the kit derives a dark logo and the README and docs use it" begin
+    using Test
+    using EpiAwarePackageTools
+
+    light = """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">
+      <path stroke="#71809a" fill="#8090A6"/>
+      <path stroke="#94a3b8" fill="#123456"/>
+    </svg>
+    """
+    function fresh(dir)
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir)
+        assets = joinpath(dir, "docs", "src", "assets")
+        write(joinpath(assets, "logo.svg"), light)
+        return assets
+    end
+    mktempdir() do dir
+        assets = fresh(dir)
+        dark_path = joinpath(assets, "logo-dark.svg")
+        EpiAwarePackageTools.update(dir)
+        dark = read(dark_path, String)
+        # The three shared greys swap, case-insensitively, and nothing else.
+        @test startswith(dark, "<!-- GENERATED by EpiAwarePackageTools")
+        @test occursin("stroke=\"#cbd5e1\" fill=\"#a8b3c4\"", dark)
+        @test occursin("stroke=\"#7c8aa0\" fill=\"#123456\"", dark)
+        @test !occursin("#71809a", dark)
+        # The README title is a picture with a dark source, once.
+        readme = joinpath(dir, "README.md")
+        txt = read(readme, String)
+        @test occursin("prefers-color-scheme: dark", txt)
+        @test count("<img", txt) == 1
+        EpiAwarePackageTools.update(dir)
+        @test read(readme, String) == txt
+        @test read(dark_path, String) == dark
+        # The managed vitepress config picks the dark logo up too.
+        cfg = read(
+            joinpath(dir, "docs", "src", ".vitepress", "config.mts"), String
+        )
+        @test occursin("dark: '/logo-dark.svg'", cfg)
+        # A change to the light logo reaches the file the kit wrote.
+        write(
+            joinpath(assets, "logo.svg"),
+            replace(light, "#123456" => "#abcdef")
+        )
+        EpiAwarePackageTools.update(dir)
+        @test occursin("#abcdef", read(dark_path, String))
+        # Without the marker the file is the package's and is kept.
+        own = "<svg><!-- my own --></svg>\n"
+        write(dark_path, own)
+        EpiAwarePackageTools.update(dir)
+        @test read(dark_path, String) == own
+    end
+    # A hand-written picture in the README is the package's and is left alone.
+    mktempdir() do dir
+        fresh(dir)
+        readme = joinpath(dir, "README.md")
+        custom = replace(
+            read(readme, String),
+            r"<picture>.*</picture>" =>
+                "<picture><img src=\"docs/src/assets/logo.svg\"></picture>"
+        )
+        write(readme, custom)
+        EpiAwarePackageTools.update(dir)
+        @test read(readme, String) == custom
+    end
+    # No light logo, no dark logo.
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir)
+        assets = joinpath(dir, "docs", "src", "assets")
+        rm(joinpath(assets, "logo.svg"))
+        rm(joinpath(assets, "logo-dark.svg"))
+        EpiAwarePackageTools.update(dir)
+        @test !isfile(joinpath(assets, "logo-dark.svg"))
+    end
+end
+
+@testitem "update moves a sub-environment pin to the root's re-pinned rev" begin
+    using Test
+    using Pkg
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    sibling = "22222222-2222-2222-2222-222222222222"
+    other = "33333333-3333-3333-3333-333333333333"
+    url = "https://example.org/Sibling.jl"
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true, benchmarks = true)
+        root = joinpath(dir, "Project.toml")
+        base = read(root, String)
+        function pin_root(rev)
+            return write(
+                root,
+                base * string(
+                    "\n[deps]\nSibling = \"", sibling, "\"\n",
+                    "Other = \"", other, "\"\n",
+                    "\n[sources]\n",
+                    "Sibling = {url = \"", url, "\", rev = \"", rev, "\"}\n",
+                    "Other = {url = \"https://example.org/Other.jl\", ",
+                    "rev = \"root1\"}\n",
+                    "\n[compat]\nSibling = \"0.3\"\n"
+                )
+            )
+        end
+        sources(rel) = get(
+            Pkg.TOML.parsefile(joinpath(dir, split(rel, '/')...)),
+            "sources", Dict()
+        )
+        envs = (
+            "docs/Project.toml", "test/jet/Project.toml",
+            "test/ad/Project.toml", "benchmark/Project.toml",
+        )
+        pin_root("old111")
+        update(dir; ad = true, benchmarks = true)
+        for rel in envs
+            @test sources(rel)["Sibling"]["rev"] == "old111"
+        end
+        # Give one environment a fork and another a path of its own.
+        fork = Dict("url" => "https://example.org/Fork.jl", "rev" => "fork1")
+        edit(rel, name, spec) = begin
+            file = joinpath(dir, split(rel, '/')...)
+            proj = Pkg.TOML.parsefile(file)
+            proj["sources"][name] = spec
+            open(io -> Pkg.TOML.print(io, proj), file, "w")
+        end
+        edit("test/ad/Project.toml", "Sibling", fork)
+        edit("benchmark/Project.toml", "Sibling", Dict("path" => "../Sib"))
+        # Re-pin the root: entries with the root's url follow it.
+        pin_root("new222")
+        update(dir; ad = true, benchmarks = true)
+        for rel in ("docs/Project.toml", "test/jet/Project.toml")
+            @test sources(rel)["Sibling"] ==
+                Dict("url" => url, "rev" => "new222")
+            @test sources(rel)["Other"]["rev"] == "root1"
+        end
+        # A different url or a path belongs to the environment.
+        @test sources("test/ad/Project.toml")["Sibling"] == fork
+        @test sources("benchmark/Project.toml")["Sibling"] ==
+            Dict("path" => "../Sib")
+        # A second sync changes nothing.
+        before = read(joinpath(dir, "docs", "Project.toml"), String)
+        res = update(dir; ad = true, benchmarks = true)
+        @test !("docs/Project.toml" in res.updated)
+        @test read(joinpath(dir, "docs", "Project.toml"), String) == before
+    end
+end
+
+@testitem "update mirrors root pins into test/ADFixtures" begin
+    using Test
+    using Pkg
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    sibling = "22222222-2222-2222-2222-222222222222"
+    url = "https://example.org/Sibling.jl"
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true)
+        root = joinpath(dir, "Project.toml")
+        base = read(root, String)
+        function pin_root(rev)
+            return write(
+                root,
+                base * string(
+                    "\n[deps]\nSibling = \"", sibling, "\"\n",
+                    "\n[sources]\n",
+                    "Sibling = {url = \"", url, "\", rev = \"", rev, "\"}\n",
+                    "\n[compat]\nSibling = \"0.3\"\n"
+                )
+            )
+        end
+        fixtures = joinpath(dir, "test", "ADFixtures", "Project.toml")
+        pin_root("old111")
+        update(dir; ad = true)
+        env = Pkg.TOML.parsefile(fixtures)
+        @test env["deps"]["Sibling"] == sibling
+        @test env["sources"]["Sibling"] ==
+            Dict("url" => url, "rev" => "old111")
+        # The package's own path source is untouched.
+        @test env["sources"]["Wombat"] == Dict("path" => "../..")
+        # A re-pin at the root reaches it.
+        pin_root("new222")
+        update(dir; ad = true)
+        env = Pkg.TOML.parsefile(fixtures)
+        @test env["sources"]["Sibling"]["rev"] == "new222"
+    end
+end
+
+@testitem "update moves a workspace member's own pin to the root's re-pinned rev" begin
+    using Test
+    using Pkg
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    sibling = "22222222-2222-2222-2222-222222222222"
+    url = "https://example.org/Sibling.jl"
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir)
+        root = joinpath(dir, "Project.toml")
+        base = read(root, String)
+        function pin_root(rev)
+            return write(
+                root,
+                base * string(
+                    "\n[deps]\nSibling = \"", sibling, "\"\n",
+                    "\n[sources]\n",
+                    "Sibling = {url = \"", url, "\", rev = \"", rev, "\"}\n"
+                )
+            )
+        end
+        member = joinpath(dir, "test", "Project.toml")
+        function set_member(sources)
+            proj = Pkg.TOML.parsefile(member)
+            proj["sources"] = sources
+            open(io -> Pkg.TOML.print(io, proj), member, "w")
+        end
+        sources() = get(Pkg.TOML.parsefile(member), "sources", Dict())
+        pin_root("old111")
+        # A member with no entry of its own gets none: it reads the root's.
+        update(dir)
+        @test !haskey(sources(), "Sibling")
+        # A member with its own entry for the same url follows the root.
+        set_member(Dict("Sibling" => Dict("url" => url, "rev" => "old111")))
+        pin_root("new222")
+        update(dir)
+        @test sources()["Sibling"] == Dict("url" => url, "rev" => "new222")
+        # An entry with another url or a path stays.
+        fork = Dict("url" => "https://example.org/Fork.jl", "rev" => "fork1")
+        set_member(Dict("Sibling" => fork))
+        update(dir)
+        @test sources()["Sibling"] == fork
+        set_member(Dict("Sibling" => Dict("path" => "../Sib")))
+        update(dir)
+        @test sources()["Sibling"] == Dict("path" => "../Sib")
+    end
+end
+
+@testitem "the managed AI policy workflow is minimal and never runs PR code" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: update
+
+    const WF = ".github/workflows/ai-policy.yaml"
+    const AUTHORSHIP = ".github/workflows/authorship-labels.yaml"
+    rd(dir, rel) = read(joinpath(dir, split(rel, '/')...), String)
+    function fake_pkg(dir)
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"FakePkg\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        return dir
+    end
+
+    mktempdir() do dir
+        scaffold(fake_pkg(dir))
+        wf = rd(dir, WF)
+        @test occursin("MANAGED by EpiAwarePackageTools.scaffold", wf)
+        @test !occursin(r"(?<!\$)\{\{", wf)
+        trigger = "  pull_request_target:\n    types: [opened, edited, "
+        @test occursin(trigger, wf)
+        @test occursin("reopened]\n", wf)
+        @test !occursin(r"(?m)^  pull_request:", wf)
+        m = match(r"(?m)^permissions:\n((?:  .*\n)+)", wf)
+        @test m !== nothing
+        perms = sort(strip.(split(strip(m.captures[1]), '\n')))
+        # `contents: read` is for reading CODEOWNERS at the base branch.
+        @test perms ==
+            ["contents: read", "issues: read", "pull-requests: write"]
+        # Membership of the organisation exempts no one: only the code owners
+        # and the named service bots do.
+        @test occursin("CODEOWNERS", wf)
+        @test !occursin("author_association", wf)
+        @test !occursin("'MEMBER'", wf)
+        @test !occursin("'COLLABORATOR'", wf)
+        @test length(collect(eachmatch(r"permissions:", wf))) == 1
+        @test !occursin("actions/checkout", wf)
+        @test !occursin("head.sha", wf)
+        @test !occursin("head.ref", wf)
+        @test occursin(r"actions/github-script@[0-9a-f]{40}\b", wf)
+        @test occursin(
+            "https://github.com/EpiAware/.github/blob/main/CONTRIBUTING.md" *
+                "#use-of-ai-tools", wf
+        )
+        # The `agreed` label exists in a repo that has the workflow.
+        @test occursin("name: 'agreed'", rd(dir, AUTHORSHIP))
+        # A resync keeps it. An opt-out of the authorship labelling, whose
+        # pull request template holds the boxes it reads, leaves it out.
+        update(dir)
+        @test isfile(joinpath(dir, split(WF, '/')...))
+    end
+    mktempdir() do dir
+        scaffold(fake_pkg(dir); authorship_labels = false)
+        @test !isfile(joinpath(dir, split(WF, '/')...))
+    end
+
+    @testset "the policy rules (node)" begin
+        node = Sys.which("node")
+        if node === nothing
+            @warn "node not found; skipping the AI policy rules test"
+            @test_skip false
+        else
+            harness = joinpath(@__DIR__, "ai_policy_behaviour.mjs")
+            root = pkgdir(EpiAwarePackageTools)
+            for path in (
+                    joinpath(root, "templates", split(WF, '/')...),
+                    joinpath(root, split(WF, '/')...),
+                )
+                @test success(
+                    pipeline(
+                        `$node $harness $path`;
+                        stdout = stdout, stderr = stderr
+                    )
+                )
+            end
+        end
+    end
+end
+
+@testitem "the managed contributors workflow updates the table weekly" begin
+    using Test
+    using EpiAwarePackageTools
+
+    const WF = ".github/workflows/contributors.yaml"
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"FakePkg\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir)
+        wf = read(joinpath(dir, split(WF, '/')...), String)
+        @test occursin("MANAGED by EpiAwarePackageTools.scaffold", wf)
+        @test !occursin(r"(?<!\$)\{\{", wf)
+        @test occursin("schedule:", wf)
+        @test occursin(r"cron: '\d+ \d+ \* \* \d'", wf)
+        @test occursin("workflow_dispatch:", wf)
+        # Not triggered by anything a contributor controls.
+        @test !occursin(r"(?m)^  pull_request", wf)
+        @test !occursin(r"(?m)^  (issues|issue_comment|push):", wf)
+        m = match(r"(?m)^permissions:\n((?:  .*\n)+)", wf)
+        @test m !== nothing
+        perms = sort(strip.(split(strip(m.captures[1]), '\n')))
+        @test perms == ["contents: write", "pull-requests: write"]
+        @test !occursin("actions/checkout", wf)
+        @test occursin(r"actions/github-script@[0-9a-f]{40}\b", wf)
+        for login in (
+                "epiaware-agent[bot]", "dependabot[bot]", "github-actions[bot]",
+            )
+            @test occursin("'$login'", wf)
+        end
+        @test occursin(raw"/(\[bot\]|-bot)$/", wf)
+        @test occursin(".github/contributors.toml", wf)
+        # Co-authors named in a commit trailer are not read.
+        @test !occursin("Co-authored-by", wf)
+    end
+
+    @testset "the filtering and rendering rules (node)" begin
+        node = Sys.which("node")
+        if node === nothing
+            @warn "node not found; skipping the contributors rules test"
+            @test_skip false
+        else
+            harness = joinpath(@__DIR__, "contributors_behaviour.mjs")
+            root = pkgdir(EpiAwarePackageTools)
+            for path in (
+                    joinpath(root, "templates", split(WF, '/')...),
+                    joinpath(root, split(WF, '/')...),
+                )
+                @test success(
+                    pipeline(
+                        `$node $harness $path`;
+                        stdout = stdout, stderr = stderr
+                    )
+                )
+            end
+        end
+    end
+end
+
+@testitem "the AD page reports a crashed backend and builds on" begin
+    using Test
+    using EpiAwarePackageTools
+
+    root = pkgdir(EpiAwarePackageTools)
+    page = read(
+        joinpath(
+            root, "templates", "docs", "src", "benchmarks", "ad-comparison.jl"
+        ),
+        String
+    )
+    first_line = first(findfirst("## crash-report:start", page))
+    last_line = last(findfirst("## crash-report:end", page))
+    section = page[first_line:last_line]
+
+    # The page's own reporting code, run against a stand-in worker that writes
+    # two scenarios and dies part way for some backends.
+    worker = raw"""
+    name, names_file, out_file = ARGS
+    open(out_file, "w") do io
+        println(io, "running\ts1")
+        println(io, "row\ts1\t1.0e-6\t1024.0")
+        println(io, "running\ts2")
+        flush(io)
+        # Windows has no such signals, so it exits with the shell's codes.
+        name == "Killed" &&
+            (Sys.iswindows() ? exit(137) : ccall(:raise, Cint, (Cint,), 9))
+        name == "Aborted" &&
+            (Sys.iswindows() ? exit(134) : ccall(:abort, Cvoid, ()))
+        name == "Erroring" && error("a bug")
+        println(io, "row\ts2\t2.0e-6\t2048.0")
+    end
+    """
+    function load(names)
+        m = Module(:CrashPage)
+        Core.eval(m, :(DataFrame(x) = x))
+        Core.eval(m, :(const BACKEND_WORKER = $worker))
+        Core.eval(m, :(const backend_entries = [(; name) for name in $names]))
+        scenarios = :([(; name = "s1"), (; name = "s2")])
+        Core.eval(m, :(const scenario_list = $scenarios))
+        include_string(m, section)
+        return m
+    end
+    # The page's globals are newer than this test's world.
+    recorded(m) = Base.invokelatest(getglobal, m, :crashes)
+
+    annotations = tempname()
+    withenv("EPIAWARE_ANNOTATIONS" => annotations) do
+        m = load(["Good", "Killed", "Aborted", "AlsoGood"])
+        rows = Base.invokelatest(m.measure_backends)
+        # A crash does not fail the build, and every other backend's rows stay.
+        @test unique(r.backend for r in rows) == ["Good", "AlsoGood"]
+        @test length(rows) == 4
+        @test rows[1] == (;
+            backend = "Good", scenario = "s1", time_us = 1.0, bytes_kb = 1.0,
+        )
+        @test [(c.backend, c.reason, c.scenario) for c in recorded(m)] == [
+            ("Killed", "signal 9", "s2"), ("Aborted", "signal 6", "s2"),
+        ]
+        note = Base.invokelatest(m.crash_note)
+        @test occursin("`Killed` crashed (signal 9) while measuring `s2`", note)
+        @test occursin("`Aborted` crashed (signal 6)", note)
+        lines = readlines(annotations)
+        @test lines[1] == "::warning title=AD backend crashed::Killed " *
+            "crashed (signal 9) while measuring s2"
+        @test length(lines) == 2
+
+        # A Julia error is a bug, not a crash, and still fails the build.
+        bug = load(["Good", "Erroring"])
+        err = try
+            Base.invokelatest(bug.measure_backends)
+            nothing
+        catch e
+            e
+        end
+        @test err isa ErrorException
+        @test occursin("Erroring (exit code 1)", err.msg)
+        # The worker's exception and scenario are in the error itself.
+        @test occursin("Erroring, on s2:\nERROR: a bug", err.msg)
+        @test isempty(recorded(bug))
+        @test Base.invokelatest(bug.crash_note) == ""
+    end
+
+    # The page shows a crashed backend, and the runner prints the annotations.
+    @test occursin("\"crashed (\$(c.reason))\"", page)
+    runner = read(
+        joinpath(root, "templates", "docs", "run_literate_tutorial.jl"), String
+    )
+    @test occursin("ENV[\"EPIAWARE_ANNOTATIONS\"]", runner)
+    @test occursin("print(read(annotations, String))", runner)
+
+    # A page that fails still has its annotations printed.
+    dir = mktempdir()
+    input = joinpath(dir, "page.jl")
+    write(
+        input, """
+        open(io -> println(io, "::warning::noted"),
+            ENV["EPIAWARE_ANNOTATIONS"], "a")
+        error("the page fails")
+        """
+    )
+    script = joinpath(root, "templates", "docs", "run_literate_tutorial.jl")
+    out, errs = IOBuffer(), IOBuffer()
+    cmd = `$(Base.julia_cmd()) --project=$(Base.active_project()) $script
+        $input $dir`
+    proc = run(pipeline(ignorestatus(cmd); stdout = out, stderr = errs))
+    @test !success(proc)
+    @test occursin("::warning::noted", String(take!(out)))
+    @test occursin("the page fails", String(take!(errs)))
+end
+
+@testitem "the managed contributing page links the governance document" begin
+    using Test
+    using EpiAwarePackageTools
+
+    link = "https://github.com/EpiAware/.github/blob/main/GOVERNANCE.md"
+    function page(; kwargs...)
+        dir = mktempdir()
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"FakePkg\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; kwargs...)
+        rel = joinpath("docs", "src", "developer", "contributing.md")
+        return read(joinpath(dir, rel), String)
+    end
+
+    @test count(link, page()) == 1
+    # Another organisation's page stands on its own.
+    @test !occursin(link, page(; org = "Acme"))
 end

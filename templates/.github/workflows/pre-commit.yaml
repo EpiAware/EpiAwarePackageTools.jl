@@ -8,12 +8,15 @@ on:
   merge_group:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A new push cancels the older run on the same pull request or on `dev`, so
+  # superseded runs do not queue. Every other run (each merge to `main`, a tag,
+  # a release) gets its own group and completes.
+  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/dev') && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   pre-commit:
-    uses: EpiAware/.github/.github/workflows/runic-check.yml@51fe4831af6b9259b6e05789af1d012d29d0c0d5
+    uses: EpiAware/.github/.github/workflows/runic-check.yml@221c2a744d46cf23f81ca3e93f96e3e7a06cb49c
     with:
       # `runic-check.yml` does not install Runic itself: pre-commit's native
       # `language: julia` builds the hook's own env from the

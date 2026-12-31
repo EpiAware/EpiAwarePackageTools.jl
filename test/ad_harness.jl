@@ -265,8 +265,38 @@
             backends = reg.backends,
         )
         @test failures(() -> test_reference_gradients(bad)) == 1
-        # Opt out by the registry (with a reason), or by size.
-        test_reference_gradients(bad; max_dim = 1)
+        # A long input is checked along random directions instead.
+        @test failures(() -> test_reference_gradients(bad; max_dim = 1)) == 1
+        test_reference_gradients(reg; max_dim = 1)
+        # An entry at the end of its range is differenced to one side.
+        ends(x) = x[1] < 0 || x[2] > 1 ? -Inf : sum(abs2, x)
+        at_end = DIT.Scenario{:gradient, :out}(
+            ends, [0.0, 1.0]; name = "at_end", res1 = [0.0, 2.0]
+        )
+        ended = (
+            scenarios = (; with_reference = true) -> [at_end],
+            backends = reg.backends,
+        )
+        test_reference_gradients(ended)
+        test_reference_gradients(ended; max_dim = 1)
+        # The log names what was not compared, which a passing total hides.
+        bare = DIT.Scenario{:gradient, :out}(
+            x -> sum(abs2, x), θ; name = "bare"
+        )
+        mixed = (
+            scenarios = (; with_reference = true) -> [at_end, wrong_ref, bare],
+            backends = reg.backends,
+            reference_skip_scenarios = () -> Dict("wrong_ref" => "kink"),
+        )
+        logs, _ = Test.collect_test_logs() do
+            test_reference_gradients(mixed)
+        end
+        line = only(filter(l -> startswith(l.message, "Reference"), logs))
+        @test line.kwargs[:compared] == 1
+        @test line.kwargs[:in_reference_skip_scenarios] == ["wrong_ref"]
+        @test line.kwargs[:without_a_reference] == ["bare"]
+
+        # Opt out by the registry, with a reason.
         test_reference_gradients(
             merge(
                 bad,
@@ -443,7 +473,12 @@
 
         @testset "prepares at zero(x), then evaluates at x (#568)" begin
             seen = Vector{Vector{Float64}}()
-            f_rec = θ -> (push!(seen, copy(ReverseDiff.value(θ))); sum(abs2, θ))
+            # Records the plain points, leaving ForwardDiff's duals through.
+            function f_rec(θ)
+                v = ReverseDiff.value(θ)
+                v isa Vector{Float64} && push!(seen, copy(v))
+                return sum(abs2, θ)
+            end
             θ = [1.0, 2.0]
             s_rec = DIT.Scenario{:gradient, :out}(
                 f_rec, θ; name = "recorded", res1 = 2 .* θ
@@ -737,9 +772,9 @@ end
         Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
         return ts
     end
-    function tally(s, b)
+    function tally(s, b; reg = nothing)
         return @testset Tally "t" begin
-            check_broken([s], b; strict = true, label = "b")
+            check_broken([s], b; strict = true, label = "b", reg)
         end
     end
     # A declared-broken entry whose replay is wrong stays broken.
@@ -748,7 +783,410 @@ end
     # One that works is reported as fixed, a failure under `strict`.
     r = tally(fine, compiled)
     @test (r.fails, r.broken) == (1, 0)
-    # A backend with no recorded tape takes the same path and is unchanged.
+    # A backend with no recorded tape is unchanged.
     r = tally(stale, AutoForwardDiff())
     @test (r.fails, r.broken) == (1, 0)
+
+    # A branch the preparation point and `θ` are both short of is found only
+    # by replaying elsewhere, which needs the registry's replay points.
+    far(x) = x[1] > 1.5 ? sum(abs2, x) : sum(x)
+    later = DIT.Scenario{:gradient, :out}(
+        far, θ; name = "far", res1 = ref(far, θ)
+    )
+    r = tally(later, compiled)
+    @test (r.fails, r.broken) == (1, 0)
+    r = tally(later, compiled; reg = (;))
+    @test (r.fails, r.broken) == (0, 1)
+    r = tally(fine, compiled; reg = (;))
+    @test (r.fails, r.broken) == (1, 0)
+end
+
+@testitem "AD harness flags an objective that does not infer a concrete type" begin
+    using Test
+    using EpiAwarePackageTools
+    using ADTypes: AutoForwardDiff, AutoEnzyme
+    using DifferentiationInterface: Constant
+    import DifferentiationInterfaceTest as DIT
+    import ForwardDiff
+
+    mutable struct CountingTestSet <: Test.AbstractTestSet
+        description::String
+        fails::Int
+    end
+    CountingTestSet(desc::String; kwargs...) = CountingTestSet(desc, 0)
+    function Test.record(ts::CountingTestSet, child::CountingTestSet)
+        ts.fails += child.fails
+        return child
+    end
+    function Test.record(ts::CountingTestSet, res::Test.Result)
+        (res isa Test.Fail || res isa Test.Error) && (ts.fails += 1)
+        return res
+    end
+    function Test.finish(ts::CountingTestSet)
+        Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
+        return ts
+    end
+    function failures(f)
+        ts = @testset CountingTestSet "failures" begin
+            f()
+        end
+        return ts.fails
+    end
+
+    # A stable objective, one that infers `Any` because a `Ref{Any}` hides the
+    # value's type, and a stable one with a context.
+    stable(θ) = sum(abs2, θ)
+    hidden(θ) = Ref{Any}(sum(abs2, θ))[]
+    with_context(θ, c) = sum(abs2, θ .- c)
+    θ = [1.0, 2.0]
+    scen(f, name, args...) = DIT.Scenario{:gradient, :out}(
+        f, θ, args...; name = name
+    )
+    ctx = Constant([0.5, 0.5])
+    good = [scen(stable, "stable"), scen(with_context, "ctx", ctx)]
+    bad = scen(hidden, "hidden")
+    # A type built from a run-time `Int`, as in the case that returned a wrong
+    # gradient on Enzyme forward: the compiler cannot see which method runs, and
+    # the methods return different types.
+    struct Flag{B} end
+    flag(n::Int) = Flag{n > 0}()
+    weigh(::Flag{true}, θ) = sum(abs2, θ)
+    weigh(::Flag{false}, θ) = 0
+    by_int(θ) = weigh(flag(length(θ)), θ)
+    typed_by_int = scen(by_int, "typed_by_int")
+
+    @testset "the helper names the scenarios that do not infer" begin
+        gaps = EpiAwarePackageTools._ad_return_type_gaps
+        @test isempty(gaps(good))
+        @test gaps([good; bad]) == ["hidden"]
+        @test gaps([typed_by_int]) == ["typed_by_int"]
+    end
+
+    # A stand-in for Enzyme forward: the check reads only the backend's type
+    # and its mode's type name, so Enzyme need not be loaded.
+    struct ForwardMode end
+    struct ReverseMode end
+    forward = AutoEnzyme(mode = ForwardMode())
+    reverse_mode = AutoEnzyme(mode = ReverseMode())
+    check = EpiAwarePackageTools._check_return_types
+
+    @testset "Enzyme forward fails on an objective that infers Any" begin
+        @test failures(() -> check("Enzyme", forward, [bad])) == 1
+        @test failures(() -> check("Enzyme", forward, [bad, typed_by_int])) == 1
+        @test failures(() -> check("Enzyme", forward, good)) == 0
+    end
+
+    @testset "other backends are not checked" begin
+        @test_logs check("ForwardDiff", AutoForwardDiff(), [bad])
+        @test_logs check("Enzyme reverse", reverse_mode, [bad])
+        @test failures(() -> check("Enzyme reverse", reverse_mode, [bad])) == 0
+    end
+end
+
+@testitem "the run_selected script fails on a bad or empty run" begin
+    template = joinpath(
+        dirname(@__DIR__), "templates", "test", "ad", "run_selected.jl"
+    )
+    mktempdir() do dir
+        script = joinpath(dir, "run_selected.jl")
+        write(
+            script,
+            replace(
+                read(template, String),
+                "{{AD_BACKEND_PACKAGES}}" => "ForwardDiff"
+            )
+        )
+        mkpath(joinpath(dir, "ADFixtures", "src"))
+        write(
+            joinpath(dir, "ADFixtures", "Project.toml"),
+            "name = \"ADFixtures\"\n" *
+                "uuid = \"9d1b0a52-6f0e-4f39-9c5e-2f6b1a1f0c11\"\n"
+        )
+        write(
+            joinpath(dir, "ADFixtures", "src", "ADFixtures.jl"),
+            """
+            module ADFixtures
+            f_ok(θ) = sum(abs2, θ)
+            f_throws(θ) = sum(abs2, Float64.(θ))
+            scen(name, f, res1) = (;
+                name, f, x = [1.0, 2.0], contexts = (), res1,
+                prep_args = (; x = [0.0, 0.0], contexts = ()),
+            )
+            scenarios(; with_reference = true) = [
+                scen("right", f_ok, [2.0, 4.0]),
+                scen("wrong", f_ok, [0.0, 0.0]),
+                scen("throwing", f_throws, [2.0, 4.0]),
+                scen("skipped", f_ok, [2.0, 4.0]),
+            ]
+            backends() = [
+                (name = "ForwardDiff", backend = Main.AutoForwardDiff()),
+            ]
+            backend_skip_scenarios() =
+                Dict("ForwardDiff" => Set(["skipped"]))
+            end
+            """
+        )
+        sep = Sys.iswindows() ? ';' : ':'
+        path = join([Base.load_path(); dir], sep)
+        function run_script(scenario; shard = "1/1")
+            out = IOBuffer()
+            cmd = addenv(
+                `$(Base.julia_cmd()) --color=no $script --scenario $scenario`,
+                "JULIA_LOAD_PATH" => path, "AD_SHARD" => shard
+            )
+            proc = run(pipeline(ignorestatus(cmd); stdout = out, stderr = out))
+            return proc.exitcode, String(take!(out))
+        end
+
+        code, log = run_script("right")
+        @test code == 0
+        @test occursin("test items in test/ad not run", log)
+        @test occursin("done: 1 PASS, 0 MISMATCH, 0 ERROR, 0 SKIPPED", log)
+        for (name, count) in (
+                "wrong" => "1 MISMATCH, 0 ERROR",
+                "throwing" => "0 MISMATCH, 1 ERROR",
+            )
+            code, log = run_script(name)
+            @test code == 1
+            summary = last(split(log, "done: "))
+            @test occursin(count, summary)
+            @test occursin(name, summary)
+        end
+        @test first(run_script("skipped")) == 1
+        code, log = run_script("right"; shard = "2/2")
+        @test code == 1
+        @test occursin("done: 0 PASS", log)
+    end
+end
+
+@testitem "a compiled ReverseDiff tape is replayed away from its record" begin
+    using ADTypes: AutoForwardDiff, AutoReverseDiff
+    import DifferentiationInterface as DI
+    using ReverseDiff, ForwardDiff
+    using EpiAwarePackageTools: run_selected, _replay_failures
+
+    # A formula chosen by value: right at the record point, wrong past it.
+    switch(θ, c) = θ[1] > 1 ? c * θ[1]^2 : c * θ[1]
+    smooth(θ, c) = c * θ[1]^2
+    scen(name, f) = (;
+        name, f, x = [0.5], contexts = (DI.Constant(3.0),), res1 = nothing,
+        prep_args = (; x = [0.0], contexts = (DI.Constant(3.0),)),
+    )
+    compiled = AutoReverseDiff(; compile = true)
+    scens = [scen("switch", switch), scen("smooth", smooth)]
+    reg = (; backends = () -> [(name = "compiled", backend = compiled)])
+
+    failed = _replay_failures(reg, scens, compiled, 1.0e-10)
+    @test first.(failed) == ["switch"]
+    @test isempty(
+        _replay_failures(
+            reg, scens, AutoReverseDiff(; compile = false), 1.0e-10
+        )
+    )
+    # Points from the registry replace the defaults.
+    same_side = (;
+        replay_points = () -> Dict("switch" => [[0.2], [0.9]]),
+    )
+    @test isempty(
+        _replay_failures(same_side, scens, compiled, 1.0e-10)
+    )
+
+    # A wrong value with a right gradient is a failure too.
+    offset(θ, c) = θ[1] + (θ[1] > 1 ? c : 0)
+    failed = _replay_failures(
+        reg, [scen("offset", offset)], compiled, 1.0e-10
+    )
+    @test first.(failed) == ["offset"]
+
+    # A scalar point is replayed, and a function that evaluates nowhere else
+    # is reported rather than passed.
+    scalar = merge(scen("scalar", (θ, c) -> θ > 1 ? c * θ : θ), (; x = 0.5))
+    failed = _replay_failures(reg, [scalar], compiled, 1.0e-10)
+    @test first.(failed) == ["scalar"]
+    at(v) = v isa ForwardDiff.Dual ? ForwardDiff.value(v) : v
+    narrow(θ, c) = at(θ[1]) == 0.5 ? c * θ[1] : error("outside")
+    failed = _replay_failures(
+        reg, [scen("narrow", narrow)], compiled, 1.0e-10
+    )
+    @test occursin("nothing was replayed", last(only(failed)))
+
+    # A scenario whose own point does not evaluate is replayed at the others.
+    hole(θ, c) = θ[1] == 0.5 ? error("outside") : switch(θ, c)
+    failed = _replay_failures(reg, [scen("hole", hole)], compiled, 1.0e-10)
+    @test first.(failed) == ["hole"]
+
+    # A tape recorded where the score is `-Inf` must not stay there.
+    dead(θ, c) = θ[1] > 1 ? c * θ[1] : θ[1] - Inf
+    failed = _replay_failures(reg, [scen("dead", dead)], compiled, 1.0e-10)
+    @test first.(failed) == ["dead"]
+
+    # A finite value with a `NaN` gradient fails rather than being skipped.
+    spike(θ, c) = c * θ[1] + (θ[1] > 1 ? sqrt(θ[1] - θ[1]) : zero(θ[1]))
+    failed = _replay_failures(reg, [scen("spike", spike)], compiled, 1.0e-10)
+    @test occursin("no finite gradient", last(only(failed)))
+
+    # A gradient that is zero everywhere fails unless the registry says so.
+    flat(θ, c) = c + zero(θ[1])
+    failed = _replay_failures(reg, [scen("flat", flat)], compiled, 1.0e-10)
+    @test occursin("zero at every point", last(only(failed)))
+    meant = (; zero_gradient_scenarios = () -> Dict("flat" => "a constant"))
+    @test isempty(
+        _replay_failures(meant, [scen("flat", flat)], compiled, 1.0e-10)
+    )
+
+    # Both gradients are 3 at the scenarios' own point.
+    registry = (;
+        scenarios = (; with_reference = true) -> [
+            merge(s, (; res1 = [3.0])) for s in scens
+        ],
+        backends = reg.backends,
+    )
+    results = run_selected(registry; verbose = false)
+    @test [r.status for r in results] == [:mismatch, :pass]
+end
+
+@testitem "a scenario that captures a boxed variable is named" begin
+    using EpiAwarePackageTools: _boxed_scenarios
+
+    function boxed()
+        scale = 1.0
+        scale = 2.0
+        return θ -> scale * θ[1]
+    end
+    plain = let scale = 2.0
+        θ -> scale * θ[1]
+    end
+    # The box sits under a captured function, a struct field or an array.
+    nested = let g = boxed()
+        θ -> g(θ)
+    end
+    field = Base.Fix1(map, boxed())
+    held = let fs = Any[plain, boxed()]
+        θ -> fs[1](θ)
+    end
+    # A function that holds itself through an array is walked once.
+    cycle = let fs = Any[]
+        f = θ -> length(fs) * θ[1]
+        push!(fs, f)
+        f
+    end
+    scenarios = [
+        (; name, f, contexts = ()) for (name, f) in (
+                ("boxed", boxed()), ("plain", plain), ("nested", nested),
+                ("field", field), ("held", held), ("cycle", cycle),
+            )
+    ]
+    context = (; name = "context", f = plain, contexts = (boxed(),))
+    @test _boxed_scenarios([scenarios; context]) ==
+        ["boxed", "nested", "field", "held", "context"]
+
+    # The check says that it ran, and over how many.
+    @test_logs (:info, "Scenarios checked for boxed captures") begin
+        EpiAwarePackageTools._check_boxed_captures(scenarios[2:2])
+    end
+end
+
+@testitem "run_selected reports a boxed capture as a mismatch" begin
+    using EpiAwarePackageTools: run_selected
+    using ADTypes: AutoForwardDiff
+    using DifferentiationInterface: DifferentiationInterface
+    using DifferentiationInterfaceTest: DifferentiationInterfaceTest as DIT
+    using ForwardDiff: ForwardDiff
+
+    function boxed()
+        scale = 1.0
+        scale = 2.0
+        return θ -> scale * θ[1]
+    end
+    reg = (
+        scenarios = (; with_reference = true) -> [
+            DIT.Scenario{:gradient, :out}(
+                boxed(), [1.0]; name = "boxed", res1 = [2.0]
+            ),
+        ],
+        backends = () -> [(name = "FD", backend = AutoForwardDiff())],
+    )
+    result = only(run_selected(reg; verbose = false))
+    @test result.status == :mismatch
+    @test result.detail == "MISMATCH (boxed variable); was PASS"
+end
+
+@testitem "AD harness flags a gradient that changes a constant input" begin
+    using Test
+    using EpiAwarePackageTools
+    using ADTypes: AutoForwardDiff
+    using DifferentiationInterface: DifferentiationInterface, Constant, Cache
+    import DifferentiationInterfaceTest as DIT
+    import ForwardDiff
+
+    # An objective that writes to its context, as a backend can.
+    writes(θ, c) = (c[2] += 1; sum(abs2, θ) * c[1])
+    keeps(θ, c) = sum(abs2, θ) * c[1]
+    θ = [1.0, 2.0]
+    scen(f, name, ctx) = DIT.Scenario{:gradient, :out}(
+        f, θ, ctx; res1 = 2 .* θ, name = name
+    )
+    reg = (
+        scenarios = (; with_reference = true) -> [
+            scen(keeps, "keeps", Constant([1.0, 0.0])),
+            scen(writes, "writes", Constant([1.0, 0.0])),
+            scen(writes, "writes a cache", Cache([1.0, 0.0])),
+        ],
+        backends = () -> [(name = "ForwardDiff", backend = AutoForwardDiff())],
+        backend_skip_scenarios = () -> Dict{String, Vector{String}}(),
+    )
+
+    results = run_selected(reg; verbose = false)
+    details = Dict(r.scenario => r.detail for r in results)
+    @test details["writes"] == "MISMATCH (changed an input)"
+    @test details["keeps"] == "PASS"
+    @test details["writes a cache"] != "MISMATCH (changed an input)"
+
+    intact(s) = last(
+        EpiAwarePackageTools._gradient(
+            DifferentiationInterface, s, AutoForwardDiff()
+        )
+    )
+    @test intact(scen(keeps, "keeps", Constant([1.0, 0.0])))
+    @test !intact(scen(writes, "writes", Constant([1.0, 0.0])))
+    @test intact(scen(writes, "cache", Cache([1.0, 0.0])))
+    # `NaN` in a constant compares by bytes.
+    @test intact(scen(keeps, "NaN", Constant([1.0, NaN])))
+    # The check records a failure, which is collected here rather than raised.
+    mutable struct Collect <: Test.AbstractTestSet
+        description::String
+        fails::Int
+    end
+    Collect(desc::String; kwargs...) = Collect(desc, 0)
+    Test.record(ts::Collect, res::Test.Fail) = (ts.fails += 1; res)
+    Test.record(ts::Collect, res) = res
+    Test.finish(ts::Collect) = ts
+    check(f) = EpiAwarePackageTools._check_inputs_intact(
+        "ForwardDiff", AutoForwardDiff(), [scen(f, "s", Constant([1.0, 0.0]))]
+    )
+    logged = (:error, r"changed the point or a constant")
+    @test_logs logged match_mode = :any begin
+        ts = @testset Collect "collect" begin
+            check(writes)
+        end
+        @test ts.fails == 1
+    end
+    @test_logs check(keeps)
+end
+
+@testitem "default replay points leave no element shifted to zero" begin
+    using Test
+    using EpiAwarePackageTools: _default_replay_points
+
+    x = [0.4, 1.2, 0.0]
+    points = _default_replay_points(x)
+    # `0.4 - 0.4` and `1.2 - 1.2` would be zero.
+    @test all(p -> !iszero(p[1]) && !iszero(p[2]), points)
+    # An element that starts at zero may stay there.
+    @test any(p -> iszero(p[3]), points)
+    @test any(p -> p[1] < 0, points)
+    @test !isempty(_default_replay_points(Float32[0.3, 2.5]))
+    for x in (Float32[0.3, 2.5], Float32[0.3 1.0; 2.5 0.1])
+        @test all(p -> eltype(p) == Float32, _default_replay_points(x))
+    end
 end

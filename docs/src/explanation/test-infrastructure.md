@@ -49,8 +49,14 @@ Each check in `test/package/quality.jl` is a `:quality` `@testitem` that calls a
 - [`test_formatting`](@ref) so source matches the pinned formatter.
 - [`test_linting`](@ref) for JET static analysis.
 - [`test_ext_ambiguities`](@ref) for packages with extensions.
+- `test_source_pins` so each environment pins the git sources its dependencies name.
+  It counts an environment that is not instantiated as `Broken`, without failing.
 
 Configure the checks in `qa_config.jl`, not `quality.jl`.
+
+CI runs the quality items in one job, on Linux with the current Julia release.
+The other jobs, such as those for the oldest Julia and for Windows, pass `skip_quality`.
+The unit tests run in those jobs, but JET and the other checks do not analyse code that only they would reach through a branch on the operating system or Julia version.
 
 ::: details What `QA_CONFIG` holds
 
@@ -83,9 +89,11 @@ The flags are `placeholders`, `prose` and `bullets`, and each defaults to `true`
 A new README fails the placeholders check until you fill in its placeholder text.
 
 - [`test_readme_placeholders`](@ref) fails on unfilled scaffold placeholder text.
-- [`test_readme_prose`](@ref) fails on words in [`BANNED_README_WORDS`](@ref), on sentences over a length limit, and on a line that holds more than one sentence.
+- [`test_readme_prose`](@ref) fails on words in `BANNED_README_WORDS`, on sentences over a length limit, and on a line that holds more than one sentence.
 - [`test_docs_prose`](@ref) applies the same three rules to each page under `docs/src` and to the comment lines of each tutorial source.
   Set `docs = (; ignore = [...])` or `docs = (; enabled = false)` in `qa_config.jl` to skip files or switch it off.
+- [`test_docs_logo`](@ref) fails when `docs/src/assets/logo.svg` is missing or is still the placeholder the kit seeds, or when a favicon is missing.
+  Set `docs_logo = false` in `qa_config.jl` to switch it off.
 - [`test_readme_bullets`](@ref) fails on Why-section bullets that open with a bold label and a colon, that run to more than one sentence, or that number outside 3 to 6.
 
 ::: details Check details

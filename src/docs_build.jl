@@ -16,9 +16,9 @@ Generic documentation-build machinery shared across EpiAware packages.
 [`build_docs`](@ref) runs the whole standard build for a package module; the
 managed `docs/make.jl` is a thin caller that forwards the package-owned
 `pages.jl` + `docs_config.jl` values. The individual steps
-([`build_index`](@ref), [`build_release_notes`](@ref),
-[`build_benchmark_page`](@ref), [`build_api_pages`](@ref),
-[`build_llms_txt`](@ref)) are public so they
+([`build_index`](@ref), `build_release_notes`,
+[`build_benchmark_page`](@ref), `build_api_pages`,
+`build_llms_txt`) are public so they
 can be unit-tested and reused in isolation.
 """
 module DocsBuild
@@ -256,6 +256,11 @@ function _is_fence_delimiter(line::AbstractString)
         startswith(line, "~~~")
 end
 
+# Whether `line` opens a fence that can hold pasted output.
+function _is_output_fence(line::AbstractString)
+    return occursin(r"^(```+|~~~+)\s*(text|output)?\s*$", line)
+end
+
 # Whether `line` is an indented (4-space) CommonMark code block line. A
 # per-line property, not a toggled span, so callers need no carried state.
 function _is_indented_code_line(line::AbstractString)
@@ -318,6 +323,66 @@ function _strip_line_comments_outside_code_spans(
     return String(take!(out)), in_comment
 end
 
+# A `<picture>` block that names the package logo (`assets/logo.svg` or
+# `assets/logo-dark.svg`), which may span lines. The home page shows the logo
+# in the navbar, so the whole block goes, not only its `<img>`.
+const _LOGO_PICTURE = Regex(
+    "[ \\t]*<picture>(?:(?!</picture>).)*?assets/logo(?:-dark)?\\.svg" *
+        "(?:(?!</picture>).)*</picture>[ \\t]*", "s"
+)
+
+_without_logo_picture(text::AbstractString) = replace(text, _LOGO_PICTURE => "")
+
+const _CONTRIBUTORS_TABLE = Regex(
+    "<!-- ALL-CONTRIBUTORS-LIST:START.*?-->(.*?)" *
+        "<!-- ALL-CONTRIBUTORS-LIST:END -->", "s"
+)
+
+# The README's all-contributors table as raw HTML, which Documenter would
+# otherwise show as text.
+function _raw_contributors(text::AbstractString)
+    return replace(
+        text, _CONTRIBUTORS_TABLE => function (block)
+            table = replace(block, r"<!--.*?-->"s => "")
+            return string("```@raw html\n", strip(table), "\n```")
+        end
+    )
+end
+
+# An opening fence that names Julia: ```` ```julia ```` with nothing or an
+# attribute after it, not ```` ```julia-repl ````, which holds a REPL
+# transcript and is not runnable code.
+_is_julia_fence(line::AbstractString) = occursin(r"^```julia(?![\w-])", line)
+
+# The Pkg calls that change the active environment.
+const _PKG_MUTATION = Regex(
+    "\\bPkg\\.(?:add|develop|dev|rm|remove|activate|update|up|pin|free|" *
+        "resolve|instantiate|build|gc|compat)\\b"
+)
+
+# The line numbers of the Julia fences in `lines` whose code changes the
+# environment. Run as an `@example`, an install snippet such as
+# `Pkg.add(url = ...)` rewrites the docs environment's `[sources]` entry for
+# the package under build, so those fences stay plain code.
+function _environment_fences(lines::AbstractVector{<:AbstractString})
+    found = Set{Int}()
+    i = 1
+    while i <= length(lines)
+        if _is_julia_fence(lines[i])
+            first = i
+            i += 1
+            while i <= length(lines) && !startswith(lines[i], "```")
+                if occursin(_PKG_MUTATION, lines[i])
+                    push!(found, first)
+                end
+                i += 1
+            end
+        end
+        i += 1
+    end
+    return found
+end
+
 @doc raw"""
     build_index(; readme, dest, repo, execute=true,
                 rewrites=Pair{String,String}[], strip_sections=String[])
@@ -325,8 +390,8 @@ end
 Generate `dest` (the docs home page) from the package `readme`.
 
 The managed badge block (between the `<!-- badges:start -->` /
-`<!-- badges:end -->` markers) and an inline logo `<img>` in the title are
-removed. Every other HTML comment is stripped too, including multi-line ones:
+`<!-- badges:end -->` markers) and the logo in the title are removed, whether
+it is an inline `<img>` or a `<picture>` block with a dark-mode `<source>`. Every other HTML comment is stripped too, including multi-line ones:
 DocumenterVitepress' typographic pass turns the `--` inside a surviving
 comment into an en-dash, rendering the marker as literal text. The
 README itself is left untouched. All four CommonMark code forms are
@@ -334,10 +399,17 @@ recognised, so a `<!-- -->` shown as literal example text inside a fence, an
 indented block or an inline code span survives verbatim.
 
 ```julia fences become runnable `@example readme` blocks when `execute` is
-`true`. Each `from => to` in `rewrites` is applied line by line. Any heading
+`true`, except a fence that calls `Pkg.add`, `Pkg.develop` or another `Pkg`
+call that changes the environment, which stays plain code: run in the docs
+build, an install snippet would rewrite the docs environment's `[sources]`
+entry for the package. A ```` ```julia-repl ```` fence is never run. Each `from => to` in `rewrites` is applied line by line. Any heading
 listed in `strip_sections` is dropped together with its body, up to the next
 heading of the same or a higher level; the managed build hardcodes no such
 section.
+
+An untagged, `text` or `output` fence with only blank lines between it and a
+block that runs is that block's pasted output, so it is dropped: the page shows
+the real output.
 """
 function build_index(;
         readme::AbstractString, dest::AbstractString,
@@ -355,7 +427,15 @@ function build_index(;
     strip_level = 0
     in_fence = false
     in_comment = false
-    for line in eachline(readme)
+    # Whether the open fence runs, whether only blank lines have followed one
+    # that did, and whether its pasted output is being dropped.
+    running = false
+    after_run = false
+    dropping = false
+    text = _raw_contributors(_without_logo_picture(read(readme, String)))
+    lines = collect(eachline(IOBuffer(text)))
+    env_fences = execute ? _environment_fences(lines) : Set{Int}()
+    for (number, line) in enumerate(lines)
         if occursin("<!-- badges:start -->", line)
             in_badges = true
             continue
@@ -364,6 +444,17 @@ function build_index(;
             continue
         end
         in_badges && continue
+        if dropping
+            dropping = !_is_fence_delimiter(line)
+            continue
+        end
+        if after_run && !isempty(strip(line))
+            after_run = false
+            if _is_output_fence(line)
+                dropping = true
+                continue
+            end
+        end
         if in_comment
             # Comment state wins over fence state: a fence delimiter falling
             # inside a still-open comment does not toggle `in_fence`.
@@ -391,7 +482,12 @@ function build_index(;
         was_in_fence = in_fence
         _is_fence_delimiter(line) && (in_fence = !in_fence)
         in_indented_code = !was_in_fence && _is_indented_code_line(line)
-        if execute && startswith(line, "```julia")
+        if was_in_fence && !in_fence
+            after_run, running = running, false
+        end
+        if execute && !was_in_fence && _is_julia_fence(line) &&
+                !(number in env_fences)
+            running = true
             println(buf, "```@example readme")
         elseif occursin("docs/src/assets/logo.svg", line)
             println(
@@ -503,6 +599,23 @@ function _release_date(release)
     return length(stamp) >= 10 ? String(first(stamp, 10)) : ""
 end
 
+# A `](@ref` in prose is a Documenter cross-reference, which release text
+# quoted from an issue title cannot resolve. A space after `]` leaves it as
+# text, both for Documenter and for VitePress. Code spans are left as written.
+const _REF_LINK = r"\]\((?=\s*@ref)"
+
+function _escape_refs(line::AbstractString)
+    out = IOBuffer()
+    pos = firstindex(line)
+    for m in eachmatch(_INLINE_CODE_SPAN, line)
+        before = line[pos:prevind(line, m.offset)]
+        print(out, replace(before, _REF_LINK => "] ("), m.match)
+        pos = m.offset + ncodeunits(m.match)
+    end
+    print(out, replace(line[pos:end], _REF_LINK => "] ("))
+    return String(take!(out))
+end
+
 # Rewrite a release body for inclusion under a `##` release heading. Headings
 # shift down two levels so nothing competes with the page title; a leading
 # heading matching TagBot's `## <Package> vX.Y.Z` title is dropped so it
@@ -527,7 +640,7 @@ function _normalise_release_body(body::AbstractString, tag::AbstractString)
     for line in split(text, '\n')
         if in_comment
             rest, in_comment = _strip_line_comments(line, true)
-            println(out, rest)
+            println(out, _escape_refs(rest))
             continue
         end
         m = match(r"^\s{0,3}(`{3,}|~{3,})", line)
@@ -552,6 +665,7 @@ function _normalise_release_body(body::AbstractString, tag::AbstractString)
             line,
             in_comment
         )
+        line = _escape_refs(line)
         h = match(r"^(#{1,6})\s+(.*?)\s*$", line)
         if h !== nothing
             level = length(something(h.captures[1]))
@@ -1218,7 +1332,7 @@ function _label_empty_leading_header(
 end
 
 # Reshape the raw `table.md` into grouped, capped, date-labelled per-suite
-# tables (see [`_embed_benchmark_history`](@ref)). Falls back to splicing the
+# tables (see `_embed_benchmark_history`). Falls back to splicing the
 # table verbatim if it cannot be parsed, so a format change never blanks the
 # page — sanitising the header first so the fallback cannot emit an empty
 # anchor.
@@ -1599,7 +1713,7 @@ Generate `dest` (the performance-over-time docs page).
 
 The page is a presentation of results, not a how-to: a one-line managed
 intro, then the timeline published to the repo's `benchmarks` branch (see
-[`_embed_benchmark_history`](@ref)) as a `## Summary` across the package
+`_embed_benchmark_history`) as a `## Summary` across the package
 followed by one `##` section per benchmark suite. The package-owned
 `prose_file` is spliced verbatim (minus any leading HTML comment, which is
 stripped so the seed's authoring guidance never renders) at the *foot* of the
@@ -1788,6 +1902,13 @@ function _owns_binding(mod::Module, name::Symbol)
     return _within(b.mod, mod)
 end
 
+# `name` as `@docs` can parse it after a module. `Pkg.*` reads as a broadcast,
+# so an operator is quoted.
+function _dotted(mod::Module, name::Symbol)
+    Base.isoperator(name) && return string(mod, ".:(", name, ")")
+    return string(mod, ".", name)
+end
+
 # Construct a signature-qualified `@docs` entry (e.g.
 # `Pkg.mean(::Pkg.SomeType)`) for one method `mod` documents, so Documenter
 # resolves an exact typesig match instead of the bleed-prone bare form.
@@ -1796,9 +1917,11 @@ end
 # Documenter evaluates the signature expression in.
 #
 # The constructed string is round-tripped through `Meta.parse` +
-# `Base.Docs.signature` + `eval` in `mod` and checked for exact type equality
+# `Base.Docs.signature` + `eval` in `mod` and checked for type equality
 # before it is trusted: some signatures (a `where` clause, a `Vararg`, a
-# closed-over `TypeVar`) do not stringify back to the identical type. Building
+# closed-over `TypeVar`) do not stringify back to the same type. The check is
+# `==`, since a `UnionAll` such as `AbstractVector{>:Missing}` evaluates to an
+# equal but not identical type. Building
 # the string is inside the `try` too, because a method with an optional
 # positional argument is recorded as a `Union` of `Tuple`s, which has no
 # `.parameters` field. Returns `nothing` on any mismatch or error so the
@@ -1807,13 +1930,21 @@ function _qualified_docs_entry(mod::Module, name::Symbol, sig::Type)
     try
         params = Base.unwrap_unionall(sig).parameters
         entry = if isempty(params)
-            string(mod, ".", name, "()")
+            string(_dotted(mod, name), "()")
         else
-            args = join(("::" * string(p) for p in params), ", ")
-            string(mod, ".", name, "(", args, ")")
+            # Types are named as `mod` sees them, so that a name it imports,
+            # such as `AbstractRNG` from `using Random: AbstractRNG`, is not
+            # written with a module it does not bind.
+            args = join(
+                (
+                    "::" * sprint(show, p; context = :module => mod)
+                        for p in params
+                ), ", "
+            )
+            string(_dotted(mod, name), "(", args, ")")
         end
         sig_expr = Base.Docs.signature(Meta.parse(entry))
-        Core.eval(mod, sig_expr) === sig || return nothing
+        Core.eval(mod, sig_expr) == sig || return nothing
         return entry
     catch
         return nothing
@@ -1827,7 +1958,7 @@ end
 # `MultiDoc` is missing or a signature fails the round-trip check: that
 # re-risks the bleed, but an unresolvable `@docs` block is worse.
 function _docs_entries(mod::Module, name::Symbol)
-    bare = string(mod, ".", name)
+    bare = _dotted(mod, name)
     _owns_binding(mod, name) && return [bare]
     b = Base.Docs.aliasof(Base.Docs.Binding(mod, name))
     own_md = get(Base.Docs.meta(mod), b, nothing)
@@ -1864,6 +1995,12 @@ function _write_api_page(
         else
             println(io, "# [$title](@id $anchor)")
         end
+        println(io)
+        # The signatures in qualified entries name types as `mod` sees them,
+        # such as `Random.AbstractRNG`, which `Main` need not define.
+        println(io, "```@meta")
+        println(io, "CurrentModule = $mod")
+        println(io, "```")
         println(io)
         println(io, intro)
         println(io)
@@ -1910,6 +2047,9 @@ documented bindings (see [`api_bindings`](@ref)). `mod`'s own module
 docstring, which that split excludes, is prepended to `public.md` as its own
 `@docs` block, so it is both readable on the built site and counted towards a
 `:all` `checkdocs` scan.
+
+Both pages are read with `mod` as their `CurrentModule`, so `Main` must bind
+`mod` when Documenter runs, as `using MyPackage` in `docs/make.jl` does.
 """
 function build_api_pages(mod::Module, lib_dir::AbstractString)
     public, private = api_bindings(mod)
@@ -2486,8 +2626,52 @@ function _render_tutorials(
     return nothing
 end
 
+# The section headings (level two and below) of the Literate source `source`,
+# as they appear in its page. Literate renders the page without running it,
+# so headings written as comments and in `md` strings are both found.
+function _section_headings(source::AbstractString)
+    Literate = _literate()
+    text = mktempdir() do dir
+        page = Base.invokelatest(
+            Literate.markdown, source, dir;
+            execute = false, mdstrings = true, credit = false
+        )
+        read(page, String)
+    end
+    headings = String[]
+    fence = ""
+    for line in split(text, '\n')
+        m = match(r"^\s{0,3}(`{3,}|~{3,})", line)
+        if m !== nothing
+            marker = String(something(m.captures[1]))
+            if isempty(fence)
+                fence = marker
+            elseif startswith(marker, fence)
+                fence = ""
+            end
+        elseif isempty(fence) && occursin(r"^#{2,6}\s", line)
+            push!(headings, String(rstrip(line)))
+        end
+    end
+    return headings
+end
+
+# The source's headings that the stub heading does not already carry, either
+# as the same line or under the same `@id`, which Documenter allows only once.
+function _stub_headings(source::AbstractString, heading::AbstractString)
+    isfile(source) || return String[]
+    present = Set(rstrip.(split(heading, '\n')))
+    ids = Set(m.captures[1] for m in eachmatch(r"\(@id\s+([^)]+)\)", heading))
+    return filter(_section_headings(source)) do line
+        line in present && return false
+        m = match(r"\(@id\s+([^)]+)\)", line)
+        return m === nothing || !(m.captures[1] in ids)
+    end
+end
+
 # Fast-build stubs: a lightweight `.md` for each tutorial so the nav resolves
-# and cross-references still anchor without running the heavy pipeline.
+# and cross-references still anchor without running the heavy pipeline. The
+# source's section headings follow the notice, so links to them resolve.
 # The default notice is the maintainer-facing fast-build note. Force-stubbed
 # pages are published, so they pass a reader-facing `notice` instead.
 function _write_tutorial_stubs(
@@ -2505,6 +2689,11 @@ function _write_tutorial_stubs(
             println(io, heading)
             println(io)
             println(io, notice)
+            source = string(splitext(path)[1], ".jl")
+            for line in _stub_headings(source, heading)
+                println(io)
+                println(io, line)
+            end
         end
     end
     println("Wrote fast-build tutorial stubs")
@@ -3483,7 +3672,7 @@ the package-owned config. Generates the home page, release notes, benchmark
 page and API pages, processes the Literate tutorials, then renders with
 `DocumenterVitepress` and (when `deploy`) deploys. The release-notes page is
 fetched from `repo`'s GitHub releases at build time and degrades to a link
-when they cannot be read (see [`build_release_notes`](@ref)).
+when they cannot be read (see `build_release_notes`).
 
 Tutorials may sit in sub-folders of `tutorials_subdir`. Every
 tutorial list names a tutorial by its path relative to that folder (e.g.
@@ -3529,11 +3718,11 @@ rather than measuring every (backend, scenario) pair again during the build. It
 is a results file or a directory of them; a relative path resolves against
 `docs/`, and the `AD_BENCHMARK_RESULTS` environment variable overrides it so CI
 can name a checkout without the package editing its config. See
-[`ad_benchmark_results_path`](@ref) and [`load_ad_benchmarks`](@ref).
+`ad_benchmark_results_path` and `load_ad_benchmarks`.
 
 It defaults to `nothing`, which falls back to the results the package's
 benchmark run deploys to its `benchmarks` branch (see
-[`published_ad_benchmark_results`](@ref)), and leaves the page measuring live
+`published_ad_benchmark_results`), and leaves the page measuring live
 only where that branch carries no gradient numbers. `ad_benchmark_tier` names
 the benchmark tier read from that branch, such as an extra tier the history
 workflow times on its schedule. It defaults to the tier every push times.
@@ -3546,7 +3735,7 @@ Documenter without the final npm pass; both are used by tests and fast local
 builds. On the benchmark page, `history_suites` (when non-empty) restricts the
 summary and detail to the named headline suites, `history_commits` caps both
 to that many most-recent revisions, and `history_regression_threshold` sets
-the regression-flag cutoff (see [`_embed_benchmark_history`](@ref)).
+the regression-flag cutoff (see `_embed_benchmark_history`).
 
 Each extension's trigger packages (the `[extensions]` weakdeps) that the
 docs environment can load are loaded before the build, and the extension
@@ -3561,14 +3750,14 @@ reach. Documenter drives its missing-docstring completeness check off the same
 list, with no way to scope one without the other, so widening the resolution
 set disables the check — a package is never held responsible for a
 dependency's docstring hygiene, and `mod`'s own completeness is guaranteed by
-[`build_api_pages`](@ref) rendering every docstring it owns.
+`build_api_pages` rendering every docstring it owns.
 
 Each owning module also needs a source remote, which Documenter cannot derive
-for a dependency installed from a git URL. [`api_remotes`](@ref)
+for a dependency installed from a git URL. `api_remotes`
 derives one from the recorded git source URL; `extra_remotes` supplies the
 rest, e.g. `Dict(SomeDep => "EpiAware/SomeDep.jl")`.
 
-When `llms_txt=true` (the default), [`build_llms_txt`](@ref) writes a
+When `llms_txt=true` (the default), `build_llms_txt` writes a
 progressive-disclosure `llms.txt` index and cleaned per-page `.md` files into
 each built output directory (each versioned base in `docs/build/bases.txt`, or
 `docs/build/` when `build_vitepress=false`) without modifying `docs/src/`.
@@ -3694,7 +3883,7 @@ function build_docs(
         linkcheck = !skip_notebooks,
         linkcheck_ignore = vcat(linkcheck_ignore, benchmark_linkcheck),
         warnonly = [
-            :docs_block, :missing_docs, :autodocs_block, :cross_references,
+            :docs_block, :missing_docs, :autodocs_block,
         ],
         checkdocs = checkdocs, remotes = remotes,
         modules = doc_modules, pages = pages, format = format,

@@ -36,6 +36,9 @@ The AD gradient scenarios. Each is a `DIT.Scenario{:gradient, :out}` whose
 placeholder with the package's own differentiable log densities; group them by
 `category` if the package distinguishes scenario groups (e.g. `:marginal` vs
 `:latent`).
+
+Give a scenario's data a length the compiler cannot see, such as that of a
+`Vector`, and longer than a few elements: some AD faults only appear then.
 """
 function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     out = DIT.Scenario{:gradient, :out}[]
