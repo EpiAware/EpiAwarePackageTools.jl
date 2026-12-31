@@ -85,13 +85,6 @@ Until then the regenerated `pages.jl` uses the new groups and names the pages at
 
 ## Checking a package's docs
 
-[`test_docs_layout`](@ref) checks the skeleton, that every page in the navigation exists, and that every Literate source is registered and in the navigation.
-It is opt-in, so call it from your own tests.
-
-```julia
-test_docs_layout(pkgdir(MyPackage))
-```
-
 [`test_docs_pages_in_sync`](@ref) checks that `docs/pages.jl` matches what `update` would write from `docs/docs_config.jl`.
 The managed quality testset runs it.
 If it fails, run `EpiAwarePackageTools.update(".")` and commit the new `docs/pages.jl`.
