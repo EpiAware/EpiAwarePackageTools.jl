@@ -22,6 +22,10 @@ import './style.css'
 // time; importing it styles the API reference docstring blocks. Without it
 // the `@docs` blocks render unstyled.
 import './docstrings.css'
+// Centres displayed equations.
+import 'virtual:mathjax-styles.css'
+// DocumenterVitepress writes its plugins' components at these two markers.
+// __DV_PLUGIN_COMPONENT_IMPORTS__
 
 export const Theme: ThemeConfig = {
   extends: DefaultTheme,
@@ -37,6 +41,7 @@ export const Theme: ThemeConfig = {
   enhanceApp({ app }) {
     enhanceAppWithTabs(app);
     app.component('VersionPicker', VersionPicker);
+    // __DV_PLUGIN_COMPONENT_REGISTRATIONS__
   }
 }
 export default Theme
