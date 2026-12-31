@@ -9399,6 +9399,36 @@ end
         end
     end
 
+    @testset "a manifest holding another kit rev is named" begin
+        using EpiAwarePackageTools: _stale_kit_manifests, update
+        manifest(held) = """
+        [[deps.EpiAwarePackageTools]]
+        repo-rev = "$held"
+        repo-url = "$KIT_URL"
+        uuid = "$KIT_UUID"
+        """
+        old = "f"^40
+        mktempdir() do dir
+            _fake_pkg(dir; name = "Wombat")
+            _with_kit_pin(pin) do
+                scaffold(dir; ad = true)
+                write(joinpath(dir, "Manifest.toml"), manifest(old))
+                write(joinpath(dir, "docs", "Manifest.toml"), manifest(rev))
+                jet = joinpath(dir, "test", "jet", "Manifest-v1.12.toml")
+                write(jet, manifest(old))
+                stale = filter(
+                    contains("instantiate again"), update(dir).warnings
+                )
+                @test length(stale) == 2
+                @test startswith(stale[1], "Manifest.toml holds")
+                @test startswith(stale[2], "test/jet/Manifest-v1.12.toml")
+                @test all(contains(old), stale)
+            end
+            # A release is wanted, so any git rev is stale.
+            @test length(_stale_kit_manifests(dir, nothing)) == 3
+        end
+    end
+
     @testset "a kit added by URL is pinned from Pkg's record of it" begin
         using EpiAwarePackageTools: _installed_pin
         info = (; git_revision = rev, git_source = KIT_URL)
