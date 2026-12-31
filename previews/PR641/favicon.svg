@@ -1,0 +1,22 @@
+<!-- EpiAwarePackageTools.jl favicon: the logo's three template lines and
+     packages, one row per colour, drawn for 16 to 48 px.
+     Regenerate favicon.ico after editing:
+       for s in 16 32 48; do rsvg-convert -w $s favicon.svg -o $s.png; done
+       magick 16.png 32.png 48.png favicon.ico && rm 16.png 32.png 48.png -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="EpiAwarePackageTools.jl favicon">
+  <title>EpiAwarePackageTools.jl favicon</title>
+  <g stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+    <g stroke="#8b5cf6">
+      <path d="M 2.5,6 H 11 Q 14,6 17,5" fill="none"/>
+      <rect x="18" y="1.5" width="12" height="9" rx="2" fill="#8b5cf6" fill-opacity="0.25"/>
+    </g>
+    <g stroke="#0ea5e9">
+      <path d="M 2.5,16 H 17" fill="none"/>
+      <rect x="18" y="11.5" width="12" height="9" rx="2" fill="#0ea5e9" fill-opacity="0.25"/>
+    </g>
+    <g stroke="#10b981">
+      <path d="M 2.5,26 H 11 Q 14,26 17,27" fill="none"/>
+      <rect x="18" y="21.5" width="12" height="9" rx="2" fill="#10b981" fill-opacity="0.25"/>
+    </g>
+  </g>
+</svg>

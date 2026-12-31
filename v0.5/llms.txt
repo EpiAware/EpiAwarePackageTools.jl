@@ -1,0 +1,49 @@
+# EpiAwarePackageTools.jl
+
+> Package-specific content — the actual distributions, models, or fixtures — stays in each adopting package; the kit only supplies the reusable machinery.
+
+Base URL: https://epiawarepackagetools.epiaware.org/v0.5/
+
+Repository: https://github.com/EpiAware/EpiAwarePackageTools.jl. Load only the individual `.md` pages needed for your task, or query live installed docstrings with `@doc EpiAwarePackageTools.<symbol>`.
+
+### Public API
+
+Full signatures and docstrings live in [Public API](lib/public.md) or via `@doc EpiAwarePackageTools.<symbol>`.
+
+Public symbols (46): `ADRegistry`, `BANNED_README_WORDS`, `CompatAudit`, `DEFAULT_GRADIENT_ATOL`, `DEFAULT_GRADIENT_RTOL`, `HeldBackDependency`, `MANAGED_README_SECTIONS`, `RaisedFloor`, `STALE_README_HEADINGS`, `STANDARD_README_SECTIONS`, `ad_backend_support_table`, `ad_benchmark_note`, `ad_shard_filter`, `build_docs`, `check_broken`, `compat_audit`, `deploy_built_docs`, `dynamicppl_model_filter`, `load_ad_benchmarks`, `on_surface_ambiguities`, `raw_ambiguity_count`, `run_selected`, `scaffold`, `scaffold_generate`, `scaffold_inputs`, `scaffold_update`, `setup_checklist`, `test_aqua`, `test_docs_layout`, `test_docs_pages_in_sync`, `test_docstring_format`, `test_doctest`, `test_explicit_imports`, `test_ext_ambiguities`, `test_formatting`, `test_import_centralisation`, `test_jet`, `test_linting`, `test_option_validation`, `test_partial_backend`, `test_readme_bullets`, `test_readme_placeholders`, `test_readme_prose`, `test_readme_sections`, `test_working_backend`, `update`.
+
+## Overview
+
+- [Home](index.md): Package-specific content — the actual distributions, models, or fixtures — stays in each adopting package; the kit only supplies the reusable machinery.
+- [Release notes](release-notes.md): Every release of the kit is published as a GitHub release.
+
+## Tutorials
+
+- [Overview](tutorials/index.md): EpiAwarePackageTools (the kit) writes and keeps in sync the CI, docs build, quality checks and AD-gradient harness for EpiAware Julia packages.
+
+## How-to guides
+
+- [Customising your docs](how-to/customising.md): `scaffold` seeds your docs pages once, and then they are yours.
+- [Benchmarking](how-to/benchmarking.md): Benchmarking is off unless you pass `benchmarks = true`.
+- [AD tooling](how-to/ad-tooling.md): The kit checks each package's gradients against a ForwardDiff reference on every supported AD backend, in CI.
+- [Release notes convention](how-to/release-notes.md): Release notes live on the GitHub release.
+- [Auditing compat bounds](how-to/compat-audit.md): A workspace shares one manifest between the package, `test/` and `docs/`.
+
+## Explanation
+
+- [Documentation layout](explanation/docs-layout.md): This page is for maintainers laying out a package's docs.
+- [Infrastructure and template sync](explanation/infrastructure.md): This page is for maintainers of a package that uses the kit.
+- [Test infrastructure](explanation/test-infrastructure.md): This page covers the test setup `scaffold` writes and how to run and configure it.
+
+## Reference
+
+- [Public API](lib/public.md): Full public API reference for EpiAwarePackageTools.jl.
+- [Internal API](lib/internals.md): Internal implementation documentation for EpiAwarePackageTools.jl.
+- [Package standards](reference/standards.md): The standards an EpiAware package is held to.
+
+## Development
+
+- [Overview](developer/index.md): This page is for anyone working on `EpiAwarePackageTools` itself.
+- [Contributing](developer/contributing.md): This page is for anyone opening an issue or pull request on `EpiAwarePackageTools`.
+- [Release process](developer/release-process.md): This page is for maintainers releasing a new version of `EpiAwarePackageTools`.
+

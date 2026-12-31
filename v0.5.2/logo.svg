@@ -1,0 +1,57 @@
+<!-- EpiAwarePackageTools.jl logo, in the EpiAware house style shared with
+     ComposableRecurrences.jl and the org mark (docs/src/assets/epiaware-logo.svg):
+     a faint slate hexagon, the violet/sky/emerald palette, opacity ramps and a
+     two-line system-ui wordmark. A dashed template seeds three packages, one
+     per colour, and keeps them in sync. Hand-written SVG.
+     favicon.svg redraws the motif for 16 to 48 px and holds the command
+     that renders favicon.ico. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 440" role="img" aria-label="EpiAwarePackageTools.jl logo">
+  <title>EpiAwarePackageTools.jl logo</title>
+  <desc>A dashed template whose three coloured lines seed three packages and keep them in step.</desc>
+  <polygon points="200,30 364.5,125 364.5,315 200,410 35.5,315 35.5,125" fill="none" stroke="#71809a" stroke-width="3" stroke-linejoin="round" opacity="0.7"/>
+
+  <g transform="translate(10,0)">
+  <!-- The template: a dashed page whose lines seed each package -->
+  <rect x="82" y="112" width="92" height="140" rx="10" fill="none" stroke="#94a3b8" stroke-width="3" stroke-dasharray="6 4"/>
+  <g stroke-linecap="round" stroke-width="6">
+    <path d="M 100,148 H 156" stroke="#8b5cf6"/>
+    <path d="M 100,182 H 148" stroke="#0ea5e9"/>
+    <path d="M 100,216 H 140" stroke="#10b981"/>
+  </g>
+
+  <!-- Sync between the template and each package, gaining weight as it lands -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M 174,148 Q 210,148 248,126" stroke="#8b5cf6" stroke-width="2.25" opacity="0.4"/>
+    <path d="M 174,148 Q 214,118 248,126" stroke="#8b5cf6" stroke-width="4"/>
+    <path d="M 174,182 Q 210,195 248,182" stroke="#0ea5e9" stroke-width="2.25" opacity="0.4"/>
+    <path d="M 174,182 Q 210,169 248,182" stroke="#0ea5e9" stroke-width="4"/>
+    <path d="M 174,216 Q 210,216 248,238" stroke="#10b981" stroke-width="2.25" opacity="0.4"/>
+    <path d="M 174,216 Q 214,246 248,238" stroke="#10b981" stroke-width="4"/>
+  </g>
+
+  <!-- Three packages: a box with a lid and a strap -->
+  <g stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+    <g stroke="#8b5cf6">
+      <rect x="250" y="102" width="48" height="48" rx="8" fill="#8b5cf6" fill-opacity="0.15"/>
+      <path d="M 250,118 H 298 M 274,102 V 118" fill="none"/>
+    </g>
+    <g stroke="#0ea5e9">
+      <rect x="250" y="158" width="48" height="48" rx="8" fill="#0ea5e9" fill-opacity="0.15"/>
+      <path d="M 250,174 H 298 M 274,158 V 174" fill="none"/>
+    </g>
+    <g stroke="#10b981">
+      <rect x="250" y="214" width="48" height="48" rx="8" fill="#10b981" fill-opacity="0.15"/>
+      <path d="M 250,230 H 298 M 274,214 V 230" fill="none"/>
+    </g>
+  </g>
+  <g>
+    <circle cx="174" cy="148" r="6" fill="#8b5cf6"/>
+    <circle cx="174" cy="182" r="6" fill="#0ea5e9"/>
+    <circle cx="174" cy="216" r="6" fill="#10b981"/>
+  </g>
+
+  </g>
+
+  <text x="200" y="335" font-family="system-ui, -apple-system, sans-serif" font-size="24" font-weight="600" fill="#71809a" text-anchor="middle">EpiAware</text>
+  <text x="200" y="360" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="400" fill="#8090a6" text-anchor="middle">PackageTools.jl</text>
+</svg>
