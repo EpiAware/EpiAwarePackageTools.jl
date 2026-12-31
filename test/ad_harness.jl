@@ -279,6 +279,23 @@
         )
         test_reference_gradients(ended)
         test_reference_gradients(ended; max_dim = 1)
+        # The log names what was not compared, which a passing total hides.
+        bare = DIT.Scenario{:gradient, :out}(
+            x -> sum(abs2, x), θ; name = "bare"
+        )
+        mixed = (
+            scenarios = (; with_reference = true) -> [at_end, wrong_ref, bare],
+            backends = reg.backends,
+            reference_skip_scenarios = () -> Dict("wrong_ref" => "kink"),
+        )
+        logs, _ = Test.collect_test_logs() do
+            test_reference_gradients(mixed)
+        end
+        line = only(filter(l -> startswith(l.message, "Reference"), logs))
+        @test line.kwargs[:compared] == 1
+        @test line.kwargs[:in_reference_skip_scenarios] == ["wrong_ref"]
+        @test line.kwargs[:without_a_reference] == ["bare"]
+
         # Opt out by the registry, with a reason.
         test_reference_gradients(
             merge(
@@ -988,6 +1005,11 @@ end
     context = (; name = "context", f = plain, contexts = (boxed(),))
     @test _boxed_scenarios([scenarios; context]) ==
         ["boxed", "nested", "field", "held", "context"]
+
+    # The check says that it ran, and over how many.
+    @test_logs (:info, "Scenarios checked for boxed captures") begin
+        EpiAwarePackageTools._check_boxed_captures(scenarios[2:2])
+    end
 end
 
 @testitem "run_selected reports a boxed capture as a mismatch" begin
