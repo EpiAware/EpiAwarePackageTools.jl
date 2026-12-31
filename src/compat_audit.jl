@@ -17,7 +17,7 @@
 # newer Julia versions and by name on older ones.
 const _JULIA_UUID = Base.UUID("1222c4b2-2114-5bfd-aeef-88e4692bbb3e")
 
-"""
+@doc raw"""
 A dependency that resolves below the highest registered version its declared
 compat permits.
 
@@ -43,7 +43,7 @@ struct HeldBackDependency
     held_by::Vector{String}
 end
 
-"""
+@doc raw"""
 A dependency whose floor in a workspace member is above the root's floor, so
 the shared resolve never tests the root's floor.
 
@@ -67,7 +67,7 @@ struct RaisedFloor
     root_floor::VersionNumber
 end
 
-"""
+@doc raw"""
 The result of [`compat_audit`](@ref).
 
 It prints as a readable report. `isempty` on it is `true` when the audit found
@@ -110,13 +110,11 @@ end
 function _manifest_entries(file::AbstractString)
     toml = Pkg.TOML.parsefile(file)
     pkgs = haskey(toml, "manifest_format") ? get(toml, "deps", Dict()) : toml
-    out = Dict{
-        String,
-        @NamedTuple{
-            uuid::Base.UUID, version::VersionNumber, deps::Vector{String},
-            tracked::Bool,
-        },
-    }()
+    Entry = @NamedTuple{
+        uuid::Base.UUID, version::VersionNumber, deps::Vector{String},
+        tracked::Bool,
+    }
+    out = Dict{String, Entry}()
     for (name, entries) in pkgs
         entries isa AbstractVector || continue
         for e in entries
@@ -209,7 +207,7 @@ function _depot_registry()
     return (; versions, compat)
 end
 
-"""
+@doc raw"""
     compat_audit(project_root = "."; registry)
 
 Audit a package's declared compat against its shared workspace manifest.
@@ -237,7 +235,7 @@ answer. Any object with `versions(name, uuid)` and
 
 The manifest must exist, so instantiate the project first.
 
-Returns a [`CompatAudit`](@ref). It prints as a readable report, and
+Returns a `CompatAudit`. It prints as a readable report, and
 `isempty` on it is `true` when there is nothing to report.
 
 # Example

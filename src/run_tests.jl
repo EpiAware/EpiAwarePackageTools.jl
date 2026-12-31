@@ -17,7 +17,7 @@
 
 const _TESTITEMRUNNER_UUID = "f8b46487-2199-4994-9208-9a1283c18c0a"
 
-"""
+@doc raw"""
     run_package_tests(testdir = pwd(); filter = nothing, verbose = false)
 
 Run the `@testitem`s of the package whose `test/` tree is `testdir`.

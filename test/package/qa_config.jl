@@ -32,15 +32,17 @@ const QA_CONFIG = (
 
     # Extra docstring-format options. The kit's exported helpers are
     # reference-style API docs whose examples need external fixtures (a target
-    # package, an AD registry, a temp dir) to run, so the sectioned `# Arguments`
-    # / `# Keyword Arguments` and runnable `@example` requirements are relaxed
-    # here; field docs, signatures, and cross-references are still enforced.
+    # package, an AD registry, a temp dir) to run, so the sectioned
+    # `# Arguments` / `# Keyword Arguments` and runnable `@example`
+    # requirements are relaxed here; field docs, signatures, and
+    # cross-references are still enforced.
     docstring = (; require_arg_sections = false, require_examples = false),
 
     # README section-structure check. `path` is the package root (its
     # README.md). Override `required`/`order` to extend or relax the standard
     # section set, e.g.
-    #   (; required = vcat(STANDARD_README_SECTIONS, [("Benchmarks",)]))
+    #   (; required = vcat(
+    #       EpiAwarePackageTools.STANDARD_README_SECTIONS, [("Benchmarks",)]))
     # Empty `(;)` uses the standard structure in standard order.
     #
     # The README wording checks (`test_readme_placeholders`,
@@ -48,6 +50,14 @@ const QA_CONFIG = (
     # off deliberately, with a comment saying why, by adding
     # `placeholders = false`, `prose = false` or `bullets = false` here.
     readme = (; path = joinpath(@__DIR__, "..", "..")),
+
+    # Documentation prose check (`test_docs_prose`). The AD docs use "harness"
+    # as the name of the shared test harness, so it is allowed here.
+    docs = (;
+        banned = filter(
+            !=("harness"), EpiAwarePackageTools.BANNED_README_WORDS
+        ),
+    ),
 
     # Whether to check the managed docs/pages.jl is current with
     # docs/docs_config.jl (`test_docs_pages_in_sync`). On by default; set

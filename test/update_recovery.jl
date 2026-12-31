@@ -88,11 +88,9 @@
             _fake_pkg(dir)
             scaffold(dir)
             update(dir)
-            @test !occursin(
-                "timeout_minutes",
-                read(
-                    _dest(dir, ".github/workflows/document.yaml"), String
-                )
+            @test occursin(
+                "timeout_minutes: 90",
+                read(_dest(dir, ".github/workflows/document.yaml"), String)
             )
         end
     end

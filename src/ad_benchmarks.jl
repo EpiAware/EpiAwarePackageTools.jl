@@ -19,13 +19,13 @@ const ADBenchmarkRow = @NamedTuple{
     backend::String, scenario::String, time_us::Float64, bytes_kb::Float64,
 }
 
-"""
+@doc raw"""
     ADBenchmarkResults
 
 AD gradient measurements read from a published benchmark results file, plus
 what was not in it.
 
-Built by [`load_ad_benchmarks`](@ref); described for the reader by
+Built by `load_ad_benchmarks`; described for the reader by
 [`ad_benchmark_note`](@ref).
 
 # Fields
@@ -115,7 +115,7 @@ function _ad_results_file(source::AbstractString)
     return last(sort!(files; by = f -> (mtime(f), f)))
 end
 
-"""
+@doc raw"""
     load_ad_benchmarks(source, expected_backends; group = "AD gradients",
                        scenarios = nothing) -> ADBenchmarkResults
 
@@ -125,7 +125,7 @@ Read the AD gradient measurements published by the package's benchmark run.
 of them, in which case a `latest.json` wins and otherwise the most recently
 written file does. `group` is the benchmark group the gradient benchmarks live
 under, the same convention
-[`EpiAwarePackageTools.Benchmarks.compare_comment`](@ref) folds into its AD
+`EpiAwarePackageTools.Benchmarks.compare_comment` folds into its AD
 matrix, so one suite definition feeds both the pull request comment and this
 page.
 
@@ -212,7 +212,7 @@ function _join_prose(items)
     return string(join(parts[1:(end - 1)], ", "), " and ", parts[end])
 end
 
-"""
+@doc raw"""
     ad_benchmark_note(r::ADBenchmarkResults) -> String
 
 Markdown prose describing what `r` is missing, or `""` when it is complete.
@@ -252,7 +252,7 @@ function ad_benchmark_note(r::ADBenchmarkResults)
     return join(lines, "\n\n")
 end
 
-"""
+@doc raw"""
     ad_benchmark_results_path(docs_dir, configured) -> Union{Nothing,String}
 
 Resolve where the published AD benchmark results are, or `nothing` when this
@@ -281,7 +281,7 @@ end
 # push and tag and publishes under `history/results/`.
 const _DEFAULT_TIER = "default"
 
-"""
+@doc raw"""
     history_results_path(package[, rev]; tier = "default") -> String
 
 The path on the `benchmarks` branch of one published benchmark results file.
@@ -345,7 +345,7 @@ end
 # to, with no trailing slash.
 _tier_results_dir(tier) = dirname(history_results_path(""; tier = tier))
 
-"""
+@doc raw"""
     published_benchmark_revision(project_root; tier = "default")
         -> Union{Nothing,String}
 
@@ -390,7 +390,7 @@ function published_benchmark_revision(
     return nothing
 end
 
-"""
+@doc raw"""
     published_benchmark_results(project_root[, rev]; tier = "default",
                                 package = nothing) -> Union{Nothing,String}
 
@@ -406,8 +406,8 @@ picks an extra tier's file (see [`history_results_path`](@ref)). Nothing here
 is required to succeed: no branch, no network and no such file all give
 `nothing`.
 
-The file is the AirspeedVelocity format [`load_ad_benchmarks`](@ref) reads.
-Unlike [`published_ad_benchmark_results`](@ref), it is returned whatever it
+The file is the AirspeedVelocity format `load_ad_benchmarks` reads.
+Unlike `published_ad_benchmark_results`, it is returned whatever it
 measured, gradients or not.
 
 # Examples
@@ -447,7 +447,7 @@ function published_benchmark_results(
     return _published_file(project_root, path, basename(path))
 end
 
-"""
+@doc raw"""
     published_ad_benchmark_results(project_root; tier = "default")
         -> Union{Nothing,String}
 

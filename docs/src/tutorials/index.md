@@ -12,6 +12,7 @@ If your package already uses the kit, skip to [Keeping a package in sync](#Keepi
 ## Adopting the kit
 
 You need a package with a `Project.toml` and a `src/` module.
+The `Project.toml` needs an `authors` entry, which the licence and docs are written from.
 Add EpiAwarePackageTools to its test environment, then scaffold once:
 
 ```julia

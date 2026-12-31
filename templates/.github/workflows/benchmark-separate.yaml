@@ -20,12 +20,17 @@ name: Benchmark
 # the code they instrument, so a job that publishes timings collects no
 # coverage and calls no action that adds a coverage flag of its own.
 #
+# A pull request is benchmarked only when it carries the `run-benchmarks` label
+# and is not a draft. Add the label, or mark the draft ready with the label on,
+# to run it.
+#
 # Uses `pull_request` (not `pull_request_target`), so the comparison runs
 # the PR's own code and the comment-posting token stays scoped to same-repo
 # PRs; fork PRs get a read-only token and will not post a comment.
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     branches: [main]
     paths:
       - 'src/**'
@@ -39,21 +44,43 @@ permissions:
   pull-requests: write
   issues: write
 
-# The Julia version and thread count the benchmarks run on. Set them with the
-# `benchmark_julia_version` and `benchmark_threads` scaffold options. One
-# version is enough for timings, so there is no version matrix.
+# The thread count the benchmarks run on, set with the `benchmark_threads`
+# scaffold option. One Julia version (the current release) is enough for
+# timings, so there is no version matrix.
 env:
-  BENCHMARK_JULIA_VERSION: '{{BENCHMARK_JULIA_VERSION}}'
   JULIA_NUM_THREADS: '{{BENCHMARK_THREADS}}'
   # Marks this layout so `update` keeps it. Without it the interleaved
   # layout is the default.
   BENCHMARK_LAYOUT: separate
 {{BENCHMARK_REGRESSION_THRESHOLD_LINE}}
+# Adding a label other than `run-benchmarks` starts a run that does nothing, so
+# it gets a group of its own and never cancels a benchmark already running.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.action == 'labeled' && github.event.label.name != 'run-benchmarks' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # The label that turns the benchmark on, created once when a pull request
+  # opens so it can be chosen from the label list.
+  ensure-label:
+    if: github.event.action == 'opened'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            try {
+              await github.rest.issues.getLabel({ owner, repo, name: 'run-benchmarks' });
+            } catch (e) {
+              if (e.status !== 404) throw e;
+              await github.rest.issues.createLabel({
+                owner, repo, name: 'run-benchmarks', color: 'fbca04',
+                description: 'Run the benchmark comparison on this pull request',
+              });
+            }
+
   # One revision per job. `ref` selects the checkout; `name` labels the
   # uploaded results artifact. Inlines a tiny runner script (a bare
   # `BenchmarkTools` call) rather than calling the scaffolded
@@ -61,6 +88,11 @@ jobs:
   # that predates that script.
   benchmark:
     name: Benchmark (${{ matrix.name }})
+    if: >-
+      contains(github.event.pull_request.labels.*.name, 'run-benchmarks') &&
+      github.event.pull_request.draft != true &&
+      (github.event.action != 'labeled' ||
+      github.event.label.name == 'run-benchmarks')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -77,7 +109,7 @@ jobs:
           ref: ${{ matrix.ref }}
       - uses: julia-actions/setup-julia@v3
         with:
-          version: ${{ env.BENCHMARK_JULIA_VERSION }}
+          version: '1'
       - uses: julia-actions/cache@v3
       # The benchmark environment installs the package as a dependency
       # (`Pkg.develop` + `Pkg.instantiate` below), and Pkg honours only the
@@ -106,7 +138,7 @@ jobs:
                 Pkg.PackageSpec(name = "LocalRegistry"),
                 Pkg.PackageSpec(
                     name = "EpiAwarePackageTools",
-                    version = "{{KIT_SERIES}}")])
+                    {{KIT_SPEC}})])
             using EpiAwarePackageTools.Benchmarks: bootstrap_sources_registry
             done = bootstrap_sources_registry(pwd())
             println(isempty(done) ? "no unregistered [sources] deps" :
@@ -137,7 +169,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
         with:
-          version: ${{ env.BENCHMARK_JULIA_VERSION }}
+          version: '1'
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
@@ -156,7 +188,7 @@ jobs:
             Pkg.add([
                 Pkg.PackageSpec(
                     name = "EpiAwarePackageTools",
-                    version = "{{KIT_SERIES}}"),
+                    {{KIT_SPEC}}),
                 Pkg.PackageSpec(name = "BenchmarkTools")])
             include("benchmark/compare.jl")' \
             artifacts/bench-pr/results-pr.json \

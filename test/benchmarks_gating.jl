@@ -310,7 +310,8 @@
             # push/tags triggers, keeping only workflow_dispatch.
             parked = replace(
                 txt,
-                r"on:\n.*?\n  workflow_dispatch:"s => "on:\n  workflow_dispatch:"
+                r"on:\n.*?\n  workflow_dispatch:"s => "on:\n  " *
+                    "workflow_dispatch:"
             )
             write(wf, parked)
             @test _detect_benchmark_history_parked(dir)

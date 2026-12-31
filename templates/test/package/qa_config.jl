@@ -39,7 +39,8 @@ const QA_CONFIG = (
     # README section-structure check. `path` is the package root (its
     # README.md). Override `required`/`order` to extend or relax the standard
     # section set, e.g.
-    #   (; required = vcat(STANDARD_README_SECTIONS, [("Benchmarks",)]))
+    #   (; required = vcat(
+    #       EpiAwarePackageTools.STANDARD_README_SECTIONS, [("Benchmarks",)]))
     # Empty `(;)` uses the standard structure in standard order.
     #
     # The README wording checks (`test_readme_placeholders`,
@@ -47,6 +48,14 @@ const QA_CONFIG = (
     # off deliberately, with a comment saying why, by adding
     # `placeholders = false`, `prose = false` or `bullets = false` here.
     readme = (; path = joinpath(@__DIR__, "..", "..")),
+
+    # Documentation prose check (`test_docs_prose`): banned words, sentence
+    # length and one sentence per line in docs/src. On by default. Optional
+    # field, e.g.
+    #   docs = (; ignore = ["docs/src/changelog.md"],
+    #       banned = filter(!=("harness"), BANNED_README_WORDS))
+    # or `docs = (; enabled = false)` to switch it off, with a comment saying
+    # why.
 
     # Whether to check the managed docs/pages.jl is current with
     # docs/docs_config.jl (`test_docs_pages_in_sync`). On by default; set

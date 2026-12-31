@@ -75,7 +75,7 @@ function _setup_checklist_issue_body(
     return join(lines, "\n") * "\n"
 end
 
-"""
+@doc """
     setup_checklist(target_dir = "."; package = nothing, repo = nothing,
         org = $(repr(DEFAULT_ORG)), io = stdout)
 
