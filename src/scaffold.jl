@@ -6804,6 +6804,37 @@ function _ensure_kit_sources!(target_dir::AbstractString, pin)
     return changed
 end
 
+# A warning for each manifest that holds the kit at a git rev other than `pin`.
+# Pkg keeps a manifest's rev when only the `[sources]` pin changes, so tests
+# there go on running the old kit. `pin === nothing` means the release.
+function _stale_kit_manifests(target_dir::AbstractString, pin)
+    folders = (
+        "test/$f/Project.toml" for f in _detect_test_folders(target_dir)
+    )
+    dirs = unique(dirname(rel) for rel in (_SOURCES_ENVS..., folders...))
+    wanted = pin === nothing ? "the release" : "rev $(pin.rev)"
+    warnings = String[]
+    for dir in dirs
+        full = joinpath(target_dir, dir)
+        isdir(full) || continue
+        for file in filter(f -> occursin(_MANIFEST_NAME, f), readdir(full))
+            for (name, rev) in _resolved_org_revs(joinpath(full, file))
+                name == KIT_NAME || continue
+                pin !== nothing && _same_rev(rev, pin.rev) && continue
+                rel = isempty(dir) ? file : "$dir/$file"
+                push!(
+                    warnings,
+                    "$rel holds $KIT_NAME at rev $rev, not $wanted. Pkg " *
+                        "keeps it, so delete $rel and instantiate again."
+                )
+            end
+        end
+    end
+    return warnings
+end
+
+const _MANIFEST_NAME = r"^(Julia)?Manifest(-v\d+\.\d+)?\.toml$"
+
 # --- benchmark workflow options ---------------------------
 #
 # Each option is written into the managed benchmark workflows as a top-level
@@ -7203,6 +7234,7 @@ function _apply(
         )
         rel in updated || rel in created || push!(updated, rel)
     end
+    append!(warnings, _stale_kit_manifests(target_dir, _kit_pin()))
     _push_package_gaps!(
         warnings, target_dir, inputs; ad, benchmarks, downgrade_compat,
         unregistered_sources
@@ -8062,6 +8094,9 @@ Returns the same named tuple as [`scaffold`](@ref). `license` is always
 never rewrites, and the ones already there. `pages` can still be `:created` here: a
 missing `docs/pages.jl` (e.g. deleted by hand) is written fresh rather than
 left absent, self-healing rather than requiring a full `scaffold` re-run.
+
+A `Manifest.toml` keeps the kit rev it resolved when the pin moves, so each
+one still holding another rev is named in `warnings`, to delete.
 
 `warnings` holds the non-fatal issues the sync found, each also logged with
 `@warn`. The scheduled template-sync workflow lists them in a single issue
