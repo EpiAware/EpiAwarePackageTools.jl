@@ -333,6 +333,22 @@ const _LOGO_PICTURE = Regex(
 
 _without_logo_picture(text::AbstractString) = replace(text, _LOGO_PICTURE => "")
 
+const _CONTRIBUTORS_TABLE = Regex(
+    "<!-- ALL-CONTRIBUTORS-LIST:START.*?-->(.*?)" *
+        "<!-- ALL-CONTRIBUTORS-LIST:END -->", "s"
+)
+
+# The README's all-contributors table as raw HTML, which Documenter would
+# otherwise show as text.
+function _raw_contributors(text::AbstractString)
+    return replace(
+        text, _CONTRIBUTORS_TABLE => function (block)
+            table = replace(block, r"<!--.*?-->"s => "")
+            return string("```@raw html\n", strip(table), "\n```")
+        end
+    )
+end
+
 # An opening fence that names Julia: ```` ```julia ```` with nothing or an
 # attribute after it, not ```` ```julia-repl ````, which holds a REPL
 # transcript and is not runnable code.
@@ -416,7 +432,7 @@ function build_index(;
     running = false
     after_run = false
     dropping = false
-    text = _without_logo_picture(read(readme, String))
+    text = _raw_contributors(_without_logo_picture(read(readme, String)))
     lines = collect(eachline(IOBuffer(text)))
     env_fences = execute ? _environment_fences(lines) : Set{Int}()
     for (number, line) in enumerate(lines)
@@ -1886,6 +1902,13 @@ function _owns_binding(mod::Module, name::Symbol)
     return _within(b.mod, mod)
 end
 
+# `name` as `@docs` can parse it after a module. `Pkg.*` reads as a broadcast,
+# so an operator is quoted.
+function _dotted(mod::Module, name::Symbol)
+    Base.isoperator(name) && return string(mod, ".:(", name, ")")
+    return string(mod, ".", name)
+end
+
 # Construct a signature-qualified `@docs` entry (e.g.
 # `Pkg.mean(::Pkg.SomeType)`) for one method `mod` documents, so Documenter
 # resolves an exact typesig match instead of the bleed-prone bare form.
@@ -1907,10 +1930,18 @@ function _qualified_docs_entry(mod::Module, name::Symbol, sig::Type)
     try
         params = Base.unwrap_unionall(sig).parameters
         entry = if isempty(params)
-            string(mod, ".", name, "()")
+            string(_dotted(mod, name), "()")
         else
-            args = join(("::" * string(p) for p in params), ", ")
-            string(mod, ".", name, "(", args, ")")
+            # Types are named as `mod` sees them, so that a name it imports,
+            # such as `AbstractRNG` from `using Random: AbstractRNG`, is not
+            # written with a module it does not bind.
+            args = join(
+                (
+                    "::" * sprint(show, p; context = :module => mod)
+                        for p in params
+                ), ", "
+            )
+            string(_dotted(mod, name), "(", args, ")")
         end
         sig_expr = Base.Docs.signature(Meta.parse(entry))
         Core.eval(mod, sig_expr) == sig || return nothing
@@ -1927,7 +1958,7 @@ end
 # `MultiDoc` is missing or a signature fails the round-trip check: that
 # re-risks the bleed, but an unresolvable `@docs` block is worse.
 function _docs_entries(mod::Module, name::Symbol)
-    bare = string(mod, ".", name)
+    bare = _dotted(mod, name)
     _owns_binding(mod, name) && return [bare]
     b = Base.Docs.aliasof(Base.Docs.Binding(mod, name))
     own_md = get(Base.Docs.meta(mod), b, nothing)
@@ -1964,6 +1995,12 @@ function _write_api_page(
         else
             println(io, "# [$title](@id $anchor)")
         end
+        println(io)
+        # The signatures in qualified entries name types as `mod` sees them,
+        # such as `Random.AbstractRNG`, which `Main` need not define.
+        println(io, "```@meta")
+        println(io, "CurrentModule = $mod")
+        println(io, "```")
         println(io)
         println(io, intro)
         println(io)
@@ -2010,6 +2047,9 @@ documented bindings (see [`api_bindings`](@ref)). `mod`'s own module
 docstring, which that split excludes, is prepended to `public.md` as its own
 `@docs` block, so it is both readable on the built site and counted towards a
 `:all` `checkdocs` scan.
+
+Both pages are read with `mod` as their `CurrentModule`, so `Main` must bind
+`mod` when Documenter runs, as `using MyPackage` in `docs/make.jl` does.
 """
 function build_api_pages(mod::Module, lib_dir::AbstractString)
     public, private = api_bindings(mod)

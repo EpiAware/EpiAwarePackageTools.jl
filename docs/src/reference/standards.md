@@ -11,7 +11,15 @@ The README checks ([`test_readme_placeholders`](@ref), [`test_readme_prose`](@re
 Turn one off with `placeholders = false`, `prose = false` or `bullets = false` in the `readme` field of `qa_config.jl`.
 A new README fails the placeholders check until its placeholder text is filled in.
 
-### 1. The "Why" section is a list of motivation bullets
+### 1. The README opens with one sentence, then a "Why" list of motivation bullets
+
+One sentence stands straight before "Why", starts with a verb, and says what a reader can do with the package.
+
+- Good: "Fit delay distributions when event times are only known to within a window."
+- Bad: "Wastewater is a Julia package for wastewater modelling."
+
+[`test_readme_sections`](@ref) fails an opening of more than one sentence or of the form "X is a ...", and a heading written "Why X.jl?".
+The verb is reviewed by hand.
 
 Write bullets saying why a user needs the package, not a feature inventory (`**Name**: does X`) or paragraphs.
 [`test_readme_bullets`](@ref) checks shape, count (3 to 6 by default) and one sentence per bullet.
@@ -339,9 +347,9 @@ A dense one hides which of its steps matters when something fails.
 ### 26. One Julia floor, and no version pins
 
 The oldest Julia a package supports is the one in `[compat]`.
-CI tests that floor, the current release and the pre-release, and docs and benchmarks run on the current release.
+CI tests that floor on Linux, and the current release and the pre-release on every system, and docs and benchmarks run on the current release.
 A job runs on another Julia only to hold back a known crash, and the lasting fix for a crash is a rule in the code.
-Enforced in part by `update`, which raises a committed test matrix entry that sits below the compat floor.
+Enforced by the managed `minimum` job, which reads the floor from `[compat] julia`.
 
 ::: details Why
 
@@ -381,7 +389,7 @@ It fails for a direct dependency of the environment that dependencies pin and th
 It also fails for a transitive dependency that dependencies pin at different revs, since Pkg takes one silently.
 It warns for a transitive dependency that dependencies pin at one rev, since Pkg accepts no `[sources]` entry for it.
 It also warns when the environment's pin differs from a dependency's.
-An environment with no `Manifest.toml` is logged and skipped, so run the check after the environments are instantiated.
+An environment with no `Manifest.toml` cannot be read, and counts as `Broken` rather than as a pass, so run the check after the environments are instantiated.
 
 ::: details Why
 

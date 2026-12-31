@@ -38,7 +38,9 @@ The docs navbar shows `logo.svg` on the light theme and `logo-dark.svg` on the d
 `update` writes the README title as a `<picture>` with a `prefers-color-scheme: dark` source.
 It rewrites only the kit's own `<img>` tag, so a `<picture>` you wrote stays as it is.
 The home page is built from the README without the logo, whichever form it takes.
-[`test_docs_logo`](@ref) fails if `logo.svg` is missing.
+[`test_docs_logo`](@ref) fails if `logo.svg` is missing or is still the seeded placeholder.
+It also needs `favicon.svg` and `favicon.ico` in the same folder.
+A new package fails it until it has all three.
 
 ## [Documenting extensions](@id documenting-extensions)
 
@@ -98,6 +100,7 @@ The path is relative to `docs/` unless absolute.
 Use one directory per tutorial under `environments/`, so tutorials can hold conflicting versions.
 Each resolves on its own, outside the root `[workspace]`.
 The managed Dependabot config watches `docs/environments/*`, so an environment elsewhere still builds but never gets dependency updates.
+After a `[sources]` pin moves, delete the `Manifest.toml` files under `docs/environments`, as `Pkg.resolve` keeps the old revision.
 The kit never writes this environment.
 The build does not fall back to the shared environment, which would show a fast-build stub in place of the tutorial.
 Each extra environment costs a resolve and precompile on every build.

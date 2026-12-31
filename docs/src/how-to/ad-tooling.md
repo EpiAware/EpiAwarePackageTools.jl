@@ -66,6 +66,8 @@ Each is a `Dict` from scenario name to the reason it is broken, and the per-back
 
 A package can also define `benchmark_scenario_names()`, a vector of scenario names, to limit what the docs benchmark page measures when the full registry makes the docs build too slow.
 The seed does not define it, and the managed page reads it when it exists.
+The page then says how many of the scenarios it times.
+A docs build without published results times every scenario on every backend, and about a hundred scenarios can run past a 90 minute CI job.
 
 ```julia
 backend_broken_scenarios() = Dict(
@@ -75,6 +77,7 @@ backend_broken_scenarios() = Dict(
 
 A broken or skipped scenario is an open failure, so it states its cause.
 `test_working_backend` fails an entry with no reason, and one that names a scenario or backend that no longer exists ([`test_ad_broken_reasons`](@ref)).
+It also fails when a gradient changes the point or a `Constant` context of a working scenario, so a buffer the backend writes to belongs in a `Cache`.
 It also fails an entry that now passes, naming the backend and scenario, so a fixed gap cannot stay on the list.
 Each backend's open failures are printed with their causes, and added to the GitHub Actions job summary, so the count is visible in the run.
 [`ad_backend_support_table`](@ref) shows the open-failure count and each cause.
@@ -83,8 +86,9 @@ Each backend's open failures are printed with their causes, and added to the Git
 
 Every backend is compared to the ForwardDiff reference, so an error specific to ForwardDiff would pass unseen.
 The ForwardDiff job therefore also checks each reference against finite differences ([`test_reference_gradients`](@ref)).
-It does this for scenarios with at most 20 inputs, at `rtol = 1e-4`.
-The check calls `DifferentiationInterface.gradient` with the `AutoFiniteDifferences` backend, a 5-point central method from FiniteDifferences.jl.
+It checks a scenario of at most 20 inputs entry by entry, and a longer one along 10 random directions, at `rtol = 1e-4`.
+An input at the end of its range, where the function has a finite value on one side only, is differenced to that side.
+The check uses the 5-point methods of FiniteDifferences.jl.
 It therefore needs `FiniteDifferences` in the `test/ad` environment.
 `scaffold` seeds it, and `update` adds it to an existing `test/ad/Project.toml`.
 Where they are meaningless (a non-smooth scenario), name it in `reference_skip_scenarios()` with the reason.
@@ -107,9 +111,39 @@ gradient_tolerance() = Dict("Enzyme reverse" => (; rtol = 1e-4, atol = 1e-6))
 Loosen it only for the backend that needs it, with a comment saying why.
 The match is on the whole gradient vector, so a loose `rtol` lets one large coordinate hide a wrong small one.
 
+## Writing fixtures
+
+Define what a scenario calls as a user's model would, with functions and types at module level.
+A function defined inside `scenarios()` can fail in one backend for reasons a user's model never meets.
+
+## Boxed captures
+
+A captured variable that is assigned again is held in a `Core.Box`.
+The function then sees the last value assigned, and Enzyme can give it a zero gradient with no error.
+The harness fails a scenario that holds one, in its function, its contexts or anything they hold.
+`run_selected` reports it as a mismatch.
+
+## Replaying a compiled tape
+
+A compiled ReverseDiff tape keeps the branches taken where it was recorded.
+For a compiled ReverseDiff backend, `test_working_backend` compiles a tape for each scenario, with its contexts as constants, and replays it at other points.
+Values must match ForwardDiff to a relative `1e-6` and gradients to `1e-4`.
+A point where the value is finite and ForwardDiff's gradient is not fails too.
+So does a scenario whose gradient is zero at every point, as every backend agrees on zero.
+List one that is meant to be zero, with the reason, in `zero_gradient_scenarios()`.
+
+The points are the scenario's `x`, shifted and scaled, leaving out any that would take an element to zero.
+Define the optional `replay_points()` accessor to choose them, such as one each side of a switch, or where the default points are outside the function's domain.
+
+```julia
+# The formula changes at 1.
+replay_points() = Dict("my scenario" => [[0.2], [1.8]])
+```
+
 ## Checking that package extensions load
 
 The managed `test/ad/setup.jl` carries an "AD extensions load" test item, which runs once, in the first backend's job.
+Any other item with no backend tag runs there too.
 It checks that each package extension whose trigger packages are all in the `test/ad` environment loads.
 Julia only logs a warning when an extension fails to load, and the package then falls back to its generic path, which the gradient tests can pass.
 A failure names the extension and the error from loading it.
@@ -156,6 +190,11 @@ Change `_AD_BACKENDS` and all of these regenerate on the next sync.
 It skips only AD-irrelevant changes such as prose docs.
 Each backend uploads coverage under its own flag, and the coverage gate waits until every flag has reported.
 The README has one AD status badge for the whole matrix, with a coverage badge per backend in the table below it.
+
+`ad-floor.yaml` runs Enzyme reverse on the oldest supported Julia, once a week, by hand, and when a pull request from `dev` into `main` is opened, reopened or marked ready.
+Name another integration branch with `update(path; integration_branch = "next")`, and later syncs keep it.
+Later pushes to that pull request do not start it.
+It is written only when `enzyme_reverse` is one of the package's backends.
 
 ### Giving a slow backend more time
 
@@ -227,14 +266,6 @@ jobs:
 An `ad = true` package gets one managed page, `AD comparison`, in its Benchmarks nav group.
 It reports what each backend costs on the package's scenarios and has a short section on choosing a backend.
 Link to that section with `@ref ad-backends`.
-
-::: details The retired `AD backends` page
-
-The separate `AD backends` page is retired and no longer carries the anchor.
-A sync deletes its source.
-It warns when the package-owned `docs/docs_config.jl` still registers it, since the sync cannot edit that file.
-
-:::
 
 ### [Where the page's numbers come from](@id ad-benchmark-numbers)
 

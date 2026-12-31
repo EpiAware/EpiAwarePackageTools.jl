@@ -2574,6 +2574,32 @@ end
     @test !occursin("Pkg290.mean\r\n", pub)
 end
 
+@testitem "build_api_pages: an operator method is quoted" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    # `Pkg.*(::T, ::T)` is a broadcast, not a method, so Documenter cannot
+    # resolve it.
+    module PkgOperator
+    struct OwnType end
+    "PkgOperator's own product."
+    Base.:*(::OwnType, ::OwnType) = OwnType()
+    "PkgOperator's own equality."
+    Base.:(==)(::OwnType, ::OwnType) = true
+    export OwnType
+    end
+
+    lib = joinpath(mktempdir(), "lib")
+    @test_logs match_mode = :any min_level = Base.CoreLogging.Warn begin
+        DB.build_api_pages(PkgOperator, lib)
+    end
+    text = join(read.(readdir(lib; join = true), String), "\n")
+    @test occursin("PkgOperator.:(*)(::", text)
+    @test occursin("PkgOperator.:(==)(::", text)
+    @test !occursin("PkgOperator.*", text)
+end
+
 @testitem "build_api_pages: a UnionAll signature stays qualified" begin
     using Test
     using EpiAwarePackageTools
@@ -2804,8 +2830,9 @@ end
     # to be loaded as a real package rather than defined inline.
     push!(LOAD_PATH, root)
     try
-        @eval import NavProbe
-        mod = NavProbe
+        # In `Main`, as `using` in a `docs/make.jl` puts it.
+        @eval Main import NavProbe
+        mod = Base.invokelatest(getfield, Main, :NavProbe)
 
         # A nav that names both benchmark pages, but only `ad-comparison.md`
         # is ever registered for rendering (`benchmark_page = false` skips
@@ -4490,6 +4517,42 @@ end
     end
 end
 
+@testitem "build_index keeps the contributors table as raw HTML" begin
+    using Test
+    using EpiAwarePackageTools
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    mktempdir() do dir
+        readme = joinpath(dir, "README.md")
+        write(
+            readme,
+            """
+            # Pkg
+
+            ## Contributors
+
+            <!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify -->
+            <!-- prettier-ignore-start -->
+            <table>
+              <tbody><tr><td>ada</td></tr></tbody>
+            </table>
+            <!-- prettier-ignore-end -->
+
+            <!-- ALL-CONTRIBUTORS-LIST:END -->
+            """
+        )
+        dest = joinpath(dir, "index.md")
+        DB.build_index(;
+            readme = readme, dest = dest, repo = "Org/Pkg.jl",
+            execute = false
+        )
+        out = read(dest, String)
+        @test occursin("```@raw html\n<table>\n", out)
+        @test occursin("</table>\n```\n", out)
+        @test !occursin("<!--", out)
+    end
+end
+
 @testitem "build_index leaves environment-changing and REPL fences as code" begin
     using Test
     using EpiAwarePackageTools
@@ -4541,4 +4604,72 @@ end
         )
         @test !occursin("@example", read(dest, String))
     end
+end
+
+@testitem "build_api_pages: signatures may name modules Main lacks" begin
+    using Test
+    using Documenter: Documenter
+    using EpiAwarePackageTools
+    using Random
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    module PkgSig
+    using Random: Random
+    "A thing."
+    struct OwnType end
+    "PkgSig's own docstring."
+    Random.rand(::Random.AbstractRNG, ::OwnType) = 1
+    export OwnType
+    end
+
+    dir = mktempdir()
+    src = joinpath(dir, "src")
+    DB.build_api_pages(PkgSig, joinpath(src, "lib"))
+    write(joinpath(src, "index.md"), "# Home\n\nHome.\n")
+    Documenter.makedocs(;
+        root = dir, sitename = "PkgSig", modules = [PkgSig],
+        pages = ["index.md", "lib/public.md", "lib/internals.md"],
+        remotes = nothing, doctest = false, warnonly = true,
+        format = Documenter.HTML(; prettyurls = false, edit_link = nothing)
+    )
+    html = read(joinpath(dir, "build", "lib", "internals.html"), String) *
+        read(joinpath(dir, "build", "lib", "public.html"), String)
+    @test occursin("own docstring", html)
+end
+
+@testitem "build_api_pages: a type imported by name, not its module" begin
+    using Test
+    using Documenter: Documenter
+    using EpiAwarePackageTools
+    using Random
+    const DB = EpiAwarePackageTools.DocsBuild
+
+    module PkgNamed
+    using Random: AbstractRNG
+    "A thing."
+    struct OwnType end
+    "PkgNamed's own docstring."
+    Base.rand(::AbstractRNG, ::OwnType) = 1
+    export OwnType
+    end
+
+    dir = mktempdir()
+    src = joinpath(dir, "src")
+    @test_logs match_mode = :any min_level = Base.CoreLogging.Warn begin
+        DB.build_api_pages(PkgNamed, joinpath(src, "lib"))
+    end
+    pages = read(joinpath(src, "lib", "internals.md"), String) *
+        read(joinpath(src, "lib", "public.md"), String)
+    @test occursin("PkgNamed.rand(::AbstractRNG", pages)
+
+    write(joinpath(src, "index.md"), "# Home\n\nHome.\n")
+    Documenter.makedocs(;
+        root = dir, sitename = "PkgNamed", modules = [PkgNamed],
+        pages = ["index.md", "lib/public.md", "lib/internals.md"],
+        remotes = nothing, doctest = false, warnonly = true,
+        format = Documenter.HTML(; prettyurls = false, edit_link = nothing)
+    )
+    html = read(joinpath(dir, "build", "lib", "internals.html"), String) *
+        read(joinpath(dir, "build", "lib", "public.html"), String)
+    @test occursin("own docstring", html)
 end

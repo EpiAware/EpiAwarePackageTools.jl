@@ -100,6 +100,26 @@
 
     end # module _Conforming
 
+    # Arguments are documented, the keyword is not.
+    module _NoKeywordSection
+    export f
+    @doc raw"""
+        f(value; scale = 1)
+
+    Scale `value`.
+
+    # Arguments
+      - `value`: the input.
+
+    # Examples
+
+    ```julia
+    f(1)
+    ```
+    """
+    f(value; scale = 1) = scale * value
+    end # module _NoKeywordSection
+
     # Exported functions whose Examples are a plain julia fence (accepted), a
     # Documenter `@example` fence (never expanded in a docstring, so flagged),
     # a fence outside an Examples section, and no example at all.
@@ -265,6 +285,9 @@
             # The check runs as its own top-level testset and throws on failure;
             # assert it flagged at least one problem (missing sections/fields).
             @test check_flags(() -> test_docstring_format(_NonConforming))
+            @test check_flags(
+                () -> test_docstring_format(_NoKeywordSection)
+            )
         end
 
         @testset "test_docstring_format example rule" begin
@@ -857,7 +880,7 @@
             filled = replace(
                 fresh,
                 r"_[^_\n]+_" => "real package-specific wording",
-                r"One sentence saying what a reader can do with [^\n]+" =>
+                r"Say in one sentence what a reader can do with [^\n]+" =>
                     "Fit delay distributions to line lists."
             )
             mktempdir() do dir
@@ -871,7 +894,7 @@
             # branch are the live case this check is for; each is caught on its
             # own, so filling one and forgetting the other still fails.
             for stray in (
-                    "One sentence saying what a reader can do with MyPkg.",
+                    "Say in one sentence what a reader can do with MyPkg.",
                     "- _List the package's key features here._",
                 )
                 mktempdir() do dir
@@ -2516,6 +2539,57 @@ end
     end
 end
 
+@testitem "test_source_pins does not pass what it could not read" begin
+    using Test
+    using EpiAwarePackageTools: test_source_pins
+
+    # Passes, failures and skips recorded by `f`, without recording them here.
+    mutable struct TallyTestSet <: Test.AbstractTestSet
+        passes::Int
+        fails::Int
+        skips::Int
+    end
+    TallyTestSet(desc::String; kwargs...) = TallyTestSet(0, 0, 0)
+    Test.record(ts::TallyTestSet, ::Test.Pass) = (ts.passes += 1)
+    Test.record(ts::TallyTestSet, ::Union{Test.Fail, Test.Error}) =
+        (ts.fails += 1)
+    Test.record(ts::TallyTestSet, ::Test.Broken) = (ts.skips += 1)
+    function Test.record(ts::TallyTestSet, child::TallyTestSet)
+        ts.passes += child.passes
+        ts.fails += child.fails
+        ts.skips += child.skips
+        return child
+    end
+    function Test.finish(ts::TallyTestSet)
+        Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), ts)
+        return ts
+    end
+    function tally(root, envs)
+        ts = @testset TallyTestSet "tally" begin
+            test_source_pins(root; envs)
+        end
+        return (ts.passes, ts.fails, ts.skips)
+    end
+
+    mktempdir() do root
+        mkpath(joinpath(root, "test"))
+        write(joinpath(root, "test", "Project.toml"), "[deps]\n")
+        # No manifest: nothing was read, so it is no pass.
+        @test tally(root, ("test",)) == (0, 0, 1)
+        # No project: there is nothing to check.
+        @test tally(root, ("docs",)) == (0, 0, 0)
+        write(joinpath(root, "test", "Manifest.toml"), "[deps]\n")
+        @test tally(root, ("test",)) == (1, 0, 0)
+        # A dependency that is not installed leaves the check part done.
+        write(
+            joinpath(root, "test", "Manifest.toml"),
+            "[deps]\n\n[[deps.Gone]]\npath = \"../gone\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000002\"\n"
+        )
+        @test tally(root, ("test",)) == (0, 0, 1)
+    end
+end
+
 @testitem "test_docs_logo fails visibly when logo.svg is missing" begin
     using Test
     using EpiAwarePackageTools
@@ -2548,7 +2622,15 @@ end
         assets = joinpath(dir, "docs", "src", "assets")
         mkpath(assets)
         write(joinpath(assets, "logo.svg"), "<svg/>")
+        @test check_flags(() -> test_docs_logo(dir))
+        write(joinpath(assets, "favicon.svg"), "<svg/>")
+        @test check_flags(() -> test_docs_logo(dir))
+        write(joinpath(assets, "favicon.ico"), "")
         @test !check_flags(() -> test_docs_logo(dir))
+        # The placeholder a fresh scaffold seeds fails, until it is replaced.
+        fresh = joinpath(dir, "Fresh")
+        scaffold_generate(fresh, "Fresh"; ad = false)
+        @test check_flags(() -> test_docs_logo(fresh))
         rm(joinpath(assets, "logo.svg"))
         @test check_flags(() -> test_docs_logo(dir))
     end
@@ -2650,5 +2732,137 @@ end
                 "what a reader needs to load to get it.\n"
         )
         @test check_flags(() -> test_docs_prose(dir))
+    end
+end
+
+@testitem "README opening and Why heading" begin
+    using Test
+    using EpiAwarePackageTools: _readme_lead, _opens_with_is_a, _sentences
+
+    readme(lead) = "# Wombat.jl\n\n<!-- badges:start -->\n| a |\n" *
+        "<!-- badges:end -->\n\n" * lead * "\n\n## Why Wombat?\n\nx. y.\n"
+    bad(lead) = _opens_with_is_a(readme(lead), _readme_lead(readme(lead)))
+    @test bad("Wombat is a Julia package for digging.")
+    @test bad("`Wombat.jl` is an engine for digging.")
+    @test !bad("Dig burrows of any depth.")
+    @test !bad("See what Wombat is allowed to dig.")
+    @test _readme_lead(readme("> [!NOTE]\n> Aside.\n\nDig\nburrows.")) ==
+        "Dig burrows."
+    two = _readme_lead(readme("Dig burrows. Then rest."))
+    @test length(_sentences(two)) == 2
+end
+
+@testitem "a manifest holding a rev its pins no longer name fails" begin
+    using Test
+    using EpiAwarePackageTools: _source_pin_report
+
+    uuid(n) = "00000000-0000-0000-0000-00000000000$n"
+    url = "https://github.com/EpiAware/Shared.jl"
+    pin(rev) = "[sources]\nShared = {url = \"$url\", rev = \"$rev\"}\n"
+    entry(rev) = "[[deps.Shared]]\nuuid = \"$(uuid(1))\"\n" *
+        "repo-url = \"$url\"\nrepo-rev = \"$rev\"\n"
+    old, new = "aaaaaaaaaa", "bbbbbbbbbb"
+
+    mktempdir() do root
+        write(
+            joinpath(root, "Project.toml"),
+            "name = \"Wombat\"\nuuid = \"$(uuid(2))\"\n" * pin(new)
+        )
+        env = "docs/environments/tutorial"
+        mkpath(joinpath(root, env))
+        write(
+            joinpath(root, env, "Project.toml"),
+            "[deps]\nWombat = \"$(uuid(2))\"\n"
+        )
+        # Written by hand, so this needs no Pkg support for `[sources]`.
+        manifest(rev) = write(
+            joinpath(root, env, "Manifest.toml"),
+            "[deps]\n\n" * entry(rev) * "\n[[deps.Wombat]]\n" *
+                "uuid = \"$(uuid(2))\"\npath = \"../../..\"\n"
+        )
+        problems() = _source_pin_report(root, env, String[]).problems
+
+        manifest(new)
+        @test isempty(problems())
+        manifest(old)
+        problem = only(problems())
+        for part in ("Shared", "$env/Manifest.toml", old, new)
+            @test occursin(part, problem)
+        end
+    end
+end
+
+@testitem "doing what the stale manifest message says clears it" begin
+    using Test
+    using EpiAwarePackageTools
+    using EpiAwarePackageTools: _source_pin_report
+
+    function git(dir, args...)
+        cmd = `git -C $dir -c user.name=t -c user.email=t@t $args`
+        return readchomp(cmd)
+    end
+    uuid(n) = "00000000-0000-0000-0000-00000000000$n"
+    function instantiate(env)
+        julia = `$(Base.julia_cmd()) --startup-file=no --project=$env`
+        return run(`$julia -e "using Pkg; Pkg.instantiate()"`)
+    end
+
+    # Pkg reads `[sources]` from Julia 1.11, so before that there is no
+    # instantiate to follow.
+    VERSION >= v"1.11" && mktempdir() do tmp
+        # A git repo whose URL sits under the org, with two commits.
+        repo = joinpath(tmp, "EpiAware", "Shared.jl")
+        mkpath(joinpath(repo, "src"))
+        write(
+            joinpath(repo, "Project.toml"),
+            "name = \"Shared\"\nuuid = \"$(uuid(1))\"\nversion = \"0.1.0\"\n"
+        )
+        write(joinpath(repo, "src", "Shared.jl"), "module Shared\nend\n")
+        git(repo, "init", "-q")
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "first")
+        old = git(repo, "rev-parse", "HEAD")
+        git(repo, "commit", "-qm", "second", "--allow-empty")
+        new = git(repo, "rev-parse", "HEAD")
+
+        # A package that pins it, and a docs environment that only reaches it
+        # through that package, as a tutorial's environment does.
+        root = joinpath(tmp, "Wombat")
+        mkpath(joinpath(root, "src"))
+        write(joinpath(root, "src", "Wombat.jl"), "module Wombat\nend\n")
+        # A Windows path starts with a drive, so its URL needs a third slash.
+        url = "file://" * (Sys.iswindows() ? "/" : "") *
+            replace(repo, '\\' => '/')
+        pin(rev) = write(
+            joinpath(root, "Project.toml"),
+            "name = \"Wombat\"\nuuid = \"$(uuid(2))\"\nversion = \"0.1.0\"\n" *
+                "[deps]\nShared = \"$(uuid(1))\"\n" *
+                "[sources]\nShared = {url = \"$url\", rev = \"$rev\"}\n"
+        )
+        env = "docs/environments/tutorial"
+        mkpath(joinpath(root, env))
+        write(
+            joinpath(root, env, "Project.toml"),
+            "[deps]\nWombat = \"$(uuid(2))\"\n" *
+                "[sources]\nWombat = {path = \"../../..\"}\n"
+        )
+
+        pin(old)
+        instantiate(joinpath(root, env))
+        @test isempty(_source_pin_report(root, env, String[]).problems)
+
+        pin(new)
+        problem = only(_source_pin_report(root, env, String[]).problems)
+        manifest = "$env/Manifest.toml"
+        for part in ("Shared", manifest, old, new)
+            @test occursin(part, problem)
+        end
+
+        # Doing what the message says clears it.
+        named = match(r"delete (\S+) and instantiate", problem)[1]
+        rm(joinpath(root, named))
+        instantiate(joinpath(root, env))
+        @test isempty(_source_pin_report(root, env, String[]).problems)
+        @test EpiAwarePackageTools._doc_envs(root) == [env]
     end
 end

@@ -497,6 +497,13 @@
                     _dest(dir, "docs/src/.vitepress/theme/index.ts"), String
                 )
                 @test occursin("StarUs", theme)
+                # Without these, displayed maths is not centred and a citation
+                # has no hover preview.
+                @test occursin("import 'virtual:mathjax-styles.css'", theme)
+                for marker in ("IMPORTS", "REGISTRATIONS")
+                    line = "// __DV_PLUGIN_COMPONENT_$(marker)__"
+                    @test occursin(line, theme)
+                end
                 @test occursin(
                     "d3-format",
                     read(_dest(dir, "docs/package.json"), String)
@@ -1546,12 +1553,14 @@
             # person/owner name. (The kit's own name `EpiAwarePackageTools` and
             # the `EpiAware` org appear only via the `{{ORG}}`/`using
             # EpiAwarePackageTools` references, which are checked separately.)
+            # `seabbs-bot` is the organisation's bot account, which the AI
+            # policy workflow exempts by login.
             forbidden = ("seabbs", "Sam Abbott")
             tdir = _templates_dir()
             for (root, _, files) in walkdir(tdir), f in files
 
                 path = joinpath(root, f)
-                content = read(path, String)
+                content = replace(read(path, String), "'seabbs-bot'" => "")
                 for bad in forbidden
                     @test !occursin(bad, content)
                 end
@@ -2208,7 +2217,7 @@
                 # string here would make this fixture track the wording.
                 txt = replace(
                     txt,
-                    r"const BENCHMARK_STUBS = Pair\{String, String\}\[.*?\]"s =>
+                    r"const BENCHMARK_STUBS = Pair[^=]*?\n\]"s =>
                         "const BENCHMARK_STUBS = Pair{String, String}[]"
                 )
                 write(cfg, txt)
@@ -3150,6 +3159,134 @@
                     @test keysof(dir) == ["forwarddiff", "mooncake_forward"]
                 end
             end
+            @testset "Enzyme reverse also runs on the oldest Julia (#784)" begin
+                floor = ".github/workflows/ad-floor.yaml"
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "AdFloor")
+                    scaffold(dir; ad_shards = Dict("enzyme_reverse" => 2))
+                    yaml = read(_dest(dir, floor), String)
+                    tags = [
+                        m.captures[1]
+                            for m in eachmatch(r"\"tag\":\"([^\"]+)\"", yaml)
+                    ]
+                    @test tags == ["enzyme_reverse"]
+                    @test occursin("julia_versions: '[\"min\"]'", yaml)
+                    @test occursin("coverage: false", yaml)
+                    @test occursin("shards: '{\"enzyme_reverse\":2}'", yaml)
+                    # Pull requests into `dev` do not wait for it.
+                    @test occursin("branches: [main]", yaml)
+                    @test occursin("github.head_ref == 'dev'", yaml)
+                    # A push to the open release pull request does not start it.
+                    @test !occursin("synchronize", yaml)
+                    @test !occursin("{{AD_", yaml)
+                end
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "AdFloorBranch")
+                    scaffold(dir; integration_branch = "next/release")
+                    head = "github.head_ref == 'next/release'"
+                    @test occursin(head, read(_dest(dir, floor), String))
+                    # A sync with nothing passed keeps the branch.
+                    update(dir)
+                    @test occursin(head, read(_dest(dir, floor), String))
+                    update(dir; integration_branch = "dev")
+                    yaml = read(_dest(dir, floor), String)
+                    @test occursin("github.head_ref == 'dev'", yaml)
+                    @test_throws ErrorException update(
+                        dir; integration_branch = "it's"
+                    )
+                end
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "NoEnzyme")
+                    scaffold(dir; ad_backends = ["forwarddiff"])
+                    @test !isfile(_dest(dir, floor))
+                end
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "NoADFloor")
+                    scaffold(dir; ad = false)
+                    @test !isfile(_dest(dir, floor))
+                end
+            end
+
+            @testset "test_folders adds a job per folder (opt-in)" begin
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "OwnEnv")
+                    scaffold(dir)
+                    yaml() = read(
+                        _dest(dir, ".github/workflows/test.yaml"), String
+                    )
+                    codecov() = read(joinpath(dir, "codecov.yml"), String)
+                    before = (yaml(), codecov())
+                    @test !occursin("ad-backend.yml", before[1])
+                    # Empty, the default, changes nothing.
+                    res = update(dir; test_folders = String[])
+                    @test (yaml(), codecov()) == before
+                    @test !(".github/workflows/test.yaml" in res.updated) ||
+                        yaml() == before[1]
+
+                    env = joinpath(dir, "test", "petri")
+                    mkpath(env)
+                    @test_throws "test/petri/Project.toml" update(
+                        dir; test_folders = ["petri"]
+                    )
+                    write(
+                        joinpath(env, "Project.toml"),
+                        "[deps]\nOwnEnv = " *
+                            "\"00000000-0000-0000-0000-000000000000\"\n"
+                    )
+                    write(joinpath(env, "runtests.jl"), "")
+                    update(dir; test_folders = ["petri"])
+                    job = yaml()
+                    @test count("ad-backend.yml@", job) == 1
+                    @test occursin("\n  petri:\n", job)
+                    @test occursin("name: Tests\n", job)
+                    @test occursin("test_project: test/petri\n", job)
+                    @test occursin("flag: petri\n", job)
+                    n = length(EpiAwarePackageTools._ad_default_backends())
+                    @test occursin("after_n_builds: $(n + 2)", codecov())
+                    # A bare resync keeps the job.
+                    update(dir)
+                    @test yaml() == job
+                    # An empty list removes it.
+                    update(dir; test_folders = String[])
+                    @test yaml() == before[1]
+                    @test codecov() == before[2]
+                end
+            end
+
+            @testset "test_folders names are checked and pins mirrored" begin
+                mktempdir() do dir
+                    _fake_pkg(dir; name = "OwnEnv")
+                    for name in ("ad", "jet", "minimum", "test/petri", "a b")
+                        @test_throws "test_folders" scaffold_inputs(
+                            dir; test_folders = [name]
+                        )
+                    end
+                    proj = joinpath(dir, "Project.toml")
+                    open(proj, "a") do io
+                        print(
+                            io, "\n[deps]\nSib = ",
+                            "\"11111111-1111-1111-1111-111111111111\"\n",
+                            "[sources]\nSib = {url = ",
+                            "\"https://github.com/EpiAware/Sib.jl\", ",
+                            "rev = \"abc\"}\n"
+                        )
+                    end
+                    env = joinpath(dir, "test", "petri")
+                    mkpath(env)
+                    write(
+                        joinpath(env, "Project.toml"),
+                        "[deps]\nOwnEnv = " *
+                            "\"00000000-0000-0000-0000-000000000000\"\n"
+                    )
+                    write(joinpath(env, "runtests.jl"), "")
+                    scaffold(dir; test_folders = ["petri"])
+                    held = Pkg.TOML.parsefile(joinpath(env, "Project.toml"))
+                    @test held["sources"]["Sib"]["rev"] == "abc"
+                    @test EpiAwarePackageTools._detect_test_folders(dir) ==
+                        ["petri"]
+                end
+            end
+
             @testset "ad_shards renders only when set and is recovered" begin
                 mktempdir() do dir
                     _fake_pkg(dir; name = "AdShard")
@@ -3278,6 +3415,20 @@
                 @test !occursin("{{", qa)
                 # ad = true by default, so AD infra is present.
                 @test isfile(_dest(dir, ".github/workflows/ad.yaml"))
+            end
+        end
+
+        @testset "scaffold_generate without authors names contributors" begin
+            mktempdir() do base
+                dir = joinpath(base, "NoAuthors")
+                scaffold_generate(dir, "NoAuthors")
+                proj = read(joinpath(dir, "Project.toml"), String)
+                @test occursin("\"NoAuthors contributors\"", proj)
+                other = joinpath(base, "EmptyAuthors")
+                @test_throws ArgumentError scaffold_generate(
+                    other, "EmptyAuthors"; authors = String[]
+                )
+                @test !ispath(other)
             end
         end
 
@@ -3433,6 +3584,10 @@
                 # The package-owned seed carries the body sections.
                 @test occursin("## Why Fresh?", txt)
                 @test occursin("## Getting started", txt)
+                # The install step reads as for a registered package.
+                @test occursin("Pkg.add(\"Fresh\")", txt)
+                @test findfirst("## Installation", txt)[1] <
+                    findfirst("## Getting started", txt)[1]
                 # Seeded in the slot #292 puts it in: after Getting started,
                 # before the Documentation section.
                 @test occursin("## Related packages", txt)
@@ -3744,7 +3899,11 @@
                 overridden = replace(
                     before,
                     r"(?m)^      julia_versions: .*$" => "      " *
-                        "julia_versions: '[\"1.11\", \"1\"]'",
+                        "julia_versions: '[\"1.11\", \"1\"]'";
+                    count = 1
+                )
+                overridden = replace(
+                    overridden,
                     r"(?m)^      julia_version: .*$" =>
                         "      julia_version: '1.12'"
                 )
@@ -3992,7 +4151,8 @@
                         SubstitutionString(
                         "\\1\\2" * pkg_comment *
                             "\\1coverage_directories: 'src,ext'\n"
-                    )
+                    );
+                    count = 1
                 )
                 @test cov_overridden != cov_before
                 write(cov_caller, cov_overridden)
@@ -4675,7 +4835,8 @@
             )
             # No stale entry: every seed recorded is one a caller wraps.
             @test issetequal(
-                union(seen, ["downgrade.yml"]), keys(_REUSABLE_SEED_REFS)
+                union(seen, ["ad-backend.yml", "downgrade.yml"]),
+                keys(_REUSABLE_SEED_REFS)
             )
         end
 
@@ -4760,18 +4921,23 @@
         end
 
         @testset "test and AD runs on main are not cancelled" begin
-            # A pull request and `dev` share a group per ref, so a new push
-            # cancels the older run; every other run has a group of its own.
-            for wf in ("test.yaml", "ad.yaml", "pre-commit.yaml")
+            # A pull request shares a group per ref, so a new push cancels the
+            # older run; every other run has a group of its own. pre-commit
+            # also runs on `dev`, which shares a group the same way.
+            pr = "github.event_name == 'pull_request'"
+            groups = (
+                "test.yaml" => pr,
+                "ad.yaml" => pr,
+                "pre-commit.yaml" => "($pr || github.ref == 'refs/heads/dev')",
+            )
+            for (wf, shared) in groups
                 txt = read(
                     joinpath(_templates_dir(), ".github", "workflows", wf),
                     String
                 )
                 @test occursin(
-                    "group: \${{ github.workflow }}-" *
-                        "\${{ (github.event_name == 'pull_request' || " *
-                        "github.ref == 'refs/heads/dev') && github.ref || " *
-                        "github.run_id }}",
+                    "group: \${{ github.workflow }}-\${{ $shared && " *
+                        "github.ref || github.run_id }}",
                     txt
                 )
             end
@@ -4800,7 +4966,8 @@
                 overridden = replace(
                     overridden,
                     r"(?m)^      julia_versions: .*$" => "      " *
-                        "julia_versions: '[\"1.11\", \"1\", \"pre\"]'"
+                        "julia_versions: '[\"1.11\", \"1\", \"pre\"]'";
+                    count = 1
                 )
                 @test overridden != before
                 write(caller, overridden)
@@ -6016,8 +6183,7 @@ end
 @testitem "Julia floors in the managed standard (#246)" begin
     using Test
     using EpiAwarePackageTools
-    using EpiAwarePackageTools: _JULIA_FLOOR, _JULIA_COMPAT,
-        _JULIA_TEST_VERSIONS, _julia_test_versions, update
+    using EpiAwarePackageTools: _JULIA_FLOOR, _JULIA_COMPAT, update
 
     function _fake_pkg(dir; name = "Wombat", julia = nothing)
         compat = julia === nothing ? "" : "\n[compat]\njulia = \"$(julia)\"\n"
@@ -6035,53 +6201,99 @@ end
         # The ecosystem floor is 1.12, where `[workspace]` loading starts.
         @test _JULIA_FLOOR == v"1.12"
         @test _JULIA_COMPAT == "1.12"
-        # No lts leg, whatever the package declares.
-        @test _JULIA_TEST_VERSIONS == "'[\"1.12\", \"1\", \"pre\"]'"
-        mktempdir() do dir
-            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
-            _fake_pkg(dir; julia = "1.10, 1.11, 1.12")
-            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
-            _fake_pkg(dir; julia = "1.12")
-            @test _julia_test_versions(dir) == _JULIA_TEST_VERSIONS
-            # A package declaring more than the floor tests that version.
-            _fake_pkg(dir; julia = "1.13")
-            @test _julia_test_versions(dir) ==
-                "'[\"1.13\", \"1\", \"pre\"]'"
-        end
     end
 
-    @testset "the test caller is seeded at the floor, without lts" begin
-        function vline(dir)
-            wf = read(_p(dir, ".github/workflows/test.yaml"), String)
-            # Asserted against the `julia_versions:` line itself, not the whole
-            # file: the block's own comment mentions the lts leg.
-            @test !occursin("{{JULIA_TEST_VERSIONS}}", wf)
-            return only(
-                filter(l -> occursin("julia_versions:", l), split(wf, '\n'))
-            )
-        end
-        for julia in (nothing, "1.10, 1.11, 1.12")
+    # The `test.yaml` job called `name`, up to the next job or the end.
+    function job(wf, name)
+        m = match(Regex("(?ms)^  $name:\n.*?(?=^  [\\w-]+:\n|\\z)"), wf)
+        return m === nothing ? nothing : String(m.match)
+    end
+    workflow(dir) = read(_p(dir, ".github/workflows/test.yaml"), String)
+
+    @testset "the floor has its own Linux job, read from compat" begin
+        for julia in (nothing, "1.10, 1.11, 1.12", "1.13")
             mktempdir() do dir
                 _fake_pkg(dir; julia)
                 scaffold(dir)
-                @test occursin("[\"1.12\", \"1\", \"pre\"]", vline(dir))
-                @test !occursin("lts", vline(dir))
+                wf = workflow(dir)
+                main, minimum = job(wf, "test"), job(wf, "minimum")
+                @test occursin("julia_versions: '[\"1\", \"pre\"]'", main)
+                @test occursin("julia_versions: '[\"min\"]'", minimum)
+                @test occursin("os: '[\"ubuntu-latest\"]'", minimum)
+                # No version is typed for the floor.
+                @test !occursin("1.1", main * minimum)
             end
         end
     end
 
-    @testset "workflow versions below the compat floor are raised" begin
+    @testset "update adds the job without the test job's settings" begin
+        mktempdir() do dir
+            _fake_pkg(dir; julia = "1.12")
+            scaffold(dir)
+            caller = _p(dir, ".github/workflows/test.yaml")
+            wf = workflow(dir)
+            old = replace(
+                wf, job(wf, "minimum") => "",
+                "      upload_coverage: true\n" =>
+                    "      upload_coverage: true\n" *
+                    "      os_pull_request: '[\"macOS-latest\"]'\n"
+            )
+            write(caller, old)
+            update(dir)
+            after = workflow(dir)
+            minimum = job(after, "minimum")
+            @test occursin("os_pull_request: ''", minimum)
+            @test !occursin("macOS", minimum)
+            update(dir)
+            @test workflow(dir) == after
+        end
+    end
+
+    @testset "the floor job takes the test job's limits" begin
+        mktempdir() do dir
+            _fake_pkg(dir; julia = "1.12")
+            scaffold(dir)
+            caller = _p(dir, ".github/workflows/test.yaml")
+            limits = "      timeout_minutes: 120\n" *
+                "      julia_threads: '4'\n"
+            # Set by hand on the `test` job, as a slow package does.
+            write(
+                caller, replace(
+                    workflow(dir),
+                    "      upload_coverage: true\n" =>
+                        "      upload_coverage: true\n" * limits;
+                    count = 1
+                )
+            )
+            update(dir)
+            after = workflow(dir)
+            @test occursin("timeout_minutes: 120", job(after, "minimum"))
+            @test occursin("julia_threads: '4'", job(after, "minimum"))
+            update(dir)
+            @test workflow(dir) == after
+            # A change to the `test` job's limit moves the floor job's.
+            write(caller, replace(after, "120" => "90"; count = 1))
+            update(dir)
+            floor = job(workflow(dir), "minimum")
+            @test occursin("timeout_minutes: 90", floor)
+            @test !occursin("timeout_minutes: 120", floor)
+        end
+    end
+
+    @testset "committed versions the floor job covers are dropped" begin
         using EpiAwarePackageTools: _raised_value
         low = v"1.13"
-        @test _raised_value("[\"1.12\", \"1\", \"pre\"]", low) ==
-            "[\"1.13\", \"1\", \"pre\"]"
-        # `lts` goes once 1.10 is out of range, and repeats collapse.
+        @test _raised_value("[\"1.13\", \"1\", \"pre\"]", low) ==
+            "[\"1\", \"pre\"]"
+        # `lts` goes once 1.10 is out of range, as does all below the floor.
         @test _raised_value("[\"1.11\", \"1.12\", \"lts\"]", low) ==
-            "[\"1.13\"]"
+            "[\"1\"]"
         @test _raised_value("1.12", low) == "1.13"
         # A single entry that is not `X.Y` is the package's own.
         @test _raised_value("1", low) == "1"
-        @test _raised_value("[\"1.13\", \"1\"]", low) == "[\"1.13\", \"1\"]"
+        @test _raised_value("[\"min\"]", low) == "[\"min\"]"
+        @test _raised_value("[\"1.14\", \"1\"]", low) ==
+            "[\"1.14\", \"1\"]"
     end
 
     @testset "the downgrade caller is pinned above the floor" begin
@@ -6175,7 +6387,8 @@ end
                     r"(?m)^      julia_versions: .*$" =>
                         "      # Pin the floor explicitly (Turing needs " *
                         "it).\n" *
-                        "      julia_versions: '[\"1.11\", \"1\", \"pre\"]'"
+                        "      julia_versions: '[\"1.11\", \"1\", \"pre\"]'";
+                    count = 1
                 )
             )
             res = update(dir)
@@ -8314,10 +8527,10 @@ end
         @test any(
             w -> occursin("downgrade-compat is not written", w), res.warnings
         )
-        # The pre-commit hook skips `rev = "<40 hex>"` lines.
+        # The pre-commit hook skips `rev = "<hex>"` lines, short commits too.
         hook = read(_p(dir, ".pre-commit-config.yaml"), String)
         @test occursin("--exclude-lines", hook)
-        @test occursin("[0-9a-f]{40}", hook)
+        @test occursin("[0-9a-f]{7,40}", hook)
     end
 end
 
@@ -8505,8 +8718,9 @@ end
         )
         path = _dest(dir, ".github/workflows/test.yaml")
         scaffold(dir)
-        # Omitting both keywords renders neither input.
-        @test !occursin(r"^\s*os(_pull_request)?:"m, read(path, String))
+        # Omitting both keywords renders neither input on the `test` job.
+        main(text) = first(split(text, "\n  minimum:\n"))
+        @test !occursin(r"^\s*os(_pull_request)?:"m, main(read(path, String)))
         scaffold(
             dir; force = true, test_timeout = 75,
             test_os = ["ubuntu-latest", "windows-latest", "macOS-latest"],
@@ -8528,8 +8742,13 @@ end
         @test occursin(
             "os_pull_request: '[\"ubuntu-latest\",\"windows-latest\"]'", t2
         )
-        @test count("os_pull_request:", t2) == 1
+        @test count("os_pull_request:", main(t2)) == 1
         @test occursin("\"macOS-latest\"]'", t2)
+        # The floor job stays on Linux, with the same time limit.
+        floor_job = split(t2, "\n  minimum:\n")[2]
+        @test occursin("os: '[\"ubuntu-latest\"]'", floor_job)
+        @test occursin("os_pull_request: ''", floor_job)
+        @test occursin("timeout_minutes: 75", floor_job)
         @test_throws ErrorException scaffold_inputs(dir; test_os = String[])
         @test_throws ErrorException scaffold_inputs(
             dir; test_os_pull_request = ["ubuntu latest"]
@@ -8953,9 +9172,16 @@ end
         )
         wf = joinpath(dir, ".github", "workflows")
         scaffold(dir)
-        for n in ("test", "ad", "pre-commit", "document", "registrability")
+        for n in ("pre-commit", "registrability")
             @test occursin(
                 "  push:\n    branches: [main, dev]\n",
+                read(joinpath(wf, n * ".yaml"), String)
+            )
+        end
+        # Test, AD and docs test `dev` through the pull request to `main`.
+        for n in ("test", "ad", "document")
+            @test occursin(
+                "  push:\n    branches: [main]\n",
                 read(joinpath(wf, n * ".yaml"), String)
             )
         end
@@ -9034,30 +9260,27 @@ end
     mktempdir() do dir
         write(joinpath(dir, "Project.toml"), proj("1.13"))
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
-        # A fresh scaffold tests the declared floor.
         scaffold(dir)
-        @test occursin(
-            "julia_versions: '[\"1.13\", \"1\", \"pre\"]'", read(wf, String)
-        )
-        # A workflow written for an older floor is raised on the next sync, the
+        # A workflow that types an older floor loses it on the next sync, the
         # package's own entries (no `pre` here) staying, `lts` dropped.
         text = read(wf, String)
         text = replace(
-            text, "julia_versions: '[\"1.13\", \"1\", \"pre\"]'" =>
+            text, "julia_versions: '[\"1\", \"pre\"]'" =>
                 "julia_versions: '[\"1.12\", \"1\", \"lts\"]'"
         )
         text = replace(text, "julia_version: '1'" => "julia_version: '1.12'")
         write(wf, text)
         update(dir)
         synced = read(wf, String)
-        @test occursin("julia_versions: '[\"1.13\", \"1\"]'", synced)
+        @test occursin("julia_versions: '[\"1\"]'", synced)
+        @test occursin("julia_versions: '[\"min\"]'", synced)
         @test occursin("julia_version: '1.13'", synced)
         update(dir)
         @test read(wf, String) == synced
     end
 
     # A list that needs no change stays as written, whatever its spacing, and
-    # an emptied list falls back to the floor.
+    # an emptied list falls back to the current release.
     mktempdir() do dir
         write(joinpath(dir, "Project.toml"), proj("1.13"))
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
@@ -9065,19 +9288,19 @@ end
         seeded = read(wf, String)
         function with_versions(v)
             return replace(
-                seeded, "julia_versions: '[\"1.13\", \"1\", \"pre\"]'" =>
+                seeded, "julia_versions: '[\"1\", \"pre\"]'" =>
                     "julia_versions: '$v'"
             )
         end
         write(wf, with_versions("[1.12, \"1\"]"))
         update(dir)
-        @test occursin("julia_versions: '[\"1.13\", \"1\"]'", read(wf, String))
-        write(wf, with_versions("[\"1.13\",\"1\"]"))
+        @test occursin("julia_versions: '[\"1\"]'", read(wf, String))
+        write(wf, with_versions("[\"1.14\",\"1\"]"))
         update(dir)
-        @test occursin("julia_versions: '[\"1.13\",\"1\"]'", read(wf, String))
+        @test occursin("julia_versions: '[\"1.14\",\"1\"]'", read(wf, String))
         write(wf, with_versions("[\"lts\"]"))
         update(dir)
-        @test occursin("julia_versions: '[\"1.13\"]'", read(wf, String))
+        @test occursin("julia_versions: '[\"1\"]'", read(wf, String))
     end
 
     # A package still at the ecosystem floor is left alone.
@@ -9086,7 +9309,7 @@ end
         wf = joinpath(dir, ".github", "workflows", "test.yaml")
         scaffold(dir)
         @test occursin(
-            "julia_versions: '[\"1.12\", \"1\", \"pre\"]'", read(wf, String)
+            "julia_versions: '[\"1\", \"pre\"]'", read(wf, String)
         )
         before = read(wf, String)
         update(dir)
@@ -9183,6 +9406,36 @@ end
         end
     end
 
+    @testset "a manifest holding another kit rev is named" begin
+        using EpiAwarePackageTools: _stale_kit_manifests, update
+        manifest(held) = """
+        [[deps.EpiAwarePackageTools]]
+        repo-rev = "$held"
+        repo-url = "$KIT_URL"
+        uuid = "$KIT_UUID"
+        """
+        old = "f"^40
+        mktempdir() do dir
+            _fake_pkg(dir; name = "Wombat")
+            _with_kit_pin(pin) do
+                scaffold(dir; ad = true)
+                write(joinpath(dir, "Manifest.toml"), manifest(old))
+                write(joinpath(dir, "docs", "Manifest.toml"), manifest(rev))
+                jet = joinpath(dir, "test", "jet", "Manifest-v1.12.toml")
+                write(jet, manifest(old))
+                stale = filter(
+                    contains("instantiate again"), update(dir).warnings
+                )
+                @test length(stale) == 2
+                @test startswith(stale[1], "Manifest.toml holds")
+                @test startswith(stale[2], "test/jet/Manifest-v1.12.toml")
+                @test all(contains(old), stale)
+            end
+            # A release is wanted, so any git rev is stale.
+            @test length(_stale_kit_manifests(dir, nothing)) == 3
+        end
+    end
+
     @testset "a kit added by URL is pinned from Pkg's record of it" begin
         using EpiAwarePackageTools: _installed_pin
         info = (; git_revision = rev, git_source = KIT_URL)
@@ -9264,6 +9517,47 @@ end
         tags = strip.(split(m.captures[1], ','))
         @test ":ad" in tags
         @test ":ad_extensions" in tags
+    end
+end
+
+@testitem "AD items with no backend tag run in the first backend's job" begin
+    using Test
+    using EpiAwarePackageTools
+
+    mktempdir() do dir
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"Wombat\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; ad = true)
+        entry = read(joinpath(dir, "test", "ad", "runtests.jl"), String)
+        rules = match(r"backend_tags = .*?\nwanted[^\n]*"s, entry).match
+
+        # Which of the items a job given `args` runs.
+        function ran(args)
+            job = Module()
+            Core.eval(job, :(selected = $(Symbol.(args))))
+            include_string(job, rules)
+            wanted = Base.invokelatest(getglobal, job, :wanted)
+            items = (
+                plain = [:ad],
+                extensions = [:ad, :ad_extensions],
+                mistagged = [:ad, :reversediff_tape],
+                reverse = [:ad, :reversediff],
+                enzyme = [:ad, :enzyme, :enzyme_reverse],
+            )
+            return [
+                k for (k, tags) in pairs(items)
+                    if Base.invokelatest(wanted, (; tags))
+            ]
+        end
+
+        @test ran(["forwarddiff"]) == [:plain, :extensions, :mistagged]
+        @test ran(["reversediff"]) == [:reverse]
+        @test ran(["enzyme_reverse"]) == [:enzyme]
+        @test length(ran(String[])) == 5
     end
 end
 
@@ -9457,6 +9751,11 @@ end
         # The page keeps the scenarios the accessor names, when it exists.
         @test occursin("isdefined(ADFixtures, :benchmark_scenario_names)", page)
         @test occursin("filter(s -> s.name in keep_names, scenario_list)", page)
+        # A selection is reported on the page, with a link to the registry.
+        @test occursin("if length(scenario_list) < n_registry", page)
+        @test occursin("/tree/main/test/ADFixtures)", page)
+        @test !occursin("{{REPO}}", page)
+        @test occursin("[selection_note, status_note]", page)
         # The seed leaves the accessor undefined, so the full registry runs.
         fixtures = read(
             joinpath(dir, "test", "ADFixtures", "src", "ADFixtures.jl"), String
@@ -9651,19 +9950,18 @@ end
                 "authors = [\"Ada Lovelace\"]\n"
         )
         scaffold(dir; ad = true)
-        # One group per workflow and ref for a pull request and for `dev`, so a
-        # new push cancels the older run. Any other run (`main`, a tag, a
-        # release, a merge queue) has a group of its own and is never cancelled.
-        group = "group: \${{ github.workflow }}-\${{ " *
-            "(github.event_name == 'pull_request' || " *
-            "github.ref == 'refs/heads/dev') && github.ref || github.run_id }}"
+        # One group per workflow and ref for a pull request, and for
+        # pre-commit on `dev` too, so a new push cancels the older run. Any
+        # other run (`main`, a tag, a release, a merge queue) has a group of
+        # its own and is never cancelled.
         for name in ("test.yaml", "ad.yaml", "pre-commit.yaml")
             wf = read(joinpath(dir, ".github", "workflows", name), String)
-            @test occursin(group, wf)
+            @test occursin("group: \${{ github.workflow }}-\${{ ", wf)
+            @test occursin("github.ref || github.run_id }}", wf)
             @test occursin("cancel-in-progress: true", wf)
         end
         # The docs workflow cancels only a superseded pull request build, so a
-        # push to `dev` or `main` is not cancelled by the next merge.
+        # push to `main` is not cancelled by the next merge.
         docs = read(
             joinpath(dir, ".github", "workflows", "document.yaml"), String
         )
@@ -10026,7 +10324,7 @@ end
     end
 end
 
-@testitem "the managed contributors workflow rebuilds a README section weekly" begin
+@testitem "the managed contributors workflow updates the table weekly" begin
     using Test
     using EpiAwarePackageTools
 
@@ -10197,4 +10495,27 @@ end
     @test !success(proc)
     @test occursin("::warning::noted", String(take!(out)))
     @test occursin("the page fails", String(take!(errs)))
+end
+
+@testitem "the managed contributing page links the governance document" begin
+    using Test
+    using EpiAwarePackageTools
+
+    link = "https://github.com/EpiAware/.github/blob/main/GOVERNANCE.md"
+    function page(; kwargs...)
+        dir = mktempdir()
+        write(
+            joinpath(dir, "Project.toml"),
+            "name = \"FakePkg\"\n" *
+                "uuid = \"00000000-0000-0000-0000-000000000000\"\n" *
+                "authors = [\"Ada Lovelace\"]\n"
+        )
+        scaffold(dir; kwargs...)
+        rel = joinpath("docs", "src", "developer", "contributing.md")
+        return read(joinpath(dir, rel), String)
+    end
+
+    @test count(link, page()) == 1
+    # Another organisation's page stands on its own.
+    @test !occursin(link, page(; org = "Acme"))
 end

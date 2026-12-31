@@ -114,6 +114,10 @@
                 @testitem "small two" tags = [:ad, :enzyme] begin
                     @test true
                 end
+                for f in (:length,)
+                    @eval Base.\$f(::Nothing) = 0
+                    @eval function Base.\$f(::Missing) end
+                end
                 """
             )
             ti(file, name, tags) = (

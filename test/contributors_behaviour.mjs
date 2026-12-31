@@ -8,8 +8,8 @@ import assert from "node:assert/strict";
 const text = readFileSync(process.argv[2], "utf8");
 const m = text.match(/\/\/ contributors:start\n([\s\S]*?)\/\/ contributors:end/);
 assert.ok(m, "contributors markers not found");
-const { parseExcludes, excluded, tally, render, splice } = new Function(
-  `${m[1]}\nreturn { parseExcludes, excluded, tally, render, splice };`
+const { parseExcludes, excluded, merge, render, splice } = new Function(
+  `${m[1]}\nreturn { parseExcludes, excluded, merge, render, splice };`
 )();
 
 let n = 0;
@@ -40,62 +40,84 @@ check("org: seabbs-bot", excluded(who("seabbs-bot"), []), true);
 check("org: epiaware-agent", excluded(who("epiaware-agent[bot]"), []), true);
 check("org: dependabot", excluded(who("dependabot[bot]"), []), true);
 check("org: actions", excluded(who("github-actions[bot]"), []), true);
+for (const ai of ["claude", "Claude", "actions-user", "codex", "cursoragent",
+  "openhands-agent"]) {
+  check("AI or automation: " + ai, excluded(who(ai), []), true);
+}
+check("a name that only starts like one", excluded(who("claudette"), []),
+  false);
 check("listed login", excluded(who("Ada"), ["ada"]), true);
 check("not listed", excluded(who("ada"), ["bob"]), false);
 check("no login", excluded({ login: null, type: null }, []), true);
 check("bot in the middle is a person", excluded(who("robot-fan"), []), false);
 
-// Grouping, counting and order.
-const groups = tally(
-  {
-    code: [who("ada"), who("bob"), who("ada"), who("dependabot[bot]", "Bot")],
-    issues: [who("cy"), who("ada"), who("cy"), who("seabbs-bot")],
-    reviews: [who("bob")],
-  },
-  ["cy"]
-);
-check("titles", groups.map((g) => g.title), ["Code", "Issues", "Reviews"]);
-check("code order", groups[0].people, [
-  { login: "ada", count: 2 },
-  { login: "bob", count: 1 },
+// Adding what was found to the list.
+const found = {
+  code: [who("ada"), who("bob"), who("ada"), who("dependabot[bot]", "Bot")],
+  issues: [who("cy"), who("Ada"), who("cy"), who("seabbs-bot")],
+  reviews: [who("bob"), who("dee")],
+};
+const fresh = merge([], found, ["cy"]);
+check("new people, most active first", fresh, [
+  { login: "ada", contributions: ["code", "bug"] },
+  { login: "bob", contributions: ["code", "review"] },
+  { login: "dee", contributions: ["review"] },
 ]);
-check("a listed login is dropped", groups[1].people, [{ login: "ada", count: 1 }]);
-check("empty groups dropped", tally({ code: [who("a-bot")] }, []), []);
-check(
-  "ties sort by login",
-  tally({ code: [who("zed"), who("amy")] }, [])[0].people.map((p) => p.login),
-  ["amy", "zed"]
-);
+const listed = [
+  { login: "zed", name: "Zed", profile: "https://zed.example",
+    avatar_url: "https://img/zed", contributions: ["ideas"] },
+  { login: "Bob", name: "Bob B", profile: "https://bob.example",
+    avatar_url: "https://img/bob", contributions: ["doc", "code"] },
+  { login: "old-bot", contributions: ["code"] },
+];
+const merged = merge(listed, found, []);
+check("listed people keep their order", merged.map((p) => p.login),
+  ["zed", "Bob", "ada", "cy", "dee"]);
+check("types the app added are kept", merged[0].contributions, ["ideas"]);
+check("a found type is added once", merged[1].contributions,
+  ["doc", "code", "review"]);
+check("the input is not changed", listed[1].contributions, ["doc", "code"]);
+check("nothing found", merge([], {}, []), []);
+// A list written before an account was excluded is cleaned, and may be left
+// with one person.
+check("an old list cleans itself", merge(
+  [{ login: "ada", contributions: ["code"] },
+    { login: "claude", contributions: ["code"] }],
+  { code: [who("claude"), who("ada")] }, []
+), [{ login: "ada", contributions: ["code"] }]);
 
-// Rendering.
-const block = render(groups);
-assert.ok(block.startsWith("<!-- contributors:start -->\n## Contributors"));
-assert.ok(block.endsWith("<!-- contributors:end -->"));
-assert.ok(block.includes('href="https://github.com/ada"'));
-assert.ok(block.includes("https://github.com/ada.png?size=64"));
-assert.ok(block.includes('title="ada (2)"'));
-assert.ok(!block.includes("dependabot"));
-assert.ok(!block.includes("seabbs-bot"));
-n += 5;
-for (const line of block.split("\n")) {
-  // One sentence per line in the prose.
-  assert.ok(!/\.\s+[A-Z]/.test(line.replace(/<[^>]*>/g, "")), line);
-}
-n += 1;
+// Rendering, in the all-contributors format.
+const person = (login, extra = {}) => ({
+  login, name: login, avatar_url: "https://img/" + login,
+  profile: "https://github.com/" + login, contributions: ["code"], ...extra,
+});
+const table = render([person("ada", { name: 'A <b> "q" |' }),
+  person("bob", { contributions: ["bug", "review", "ideas", "nope"] })],
+  "o/r");
+assert.ok(table.startsWith("<!-- ALL-CONTRIBUTORS-LIST:START"));
+assert.ok(table.endsWith("<!-- ALL-CONTRIBUTORS-LIST:END -->"));
+assert.ok(table.includes('alt="A &lt;b&gt; &quot;q&quot; &#124;"'));
+assert.ok(table.includes("https://github.com/o/r/commits?author=ada"));
+assert.ok(table.includes("https://github.com/o/r/issues?q=author%3Abob"));
+assert.ok(table.includes('title="ideas">\u{1F914}</a>'));
+assert.ok(table.includes('title="nope">\u2728</a>'));
+const eight = render([..."abcdefgh"].map((l) => person(l)), "o/r");
+check("seven to a row", eight.split("<tr>").length - 1, 2);
+n += 7;
 
-// Placing the section.
+// Placing the table.
 const readme = "# Pkg\n\nBody.\n";
-const spliced = splice(readme, block);
-check("appended", spliced, "# Pkg\n\nBody.\n\n" + block + "\n");
-check("idempotent", splice(spliced, block), spliced);
-const old = splice(readme, render([{ key: "code", title: "Code", people: [{ login: "old", count: 1 }] }]));
-check("replaced between markers", splice(old, block).includes('alt="old"'), false);
+const spliced = splice(readme, table);
+check("appended under a heading", spliced,
+  "# Pkg\n\nBody.\n\n## Contributors\n\n" +
+  "Thanks to everyone who has contributed.\n\n" + table + "\n");
+check("idempotent", splice(spliced, table), spliced);
+check("replaced between markers",
+  splice(spliced, render([person("new")], "o/r")).includes('alt="ada"'), false);
 const std = "# Pkg\n\n<!-- standard-sections:start -->\n## Contributing\n<!-- standard-sections:end -->\n";
-const beforeStd = splice(std, block);
-assert.ok(beforeStd.indexOf("contributors:start") < beforeStd.indexOf("standard-sections:start"));
-assert.ok(beforeStd.indexOf("contributors:end") < beforeStd.indexOf("standard-sections:start"));
-n += 2;
-check("a Contributors heading of its own", splice("# Pkg\n\n## Contributors\n\nMe.\n", block), null);
-check("text outside the markers is kept", splice("# Pkg\n\nTop.\n\n" + block + "\n\n## After\n", block), "# Pkg\n\nTop.\n\n" + block + "\n\n## After\n");
+const beforeStd = splice(std, table);
+assert.ok(beforeStd.indexOf("ALL-CONTRIBUTORS-LIST:END") < beforeStd.indexOf("standard-sections:start"));
+n += 1;
+check("a Contributors heading of its own", splice("# Pkg\n\n## Contributors\n\nMe.\n", table), null);
 
 console.log(`contributors: ${n} cases passed`);

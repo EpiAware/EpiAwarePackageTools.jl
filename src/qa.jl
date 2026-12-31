@@ -244,7 +244,7 @@ function _method_args(obj)
                     push!(args, arg)
                 end
             end
-            m.nkw > 0 && (has_kwargs = true)
+            isempty(Base.kwarg_decl(m)) || (has_kwargs = true)
         catch
             continue
         end
