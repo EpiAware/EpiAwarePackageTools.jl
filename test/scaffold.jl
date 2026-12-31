@@ -3174,6 +3174,21 @@
                     @test !occursin("{{AD_", yaml)
                 end
                 mktempdir() do dir
+                    _fake_pkg(dir; name = "AdFloorBranch")
+                    scaffold(dir; integration_branch = "next/release")
+                    head = "github.head_ref == 'next/release'"
+                    @test occursin(head, read(_dest(dir, floor), String))
+                    # A sync with nothing passed keeps the branch.
+                    update(dir)
+                    @test occursin(head, read(_dest(dir, floor), String))
+                    update(dir; integration_branch = "dev")
+                    yaml = read(_dest(dir, floor), String)
+                    @test occursin("github.head_ref == 'dev'", yaml)
+                    @test_throws ErrorException update(
+                        dir; integration_branch = "it's"
+                    )
+                end
+                mktempdir() do dir
                     _fake_pkg(dir; name = "NoEnzyme")
                     scaffold(dir; ad_backends = ["forwarddiff"])
                     @test !isfile(_dest(dir, floor))
@@ -9381,6 +9396,36 @@ end
                 bench = read(bench_yaml, String)
                 @test occursin("version = \"", bench)
             end
+        end
+    end
+
+    @testset "a manifest holding another kit rev is named" begin
+        using EpiAwarePackageTools: _stale_kit_manifests, update
+        manifest(held) = """
+        [[deps.EpiAwarePackageTools]]
+        repo-rev = "$held"
+        repo-url = "$KIT_URL"
+        uuid = "$KIT_UUID"
+        """
+        old = "f"^40
+        mktempdir() do dir
+            _fake_pkg(dir; name = "Wombat")
+            _with_kit_pin(pin) do
+                scaffold(dir; ad = true)
+                write(joinpath(dir, "Manifest.toml"), manifest(old))
+                write(joinpath(dir, "docs", "Manifest.toml"), manifest(rev))
+                jet = joinpath(dir, "test", "jet", "Manifest-v1.12.toml")
+                write(jet, manifest(old))
+                stale = filter(
+                    contains("instantiate again"), update(dir).warnings
+                )
+                @test length(stale) == 2
+                @test startswith(stale[1], "Manifest.toml holds")
+                @test startswith(stale[2], "test/jet/Manifest-v1.12.toml")
+                @test all(contains(old), stale)
+            end
+            # A release is wanted, so any git rev is stale.
+            @test length(_stale_kit_manifests(dir, nothing)) == 3
         end
     end
 

@@ -1386,6 +1386,9 @@ into a template:
     measures each backend in its own process. A package-owned
     `with:` block hand-added to `document.yaml` survives a resync (see
     `_preserve_caller_with_inputs`).
+  - `integration_branch` — the branch whose pull requests into `main` also
+    run `ad-floor.yaml`. Default `nothing`, which keeps the branch already in
+    that workflow, or `"dev"`. A package without the workflow ignores it.
   - `ad_timeout` — an optional per-backend job timeout in minutes for the
     managed `ad.yaml` caller. Default `nothing`, which passes no
     `timeout_minutes` so the reusable's own cap applies. Set it when a
@@ -1519,6 +1522,7 @@ function scaffold_inputs(
         zenodo_badge::Union{Nothing, AbstractString} = nothing,
         docs_timeout::Union{Nothing, Integer} = nothing,
         ad_timeout::Union{Nothing, Integer} = nothing,
+        integration_branch::Union{Nothing, AbstractString} = nothing,
         downgrade_timeout::Union{Nothing, Integer} = nothing,
         test_timeout::Union{Nothing, Integer} = nothing,
         test_os::Union{
@@ -1613,6 +1617,9 @@ function scaffold_inputs(
             committed = _docs_timeout_committed(target_dir)
         ),
         AD_TIMEOUT_LINE = _ad_timeout_line(ad_timeout),
+        INTEGRATION_BRANCH = _integration_branch(
+            target_dir, integration_branch
+        ),
         DOWNGRADE_TIMEOUT_LINE = _downgrade_timeout_line(downgrade_timeout),
         TEST_TIMEOUT_LINE = _test_timeout_line(test_timeout),
         TEST_FOLDER_JOBS = _test_folder_jobs(folders),
@@ -6268,6 +6275,21 @@ end
 const _AD_FLOOR_DEST = ".github/workflows/ad-floor.yaml"
 const _AD_FLOOR_BACKEND = "enzyme_reverse"
 
+# `branch`, else the one the committed `ad-floor.yaml` names, else `dev`.
+function _integration_branch(target_dir::AbstractString, branch)
+    if branch === nothing
+        path = _dest_path(target_dir, _AD_FLOOR_DEST)
+        isfile(path) || return "dev"
+        found = match(r"github\.head_ref == '([^']*)'", read(path, String))
+        branch = found === nothing ? "dev" : found[1]
+    end
+    occursin(r"^[\w./-]+$", branch) || error(
+        "integration_branch must be a branch name of letters, digits, " *
+            "`.`, `_`, `-` or `/`, got " * repr(branch)
+    )
+    return String(branch)
+end
+
 # Whether a template is emitted for the requested `ad` value: `:always` always,
 # `:ad_only` when `ad = true`, `:noad_only` when `ad = false`.
 function _ad_selected(t::Template, ad::Bool)
@@ -6804,6 +6826,37 @@ function _ensure_kit_sources!(target_dir::AbstractString, pin)
     return changed
 end
 
+# A warning for each manifest that holds the kit at a git rev other than `pin`.
+# Pkg keeps a manifest's rev when only the `[sources]` pin changes, so tests
+# there go on running the old kit. `pin === nothing` means the release.
+function _stale_kit_manifests(target_dir::AbstractString, pin)
+    folders = (
+        "test/$f/Project.toml" for f in _detect_test_folders(target_dir)
+    )
+    dirs = unique(dirname(rel) for rel in (_SOURCES_ENVS..., folders...))
+    wanted = pin === nothing ? "the release" : "rev $(pin.rev)"
+    warnings = String[]
+    for dir in dirs
+        full = joinpath(target_dir, dir)
+        isdir(full) || continue
+        for file in filter(f -> occursin(_MANIFEST_NAME, f), readdir(full))
+            for (name, rev) in _resolved_org_revs(joinpath(full, file))
+                name == KIT_NAME || continue
+                pin !== nothing && _same_rev(rev, pin.rev) && continue
+                rel = isempty(dir) ? file : "$dir/$file"
+                push!(
+                    warnings,
+                    "$rel holds $KIT_NAME at rev $rev, not $wanted. Pkg " *
+                        "keeps it, so delete $rel and instantiate again."
+                )
+            end
+        end
+    end
+    return warnings
+end
+
+const _MANIFEST_NAME = r"^(Julia)?Manifest(-v\d+\.\d+)?\.toml$"
+
 # --- benchmark workflow options ---------------------------
 #
 # Each option is written into the managed benchmark workflows as a top-level
@@ -7203,6 +7256,7 @@ function _apply(
         )
         rel in updated || rel in created || push!(updated, rel)
     end
+    append!(warnings, _stale_kit_manifests(target_dir, _kit_pin()))
     _push_package_gaps!(
         warnings, target_dir, inputs; ad, benchmarks, downgrade_compat,
         unregistered_sources
@@ -8062,6 +8116,9 @@ Returns the same named tuple as [`scaffold`](@ref). `license` is always
 never rewrites, and the ones already there. `pages` can still be `:created` here: a
 missing `docs/pages.jl` (e.g. deleted by hand) is written fresh rather than
 left absent, self-healing rather than requiring a full `scaffold` re-run.
+
+A `Manifest.toml` keeps the kit rev it resolved when the pin moves, so each
+one still holding another rev is named in `warnings`, to delete.
 
 `warnings` holds the non-fatal issues the sync found, each also logged with
 `@warn`. The scheduled template-sync workflow lists them in a single issue

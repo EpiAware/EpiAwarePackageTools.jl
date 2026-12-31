@@ -192,6 +192,7 @@ Each backend uploads coverage under its own flag, and the coverage gate waits un
 The README has one AD status badge for the whole matrix, with a coverage badge per backend in the table below it.
 
 `ad-floor.yaml` runs Enzyme reverse on the oldest supported Julia, once a week, by hand, and when a pull request from `dev` into `main` is opened, reopened or marked ready.
+Name another integration branch with `update(path; integration_branch = "next")`, and later syncs keep it.
 Later pushes to that pull request do not start it.
 It is written only when `enzyme_reverse` is one of the package's backends.
 
