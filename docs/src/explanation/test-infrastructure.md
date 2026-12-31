@@ -49,8 +49,14 @@ Each check in `test/package/quality.jl` is a `:quality` `@testitem` that calls a
 - [`test_formatting`](@ref) so source matches the pinned formatter.
 - [`test_linting`](@ref) for JET static analysis.
 - [`test_ext_ambiguities`](@ref) for packages with extensions.
+- `test_source_pins` so each environment pins the git sources its dependencies name.
+  It counts an environment that is not instantiated as `Broken`, without failing.
 
 Configure the checks in `qa_config.jl`, not `quality.jl`.
+
+CI runs the quality items in one job, on Linux with the current Julia release.
+The other jobs, such as those for the oldest Julia and for Windows, pass `skip_quality`.
+The unit tests run in those jobs, but JET and the other checks do not analyse code that only they would reach through a branch on the operating system or Julia version.
 
 ::: details What `QA_CONFIG` holds
 

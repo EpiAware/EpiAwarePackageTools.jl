@@ -644,15 +644,22 @@ function _holds_box(x, seen = Base.IdSet{Any}())
     )
 end
 
+# The contexts are searched too, as a law or function may be passed as one.
+_boxed_scenario(s) = _holds_box((s.f, s.contexts))
+
 _boxed_scenarios(scenarios) =
-    [String(s.name) for s in scenarios if _holds_box(s.f)]
+    [String(s.name) for s in scenarios if _boxed_scenario(s)]
 
 function _check_boxed_captures(scenarios)
     boxed = _boxed_scenarios(scenarios)
     isempty(boxed) || @error(
-        "A scenario's function, or something it captures, holds a boxed " *
-            "variable. Do not reassign a captured variable.",
+        "A scenario's function or contexts, or something they hold, has a " *
+            "boxed variable. Do not reassign a captured variable.",
         scenarios = boxed
+    )
+    @info(
+        "Scenarios checked for boxed captures",
+        checked = length(scenarios), boxed = length(boxed)
     )
     @test isempty(boxed)
     return nothing
@@ -1103,6 +1110,8 @@ A scenario that holds part of its computation out of differentiation names the
 function to difference instead in `reference_function_overrides()`.
 [`test_working_backend`](@ref) runs this on the ForwardDiff entry; pass
 `check_reference = false` there to turn it off.
+
+It logs how many scenarios it compared, and names those it did not compare.
 """
 function test_reference_gradients(
         reg; max_dim::Integer = 20, rtol = 1.0e-4, atol = 1.0e-6,
@@ -1113,10 +1122,23 @@ function test_reference_gradients(
     scens = _scenarios(
         reg; with_reference = true, scenario_kwargs = scenario_kwargs
     )
+    unchecked = [String(s.name) for s in scens if s.res1 === nothing]
+    compared = [
+        s for s in scens
+            if !(String(s.name) in skipped || s.res1 === nothing)
+    ]
+    # Passes fold into the item's total, so say what was and was not compared.
+    @info(
+        "Reference gradients compared with finite differences",
+        compared = length(compared),
+        in_reference_skip_scenarios =
+            sort!([String(s.name) for s in scens if String(s.name) in skipped]),
+        without_a_reference = unchecked
+    )
     return @testset "ForwardDiff reference against finite differences" begin
-        for s in scens
-            (String(s.name) in skipped || s.res1 === nothing) && continue
+        for s in compared
             @testset "$(s.name)" begin
+                failure = nothing
                 derivatives = try
                     f = get(overrides, String(s.name), s.f)
                     Base.invokelatest(_reference_derivatives, s, f, max_dim)
@@ -1125,9 +1147,12 @@ function test_reference_gradients(
                         "Finite differences failed for a scenario",
                         scenario = s.name, exception = err
                     )
+                    # In the tested value, so the failure says why on its own.
+                    failure = "no finite-difference reference for " *
+                        "\"$(s.name)\": $(sprint(showerror, err))"
                     nothing
                 end
-                @test derivatives !== nothing
+                @test failure === nothing
                 if derivatives !== nothing
                     want, got = derivatives
                     # Single precision cannot hold `1e-4` against differences.
@@ -1265,6 +1290,8 @@ own checks (see [`ADRegistry`](@ref)). The result is classified
 result `:pass` when the gradient is a finite vector matching `scen.res1`
 within tolerance, `:mismatch` when it is not or when the gradient changed the
 point or a constant context, and `:error` on an exception.
+A pair that is not skipped is a `:mismatch` if its scenario holds a boxed
+variable, with the result of the gradient kept in `detail`.
 
 Returns a `Vector{<:NamedTuple}` of `(scenario, backend, status, detail)`
 so a caller can assert on results directly; the padded PASS/MISMATCH/
@@ -1344,6 +1371,11 @@ function run_selected(
             catch e
                 msg = replace(sprint(showerror, e), '\n' => ' ')
                 (:error, "ERROR: " * first(msg, 90))
+            end
+            # Over the gradient's own result, as a box can be its cause.
+            if _boxed_scenario(s)
+                status, detail = :mismatch,
+                    "MISMATCH (boxed variable); was " * detail
             end
             push!(
                 results,

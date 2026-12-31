@@ -111,11 +111,17 @@ gradient_tolerance() = Dict("Enzyme reverse" => (; rtol = 1e-4, atol = 1e-6))
 Loosen it only for the backend that needs it, with a comment saying why.
 The match is on the whole gradient vector, so a loose `rtol` lets one large coordinate hide a wrong small one.
 
+## Writing fixtures
+
+Define what a scenario calls as a user's model would, with functions and types at module level.
+A function defined inside `scenarios()` can fail in one backend for reasons a user's model never meets.
+
 ## Boxed captures
 
 A captured variable that is assigned again is held in a `Core.Box`.
 The function then sees the last value assigned, and Enzyme can give it a zero gradient with no error.
-The harness fails a scenario that holds one, in its function or in anything the function captures.
+The harness fails a scenario that holds one, in its function, its contexts or anything they hold.
+`run_selected` reports it as a mismatch.
 
 ## Replaying a compiled tape
 
@@ -137,6 +143,7 @@ replay_points() = Dict("my scenario" => [[0.2], [1.8]])
 ## Checking that package extensions load
 
 The managed `test/ad/setup.jl` carries an "AD extensions load" test item, which runs once, in the first backend's job.
+Any other item with no backend tag runs there too.
 It checks that each package extension whose trigger packages are all in the `test/ad` environment loads.
 Julia only logs a warning when an extension fails to load, and the package then falls back to its generic path, which the gradient tests can pass.
 A failure names the extension and the error from loading it.
@@ -185,6 +192,7 @@ Each backend uploads coverage under its own flag, and the coverage gate waits un
 The README has one AD status badge for the whole matrix, with a coverage badge per backend in the table below it.
 
 `ad-floor.yaml` runs Enzyme reverse on the oldest supported Julia, once a week, by hand, and when a pull request from `dev` into `main` is opened, reopened or marked ready.
+Name another integration branch with `update(path; integration_branch = "next")`, and later syncs keep it.
 Later pushes to that pull request do not start it.
 It is written only when `enzyme_reverse` is one of the package's backends.
 
